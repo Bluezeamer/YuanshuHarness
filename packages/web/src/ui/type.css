@@ -66,52 +66,76 @@
     text-wrap: pretty;
   }
 
-  .t-doc :is(h1, h2, h3, h4, h5, h6) {
+  .t-doc
+    :is(
+      h1,
+      h2,
+      h3,
+      h4,
+      h5,
+      h6,
+      .cm-h1,
+      .cm-h2,
+      .cm-h3,
+      .cm-h4,
+      .cm-h5,
+      .cm-h6
+    ) {
     font-weight: 600;
     text-wrap: balance;
   }
 
-  .t-doc h1 {
+  .t-doc :is(h1, .cm-h1) {
     font-size: 1.625em;
     line-height: 1.3;
     letter-spacing: -0.015em;
   }
 
-  .t-doc h2 {
+  .t-doc :is(h2, .cm-h2) {
     font-size: 1.3125em;
     line-height: 1.35;
     letter-spacing: -0.01em;
   }
 
-  .t-doc h3 {
+  .t-doc :is(h3, .cm-h3) {
     font-size: 1.125em;
     line-height: 1.4;
   }
 
-  .t-doc h4 {
+  .t-doc :is(h4, .cm-h4) {
     font-size: 1em;
     line-height: 1.5;
   }
 
-  .t-doc :is(h5, h6) {
+  .t-doc :is(h5, h6, .cm-h5, .cm-h6) {
     font-size: 0.875em;
     line-height: 1.5;
   }
 
-  .t-doc :is(strong, b) {
+  .t-doc :is(strong, b, .cm-strong) {
     font-weight: 600;
   }
 
-  .t-doc table {
+  .t-doc :is(table, .cm-tbl) {
     font-size: 0.9em;
     line-height: 1.55;
   }
 
-  .t-doc th {
+  .t-doc :is(th, .cm-tbl-head) {
     font-weight: 600;
   }
 
-  .t-doc :is(code, pre) {
+  .t-doc
+    :is(code, pre, .cm-code, .cm-code-block, .cm-fm, .cm-math, .cm-mathblock) {
     font: 400 calc(var(--fs-code) * var(--tab-zoom, 1)) / 1.6 var(--font-mono);
+  }
+
+  /* 渲染态编辑器里的两处行高：段落之间的空行缩成渲染端的段间距，分隔线那一行细一点（features/markdown/live） */
+  .t-doc .cm-gap {
+    line-height: 0.75;
+  }
+
+  .t-doc .cm-hr {
+    line-height: 0.8;
   }
 }

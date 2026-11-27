@@ -203,12 +203,6 @@
     overflow: hidden;
   }
 
-  .cv-note-read {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-  }
-
   .cv-zoom {
     min-width: 40px;
     text-align: center;

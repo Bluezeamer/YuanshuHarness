@@ -1,4 +1,5 @@
-// 页面模型的类型与错误码。错误信息直接给模型和用户看，所以是中文。
+// 页面模型的类型与错误码。错误信息有两句：message 是英文（工具原样给模型）、userMessage 是中文（界面提示条）。
+import { DualError } from "../../lib/dual-error.js";
 import type { PageDialog } from "../engine/types.js";
 
 export type PageErrorCode =
@@ -10,12 +11,13 @@ export type PageErrorCode =
   | "context_failed"
   | "dialog_pending";
 
-export class PageError extends Error {
+export class PageError extends DualError {
   constructor(
     readonly code: PageErrorCode,
     message: string,
+    userMessage: string,
   ) {
-    super(message);
+    super(message, userMessage);
     this.name = "PageError";
   }
 }

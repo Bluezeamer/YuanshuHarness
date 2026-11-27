@@ -75,13 +75,13 @@ test("窗口外：取消并写控制台原因；窗口结束后（finally）也�
   const { d, cancelled } = fakeDownload();
   w.dispatch(fakePage(), d);
   await flush();
-  expect(cancelled).toEqual(["没有对应的 agent 动作"]);
+  expect(cancelled).toEqual(["no matching agent action"]);
 
   const late = fakeDownload();
   await w.collect("s1", "p1", async () => {}, 0);
   w.dispatch(fakePage(), late.d);
   await flush();
-  expect(late.cancelled).toEqual(["没有对应的 agent 动作"]);
+  expect(late.cancelled).toEqual(["no matching agent action"]);
 });
 
 test("pageId 精确匹配优先于 null（新开页面的窗口）", async () => {
@@ -132,7 +132,7 @@ test("别的会话的窗口不收（inUseBy 不匹配）", async () => {
     0,
   );
   await flush();
-  expect(cancelled).toEqual(["没有对应的 agent 动作"]);
+  expect(cancelled).toEqual(["no matching agent action"]);
 });
 
 test("用户接管的页面：交给 userDownload，不取消", async () => {
@@ -160,7 +160,7 @@ test("agent 页：没有窗口就取消，不交给 userDownload", async () => {
   w.dispatch(fakePage(), d);
   await flush();
   expect(userDownloads).toEqual([]);
-  expect(cancelled).toEqual(["没有对应的 agent 动作"]);
+  expect(cancelled).toEqual(["no matching agent action"]);
 });
 
 test("一个窗口最多收 3 个，多出来的取消并记 dropped", async () => {
@@ -177,8 +177,12 @@ test("一个窗口最多收 3 个，多出来的取消并记 dropped", async () 
   expect(got.downloads).toHaveLength(3);
   expect(got.dropped).toBe(2);
   await flush();
-  expect(list[3]?.cancelled).toEqual(["一次动作最多收 3 个下载"]);
-  expect(list[4]?.cancelled).toEqual(["一次动作最多收 3 个下载"]);
+  expect(list[3]?.cancelled).toEqual([
+    "at most 3 downloads are handled per action",
+  ]);
+  expect(list[4]?.cancelled).toEqual([
+    "at most 3 downloads are handled per action",
+  ]);
   expect(list[0]?.cancelled).toEqual([]);
 });
 
@@ -219,7 +223,7 @@ test("fn 抛错：已收到的下载全部取消，错误原样抛出", async ()
     .catch((e: unknown) => e);
   await flush();
   expect(err).toBe(boom);
-  expect(cancelled).toEqual(["动作失败"]);
+  expect(cancelled).toEqual(["the action failed"]);
 });
 
 test("子代理会话的窗口按根会话匹配", async () => {

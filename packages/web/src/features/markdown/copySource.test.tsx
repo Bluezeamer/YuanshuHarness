@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Options } from "react-markdown";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   copyAsMarkdown,
@@ -7,6 +7,8 @@ import {
   rehypeSourceRange,
   sourceRef,
 } from "./copySource";
+import { MATH_REHYPE } from "./katexPlugin";
+import { texDelimiters } from "./math";
 import { REMARK_PLUGINS } from "./remark";
 
 afterEach(cleanup);
@@ -25,18 +27,21 @@ const a = 1;
 
 最后一段。`;
 
-function mount(source = SOURCE) {
+// rehype 默认只有偏移标注（公式还没排版的样子）；给上 MATH_REHYPE 就是 KaTeX 排好之后
+// shown 是交给 react-markdown 的那份（\(..\) 会被改写成等长的 $ .. $），复制取偏移用的是 source 原文
+function mount(
+  source = SOURCE,
+  rehype: Options["rehypePlugins"] = [rehypeSourceRange],
+  shown = source,
+) {
   const view = render(
     <div
       data-testid="root"
       onCopy={(e) => copyAsMarkdown(e, source)}
       className="md-prose"
     >
-      <ReactMarkdown
-        remarkPlugins={REMARK_PLUGINS}
-        rehypePlugins={[rehypeSourceRange]}
-      >
-        {source}
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehype}>
+        {shown}
       </ReactMarkdown>
     </div>,
   );
@@ -122,6 +127,73 @@ test("选区里碰到没有标注的元素（自定义渲染出来的东西）�
   expect(copy().text).toBeUndefined();
 });
 
+// ── 公式：渲染出来替换了原文的原子，复制的是它的原文 ──
+
+const MATH = "前 $a^2$ 后。\n\n$$\n\\frac{1}{3}\n$$\n\n末段。";
+const TYPESET = [rehypeSourceRange, ...MATH_REHYPE];
+
+// KaTeX 排版前后各一遍：原子的包装在两种状态下都在
+const STATES: [string, Options["rehypePlugins"]][] = [
+  ["排版前（还是 TeX 原文）", [rehypeSourceRange]],
+  ["排版后（KaTeX 的结果）", TYPESET],
+];
+for (const [state, rehype] of STATES) {
+  test(`公式 ${state}：选区在一个段落里碰到它，复制的是公式原文，不是排出来的字`, () => {
+    const { root, select, copy } = mount(MATH, rehype);
+    const p = root.querySelector("p") as HTMLElement;
+    select(p.firstChild as Node, 0, p.lastChild as Node, 2);
+    const r = copy();
+    expect(r.text).toBe("前 $a^2$ 后");
+    expect(r.notPrevented).toBe(false);
+  });
+
+  test(`公式 ${state}：选区只落在公式里面（拖选公式的一部分）：整个公式的原文`, () => {
+    const { root, select, copy } = mount(MATH, rehype);
+    const inner = document
+      .createTreeWalker(
+        root.querySelector("p [data-md-atom]") as Node,
+        NodeFilter.SHOW_TEXT,
+      )
+      .nextNode() as Node;
+    select(inner, 0, inner, 1);
+    expect(copy().text).toBe("$a^2$");
+  });
+
+  test(`公式 ${state}：独占一块的公式只选了一部分：整块公式的原文（连 $$）`, () => {
+    const { root, select, copy } = mount(MATH, rehype);
+    const block = root.querySelector("[data-md-s][data-md-atom]:not(span)");
+    const inner = document
+      .createTreeWalker(block as Node, NodeFilter.SHOW_TEXT)
+      .nextNode() as Node;
+    select(inner, 0, inner, 1);
+    expect(copy().text).toBe("$$\n\\frac{1}{3}\n$$");
+  });
+}
+
+test("公式：\\(..\\) 与 \\[..\\] 复制回去仍是模型写的原样（改写是等长的，偏移对得上）", () => {
+  const src = "式 \\(x+1\\) 好\n\n\\[y\\]";
+  const { root, select, copy } = mount(src, TYPESET, texDelimiters(src));
+  const p = root.querySelector("p") as HTMLElement;
+  select(p.firstChild as Node, 0, p.lastChild as Node, 2);
+  expect(copy().text).toBe("式 \\(x+1\\) 好");
+});
+
+test("公式所在的段落只选了一截：换行还在，公式换回原文", () => {
+  const src = "甲\n乙 $x$ 丙";
+  const { root, select, copy } = mount(src, TYPESET);
+  const p = root.querySelector("p") as HTMLElement;
+  // 从「甲」到公式后面（不含「丙」）
+  select(p.firstChild as Node, 0, p.lastChild as Node, 0);
+  expect(copy().text).toBe("甲\n乙 $x$");
+});
+
+test("公式：选区碰到的是没有公式的一句话，照旧不接管", () => {
+  const { root, select, copy } = mount(MATH, TYPESET);
+  const last = root.querySelector("p:last-of-type")?.firstChild as Node;
+  select(last, 0, last, 2);
+  expect(copy().notPrevented).toBe(true);
+});
+
 // ── 对话流：一串渲染块，中间夹着工具行 ──
 
 const A = "## 小结\n\n**接口**改好了。";
@@ -192,4 +264,31 @@ test("对话流：选区只碰到工具行：不接管", () => {
   const tool = view.getByTestId("tool").firstChild as Node;
   select(tool, 0, tool, 3);
   expect(copy().notPrevented).toBe(true);
+});
+
+test("对话流：回复里的公式被选区碰到：复制的是模型写的原文，不是排出来的字", () => {
+  const src = "已知 \\(x^2\\) 成立。\n\n$$\ny\n$$";
+  const view = render(
+    <div data-testid="stream" onCopy={copyStreamAsMarkdown}>
+      <div className="md-prose" ref={sourceRef(src)} data-testid="md">
+        <ReactMarkdown
+          remarkPlugins={REMARK_PLUGINS}
+          rehypePlugins={[rehypeSourceRange, ...MATH_REHYPE]}
+        >
+          {texDelimiters(src)}
+        </ReactMarkdown>
+      </div>
+    </div>,
+  );
+  const md = view.getByTestId("md");
+  const p = md.querySelector("p") as HTMLElement;
+  const setData = vi.fn();
+  (window.getSelection() as Selection).setBaseAndExtent(
+    p.firstChild as Node,
+    0,
+    p.lastChild as Node,
+    3,
+  );
+  fireEvent.copy(view.getByTestId("stream"), { clipboardData: { setData } });
+  expect(setData.mock.calls[0]?.[1]).toBe("已知 \\(x^2\\) 成立");
 });

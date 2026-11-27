@@ -159,7 +159,7 @@ describe("交文件", () => {
     expect(err.message).toBe("文件太大（3 B，上限 2 B）：大.bin");
   });
 
-  test("合计超过 50 MB：413 too_large，消息用 checkUploadTotal 的", async () => {
+  test("合计超过 50 MB：413 too_large，消息取 checkUploadTotal 的中文那一句", async () => {
     const files = [
       { name: "a.bin", buffer: { length: 40 * MB } as Buffer },
       { name: "b.bin", buffer: { length: 20 * MB } as Buffer },
@@ -168,8 +168,10 @@ describe("交文件", () => {
     const err = await rejects("合计超限", {}, files, 50 * MB);
     expect(err.code).toBe("too_large");
     expect(err.status).toBe(413);
+    // 用户界面看的是中文：不给英文那一句
     expect(err.message).toContain("60 MB");
     expect(err.message).toContain("少传几个");
+    expect(err.message).not.toContain("upload fewer files");
   });
 
   test("并发两次 fill（双击「上传」）：只交一次，第二次得 404", async () => {

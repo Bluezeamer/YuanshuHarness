@@ -30,7 +30,7 @@ function resolveName(
 ): { name: string } | { error: string } {
   if (typeof raw !== "string" || raw.trim() === "")
     return {
-      error: `"name" must be the name of the tool to call. Callable tools: ${callable.join(", ")}.`,
+      error: `"name" is missing: it is a parameter of call_tool itself, next to "arguments", not something inside "arguments". Call it like ${sig("<tool>", {})}. Callable tools: ${callable.join(", ")}.`,
     };
   const name = raw.trim().replace(/^functions\./, "");
   if (callable.includes(name)) return { name };
@@ -144,9 +144,9 @@ export function callToolExtension(opts: {
             description: "Arguments object for that tool (omit for none)",
           },
         },
-        required: ["name"],
       } as never,
-      // 外层参数交给我们校验：pi 的外层校验文案不带签名。
+      // 外层参数交给我们校验（所以 schema 不写 required）：pi 的外层校验文案不带签名，
+      // 缺 name 时模型会原样重复同一个错调用。
       prepareArguments: (a: unknown) => a as never,
       async execute(_id, params, signal, _update, ctx) {
         const callable = opts.callable();

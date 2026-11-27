@@ -194,6 +194,17 @@ test("wake：往会话注入定时消息并触发一轮，模型收到任务名�
   );
 });
 
+test("isAlive：刚建好还没有会话文件的会话也算（新会话第一轮就要能给自己设闹钟），不存在与已归档不算", async () => {
+  boot();
+  const fresh = await pool.create();
+  expect(data.store.get(fresh.id)).toBeUndefined();
+  expect(pool.isAlive(fresh.id)).toBe(true);
+  expect(pool.isAlive("00000000-0000-7000-8000-000000000000")).toBe(false);
+  await run(fresh.id, "hi");
+  data.store.setLifecycle(fresh.id, "archived");
+  expect(pool.isAlive(fresh.id)).toBe(false);
+});
+
 test("wake：会话不存在或已归档返回 false，不触发模型", async () => {
   boot();
   const plain = await pool.create();

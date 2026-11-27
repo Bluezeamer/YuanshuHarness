@@ -26,6 +26,7 @@ import {
 import { HttpError } from "../lib/http-error.js";
 import { str } from "../lib/validate.js";
 import { pathOf } from "../permission/paths.js";
+import { GitRunner } from "../skills/git-fetch.js";
 import type { AppStore } from "../store/apps.js";
 import { LOCAL_ENV_ID } from "../store/environments.js";
 import { BuildRunner } from "./build.js";
@@ -40,8 +41,22 @@ import {
 import { APP_FILE, DESC_MAX, nameProblem, parseAppMd } from "./meta.js";
 import type { ProcessStatus } from "./process.js";
 import { type AppCommit, AppRepo, formatSubject } from "./repo.js";
+import {
+  type CommandChange,
+  commandChanges,
+  type InstallPreview,
+  previewOf,
+  type UpdateInfo,
+  type UpdateResult,
+} from "./share.js";
 import { skeletonFiles } from "./skeleton.js";
-import { readAppSpec } from "./spec.js";
+import {
+  type AppSourceView,
+  gitProblem,
+  resolveSource,
+  type SourceRequest,
+} from "./source.js";
+import { parseAppSpec, readAppSpec } from "./spec.js";
 import { type Draft, type DraftReport, inspectDraft } from "./stage.js";
 import { createStaticHandlers } from "./static-handler.js";
 import { appStatusOf } from "./status.js";
@@ -92,6 +107,8 @@ export interface AppServiceDeps {
   build?: { spawn?: typeof import("node:child_process").spawn };
   /** 只在测试里换：健康监视器的探测。 */
   probe?: Probe;
+  /** 克隆与取回上游用的 git（缺省 new GitRunner()；测试里换成指向本地仓库的）。 */
+  git?: GitRunner;
 }
 
 /** 界面用的应用：登记加上自述里的描述与此刻的状态。 */
@@ -106,6 +123,10 @@ export interface AppView extends AppRecord {
   run: ProcessStatus | null;
   /** 构建、进程、健康汇成的一个阶段；`pending` 只在详情里给。 */
   status: AppStatus;
+  /** 来源（读自仓库的 origin）；本机创建的没有，为 null。只有详情给，列表不跑 git。 */
+  source?: AppSourceView | null;
+  /** 有更新停在冲突上（.git/MERGE_HEAD 存在）。只有详情给。 */
+  merging?: boolean;
 }
 
 /** 草稿经检查后的信息，批准卡片据此写文件数与大小。 */
@@ -195,9 +216,20 @@ interface BuildRecord {
   at: string;
 }
 
-const fail = (code: string, message: string, status: number): never => {
+/** 显式写成函数类型：调用处要能被推断成「不会返回」，之后的收窄才成立。 */
+const fail: (code: string, message: string, status: number) => never = (
+  code,
+  message,
+  status,
+) => {
   throw new HttpError(code, message, status);
 };
+
+/** 应用的来源（用户 / agent）与画布仓库的提交来源同一套写法。 */
+const toSource = (origin: AppOrigin) =>
+  origin.by === "agent"
+    ? ({ kind: "agent", session: origin.sessionId } as const)
+    : ({ kind: "user" } as const);
 
 export class AppService {
   private readonly listeners = new Map<string, Listener>();
@@ -223,11 +255,14 @@ export class AppService {
   private readonly applying = new Map<string, Promise<ApplyVerdict>>();
   private readonly buildRunner: BuildRunner;
   private readonly health: HealthMonitor;
+  /** 克隆与取回上游用的 git。 */
+  private readonly git: GitRunner;
   /** restore 的后台队列：一个串行链，不阻塞 Server 启动。 */
   private chain: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: AppServiceDeps) {
     this.buildRunner = new BuildRunner({ spawn: deps.build?.spawn });
+    this.git = deps.git ?? new GitRunner();
     this.health = new HealthMonitor({
       targets: () => this.healthTargets(),
       ...(deps.probe === undefined ? {} : { probe: deps.probe }),
@@ -291,6 +326,9 @@ export class AppService {
       // 只有详情算 pending：列表不遍历目录
       status: { ...view.status, pending: this.pendingOf(name) },
       rev: await this.revOf(name),
+      // 来源与合并中只有详情才去读仓库
+      source: await this.sourceOf(name),
+      merging: new AppRepo(this.dirOf(name)).merging(),
     };
   }
 
@@ -314,6 +352,118 @@ export class AppService {
 
   register(draft: Draft, origin: AppOrigin): Promise<AppView> {
     return this.serial(() => this.registerOne(draft, origin));
+  }
+
+  /** 从一个 git 仓库安装应用的前半：浅克隆到半成品目录，跑登记同一套检查，返回会执行的内容；用完即删。 */
+  async previewInstall(req: SourceRequest): Promise<InstallPreview> {
+    const source = resolveSource(req);
+    const staging = this.stagingPath();
+    try {
+      await this.deps.local.mkdirp(path.dirname(staging));
+      let commit: string;
+      try {
+        commit = await this.git.clone(source.url, source.ref, staging, 1);
+      } catch (err) {
+        throw gitProblem(err, source.url);
+      }
+      const report = await this.checkSource(staging);
+      this.checkKind(report.spec.manifest.type);
+      this.checkFree(report.spec.name);
+      return previewOf(
+        report.spec,
+        { url: source.url, ref: source.ref, commit },
+        report.files,
+        report.bytes,
+      );
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+    }
+  }
+
+  /** 安装：全量克隆（HEAD 必须等于用户看过的提交号），再走登记同一个核心。 */
+  installFromSource(
+    req: SourceRequest,
+    commit: string,
+    origin: AppOrigin,
+  ): Promise<AppView> {
+    return this.serial(() => this.installFromSourceOne(req, commit, origin));
+  }
+
+  /** 检查更新：取回上游，给出新提交、命令变化与冲突状态（不合并）。 */
+  async checkUpdate(name: string): Promise<UpdateInfo> {
+    this.record(name);
+    const empty: UpdateInfo = {
+      updatable: true,
+      reason: null,
+      upToDate: false,
+      to: null,
+      incoming: [],
+      ahead: 0,
+      files: 0,
+      changes: [],
+      upstreamProblem: null,
+      merging: false,
+      conflicts: [],
+    };
+    const dir = this.dirOf(name);
+    const repo = new AppRepo(dir);
+    const url = await repo.originUrl();
+    if (url === null)
+      return { ...empty, updatable: false, reason: "no_source" };
+    if ((await repo.branch()) === null)
+      return { ...empty, updatable: false, reason: "pinned" };
+    // 合并停在冲突上：不取回，只报冲突文件（先把冲突的进展记下来没意义，也不该提交）
+    if (repo.merging())
+      return {
+        ...empty,
+        merging: true,
+        conflicts: await repo.conflicts(),
+      };
+    // 没提交的改动先记成提交：本机的修改也会与上游合并
+    await this.commitNow(name);
+    try {
+      await this.git.refresh(dir);
+    } catch (err) {
+      throw gitProblem(err, url);
+    }
+    const upstream = await repo.upstream();
+    if (upstream === null)
+      return { ...empty, updatable: false, reason: "pinned" };
+    const to = await repo.revSha(upstream);
+    const incoming = await repo.incoming(upstream, 50);
+    const { changes, upstreamProblem } = await this.upstreamChanges(
+      name,
+      repo,
+      upstream,
+    );
+    return {
+      updatable: true,
+      reason: null,
+      upToDate: incoming.length === 0,
+      to,
+      incoming,
+      ahead: await repo.ahead(upstream),
+      files: await repo.changedFiles(upstream),
+      changes,
+      upstreamProblem,
+      merging: false,
+      conflicts: [],
+    };
+  }
+
+  /** 更新：fetch + merge，带上用户看过的上游提交号；合并后重过检查，不合格回滚到合并之前。 */
+  update(name: string, to: string, origin: AppOrigin): Promise<UpdateResult> {
+    return this.serial(() => this.updateOne(name, to, origin));
+  }
+
+  /** 收尾一次停在冲突上的更新：标记都消掉了才提交合并，再重过检查并 apply。 */
+  finishUpdate(name: string, origin: AppOrigin): Promise<UpdateResult> {
+    return this.serial(() => this.finishUpdateOne(name, origin));
+  }
+
+  /** 放弃停在冲突上的更新。 */
+  abortUpdate(name: string): Promise<void> {
+    return this.serial(() => this.abortUpdateOne(name));
   }
 
   /** 新建一个空壳应用：Server 生成骨架，agent 接着在 `ys:/apps/<名>/` 里写。 */
@@ -350,7 +500,11 @@ export class AppService {
   /** 回退到某个提交（作为新提交记下来）；返回新提交的 sha，与当前一样返回 null。 */
   async restoreTo(name: string, sha: string): Promise<string | null> {
     this.record(name);
-    const result = await new AppRepo(this.dirOf(name)).restore(
+    const repo = new AppRepo(this.dirOf(name));
+    // 合并停在冲突上时回退没有意义（也会把标记带进去）：先让调用方收尾或放弃
+    if (repo.merging())
+      fail("app_merging", "Finish or abort the update in progress first.", 409);
+    const result = await repo.restore(
       sha,
       formatSubject({ kind: "restore" }, sha.slice(0, 7)),
     );
@@ -510,6 +664,7 @@ export class AppService {
             ? this.deps.processes.status(name)
             : null,
         logs: { build: "data/.build.log", run: "data/.run.log" },
+        merging: new AppRepo(this.dirOf(name)).merging(),
         updatedAt: new Date().toISOString(),
       },
       null,
@@ -655,6 +810,12 @@ export class AppService {
     if (opts.enable) this.deps.store.setEnabled(name, true);
     let app = this.deps.store.get(name);
     if (app === undefined) return gone;
+    // 更新停在冲突上：此刻构建与启动就会跑带冲突标记的代码，先让人收尾或放弃
+    if (new AppRepo(this.dirOf(name)).merging())
+      return failed(
+        "manifest",
+        "An update is waiting for its conflicts to be resolved: finish or abort it first (app_update).",
+      );
     const parsed = readAppSpec(this.dirOf(name), name);
     if ("problem" in parsed) return failed("manifest", parsed.problem);
     const { manifest } = parsed.spec;
@@ -1089,7 +1250,7 @@ export class AppService {
     spec: { name: string; type: AppKind },
     origin: AppOrigin,
     fill: (staging: string) => Promise<void>,
-    o: { enabled: boolean; subject: "registered" | "created" },
+    o: { enabled: boolean; subject: "registered" | "created" | "installed" },
   ): Promise<AppView> {
     const { name } = spec;
     const dir = this.dirOf(name);
@@ -1112,14 +1273,7 @@ export class AppService {
       const repo = new AppRepo(dir);
       // 构建产物的排除行按 staging 里那份清单写
       await repo.init(await this.installExclude(dir));
-      await repo.commitAll(
-        formatSubject(
-          origin.by === "agent"
-            ? { kind: "agent", session: origin.sessionId }
-            : { kind: "user" },
-          o.subject,
-        ),
-      );
+      await repo.commitAll(formatSubject(toSource(origin), o.subject));
       const app: AppRecord = {
         name,
         kind: spec.type,
@@ -1157,6 +1311,226 @@ export class AppService {
       await rm(dir, { recursive: true, force: true });
       throw err;
     }
+  }
+
+  /** 半成品目录：预览与安装都在这里克隆，用完即删。 */
+  private stagingPath(): string {
+    return path.join(
+      this.deps.home,
+      "apps",
+      `.staging-${randomBytes(4).toString("hex")}`,
+    );
+  }
+
+  private async installFromSourceOne(
+    req: SourceRequest,
+    commit: string,
+    origin: AppOrigin,
+  ): Promise<AppView> {
+    const source = resolveSource(req);
+    const tmp = this.stagingPath();
+    try {
+      await this.deps.local.mkdirp(path.dirname(tmp));
+      let head: string;
+      try {
+        head = await this.git.clone(source.url, source.ref, tmp, null);
+      } catch (err) {
+        throw gitProblem(err, source.url);
+      }
+      // 确认的内容必须是真正会执行的内容：上游期间动了就重来
+      if (head !== commit)
+        fail(
+          "source_changed",
+          "The source changed since the preview; preview it again.",
+          409,
+        );
+      const report = await this.checkSource(tmp);
+      const { name, manifest } = report.spec;
+      this.checkKind(manifest.type);
+      this.checkFree(name);
+      const view = await this.install(
+        { name, type: manifest.type },
+        origin,
+        async (staging) => {
+          await this.deps.local.rename(tmp, staging);
+        },
+        { enabled: true, subject: "installed" },
+      );
+      // 首次应用（构建 + 启动）在后台跑：结论由状态与之后的 applyWithin 取
+      void this.apply(name, { enable: true }).catch(() => {});
+      return view;
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  }
+
+  /** 预览、安装与更新后的复查共用：登记同一套检查，再加一条「被跟踪的文件不许落在文件集的排除范围里」。 */
+  private async checkSource(dir: string): Promise<DraftReport> {
+    const report = await inspectDraft({ env: this.deps.local, path: dir });
+    const offenders = (await new AppRepo(dir).tracked()).filter((file) =>
+      report.skip(file, false),
+    );
+    if (offenders.length > 0)
+      fail(
+        "bad_app",
+        `The repository tracks files an app never carries (${offenders.slice(0, 5).join(", ")}): remove them from the repository first.`,
+        400,
+      );
+    return report;
+  }
+
+  /** 上游 app.yaml 与 APP.md 合起来读：给出命令变化；上游不合法时只给一句话问题。 */
+  private async upstreamChanges(
+    name: string,
+    repo: AppRepo,
+    upstream: string,
+  ): Promise<{ changes: CommandChange[]; upstreamProblem: string | null }> {
+    const manifestText = await repo.fileAt(upstream, MANIFEST_FILE);
+    const appMd = await repo.fileAt(upstream, APP_FILE);
+    if (manifestText === null || appMd === null)
+      return {
+        changes: [],
+        upstreamProblem: `The upstream repository has no ${manifestText === null ? MANIFEST_FILE : APP_FILE}.`,
+      };
+    // 名字来自上游 APP.md，这里只要清单合不合法，不对名字
+    const parsed = parseAppSpec(appMd, manifestText);
+    if ("problem" in parsed)
+      return { changes: [], upstreamProblem: parsed.problem };
+    const current = this.manifestOf(name);
+    return {
+      changes:
+        current === null ? [] : commandChanges(current, parsed.spec.manifest),
+      upstreamProblem: null,
+    };
+  }
+
+  private async updateOne(
+    name: string,
+    to: string,
+    origin: AppOrigin,
+  ): Promise<UpdateResult> {
+    const dir = this.dirOf(name);
+    const repo = new AppRepo(dir);
+    this.record(name);
+    if (repo.merging())
+      fail(
+        "app_merging",
+        "An update is already waiting for its conflicts: finish or abort it first.",
+        409,
+      );
+    // 没有来源、固定在标签的没有更新（与 checkUpdate 同一套前置判断）
+    const url = await repo.originUrl();
+    if (url === null)
+      fail(
+        "not_updatable",
+        "This app was created on this server and has no upstream to pull from.",
+        400,
+      );
+    if ((await repo.branch()) === null)
+      fail(
+        "not_updatable",
+        "This app is pinned to a tag, so it has no updates.",
+        400,
+      );
+    await this.commitNow(name);
+    try {
+      await this.git.refresh(dir);
+    } catch (err) {
+      throw gitProblem(err, url);
+    }
+    const upstream = await repo.upstream();
+    if (upstream === null)
+      fail(
+        "not_updatable",
+        "This app has no tracked branch, so it has no updates.",
+        400,
+      );
+    if ((await repo.revSha(upstream)) !== to)
+      fail(
+        "source_changed",
+        "The source changed since the preview; preview it again.",
+        409,
+      );
+    if ((await repo.incoming(upstream, 1)).length === 0)
+      return { status: "up_to_date" };
+    const before = await repo.headSha();
+    if (before === null)
+      fail("update_failed", "The local history could not be read.", 500);
+    const merged = await repo.mergeUpstream(
+      upstream,
+      formatSubject(toSource(origin), "update"),
+    );
+    if (merged.result === "failed")
+      fail("update_failed", merged.output.trim(), 409);
+    if (merged.result === "conflict")
+      // 程序不动、也不 apply：等 agent 消掉标记再 finish
+      return { status: "conflict", files: await repo.conflicts() };
+    await this.settleUpdate(name, repo, before);
+    return { status: "updated" };
+  }
+
+  private async finishUpdateOne(
+    name: string,
+    origin: AppOrigin,
+  ): Promise<UpdateResult> {
+    this.record(name);
+    const repo = new AppRepo(this.dirOf(name));
+    if (!repo.merging())
+      fail("not_merging", "No update is waiting for conflicts.", 409);
+    // git 里仍是未合并状态的路径：标记还在就还不能提交
+    const left = await repo.withMarkers(await repo.conflicts());
+    if (left.length > 0) return { status: "conflict", files: left };
+    if (
+      (await repo.finishMerge(formatSubject(toSource(origin), "update"))) ===
+      null
+    )
+      fail("update_failed", "The merge could not be committed.", 500);
+    // 刚提交的合并提交的第一个父提交就是合并之前的本地头
+    await this.settleUpdate(name, repo, "HEAD^1");
+    return { status: "updated" };
+  }
+
+  private async abortUpdateOne(name: string): Promise<void> {
+    this.record(name);
+    const repo = new AppRepo(this.dirOf(name));
+    if (!repo.merging())
+      fail("not_merging", "No update is waiting for conflicts.", 409);
+    if (!(await repo.abortMerge()))
+      fail("update_failed", "The merge could not be aborted.", 500);
+  }
+
+  /**
+   * 合并之后重过预览那套检查（上游可能新加符号链接、改坏清单）：不合格就退回合并之前的提交并报原因，
+   * 合格就在后台 apply（applyOne 自己会在类型与清单对不上时对账，这里不再 reconcile：那也是 serial）。
+   */
+  private async settleUpdate(
+    name: string,
+    repo: AppRepo,
+    before: string,
+  ): Promise<void> {
+    try {
+      await this.checkSource(this.dirOf(name));
+    } catch (err) {
+      await repo.resetHard(before);
+      const reason = err instanceof Error ? err.message : String(err);
+      fail("bad_app", `The update was rolled back: ${reason}`, 400);
+    }
+    void this.apply(name, { force: true }).catch(() => {});
+  }
+
+  /** 来源视图：来源就是仓库里的 origin 与跟踪分支（不读库、也不读 app.yaml）。 */
+  private async sourceOf(name: string): Promise<AppSourceView | null> {
+    const repo = new AppRepo(this.dirOf(name));
+    const url = await repo.originUrl();
+    if (url === null) return null;
+    const head = await repo.headSha();
+    const branch = await repo.branch();
+    return {
+      url,
+      branch,
+      commit: head === null ? "" : head.slice(0, 7),
+      pinned: branch === null,
+    };
   }
 
   /** APP.md 的描述，与「为什么会出问题」的一句话（view 与状态文件共用）。 */

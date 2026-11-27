@@ -35,7 +35,7 @@ Date: 2026-11-19
 - 文件与终端：[`files.md`](model/files.md)（文件、预览、变更推送、git 面板、改动追踪）；[`terminal.md`](model/terminal.md)（终端生命周期）
 - 提示词与能力：[`prompt.md`](model/prompt.md)（Agent、模式、卡片、能力求值、权限）；[`prompt-delivery.md`](model/prompt-delivery.md)（接管、冻结物、状态通知、占位工具）
 - 子代理与编排：[`subagent.md`](model/subagent.md)、[`team.md`](model/team.md)、[`workflow.md`](model/workflow.md)；[`goal.md`](model/goal.md)（目标：自主续跑、模型自设、轮数上限）
-- 画布与插件：[`canvas.md`](model/canvas.md)（灵感画布）、[`plugin.md`](model/plugin.md)（pi 插件兼容）
+- 画布与插件：[`canvas.md`](model/canvas.md)（灵感画布）、[`wysiwyg.md`](model/wysiwyg.md)（Markdown 渲染态编辑，所见即所得式）、[`plugin.md`](model/plugin.md)（pi 插件兼容）
 - 应用与定时任务（已实现，遗留看各文档末尾的「未实现与未决」）：[`permission-rules.md`](model/permission-rules.md)（命令规则：前缀记住、脚本文件、技能脚本的信任、审核提示词）；[`ys-home.md`](model/ys-home.md)（元枢自身的配置面：`~/.ys`、虚拟主机 `ys`、全局技能与 MCP、内置技能与随包文档、从链接安装）；[`apps.md`](model/apps.md)（内部应用：`static` 与 `dynamic` 两种、Server 持有的私人定制应用、`app.yaml` 清单与 `APP.md` 自述、文件集规则、`app_register` / `app_create` 两个创建入口、构建与 `apply`、健康与状态、接手权限、应用页与 `app` 标签页）；[`schedule.md`](model/schedule.md)（定时任务：脚本、新会话、唤醒三类，无人值守与申诉、agent 的任务工具、管理界面）
 - agent 浏览器：[`browser.md`](model/browser.md)（页面与操作权、工具、网络与授权、登录态、画面流与回放、部署与镜像）；[`browser-content.md`](model/browser-content.md)（页面内容怎么交给 agent：机械层、辅助模型指针与投影、基线与元素级 diff、只读阅读 agent）
 - 服务转发：[`forward.md`](model/forward.md)（把环境里的服务经 Server 的独立端口给用户自己的浏览器用）

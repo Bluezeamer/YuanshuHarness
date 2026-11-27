@@ -3,7 +3,7 @@
 //  1) 点下载链接：弹出「保存下载的文件」，写着文件名；页面状态里有这一项
 //  2) 保存到本机：用户的浏览器真的收到下载，文件名与字节和站点发出的逐字节相同；弹窗消失，Server 的暂存清空
 //  3) 放进工作区目录：文件落在目录根下，字节一致；再放一次同名的自动加序号，不覆盖
-//  4) 丢弃：弹窗消失，目录里没有多出文件，页面控制台里留着「已取消下载」
+//  4) 丢弃：弹窗消失，目录里没有多出文件，页面控制台里留着 `Download … cancelled`（控制台模型也读得到，所以是英文）
 //  5) 排队：两个下载同时挂起时先问一个、写着还有一个在等，处理完再问下一个
 //  6) 超过设置里的单个文件上限：这一项在 Server 里作废、弹窗随之关掉，原因用提示条给
 //  7) 全程没有控制台报错、没有预期之外的失败接口请求
@@ -318,9 +318,9 @@ async function main() {
         )
       ).json.entries.map((e) => e.text);
     check(
-      "丢弃：页面控制台里留着「已取消下载 报告.bin：用户丢弃」",
+      "丢弃：页面控制台里留着「Download 报告.bin cancelled: the user discarded it」",
       (await consoleOf()).some((t) =>
-        t.includes("已取消下载 报告.bin：用户丢弃"),
+        t.includes("Download 报告.bin cancelled: the user discarded it"),
       ),
       JSON.stringify((await consoleOf()).slice(-3)),
     );
@@ -368,6 +368,7 @@ async function main() {
       const t = await page.locator(".u-toast").allInnerTexts();
       return t.find((x) => x.includes("文件太大")) ?? null;
     });
+    // 暂存失败经 API 回成 502 提示条：界面看的是 userMessage，仍是中文
     check(
       "超过单个文件上限：提示条说明原因（带大小与上限）",
       !!toastText &&

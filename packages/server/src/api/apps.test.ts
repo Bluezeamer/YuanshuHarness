@@ -1,4 +1,5 @@
 // 应用接口：详情带自述与挂着的任务、删除要先说怎么处理挂着的任务、历史与回退、授权、static 应用没有启停。业务规则在 apps/service.test.ts。
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -8,6 +9,7 @@ import { makeTmpDir } from "../../test/support/tmp-registry.js";
 import { AppService } from "../apps/service.js";
 import { LocalEnv } from "../env/local.js";
 import { parseNewTask } from "../schedule/input.js";
+import { GitRunner } from "../skills/git-fetch.js";
 import { AppStore } from "../store/apps.js";
 import { openDatabase } from "../store/db.js";
 import { appsApi } from "./apps.js";
@@ -212,4 +214,206 @@ test("重启失败时 409 app_failed：阶段与原因经 toHttp 回给界面", 
   expect(
     (await call("GET", "/api/v1/apps/tech/log?source=build")).json().text,
   ).toContain("boom");
+});
+
+// ---- 从 git 仓库安装与从上游更新（§8）：接口形状、状态码与 body 校验 ----
+
+const git =
+  (repo: string) =>
+  (...args: string[]): string =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd: repo, stdio: "pipe" },
+    ).toString();
+
+/** 上游仓库（`example.test/acme/news`）与指向它的 AppService：真 git，不 mock。 */
+function withUpstream(): { service: AppService; head: string; dir: string } {
+  const upstream = makeTmpDir("yuanshu-apps-api-upstream-");
+  const dir = path.join(upstream, "acme/news");
+  mkdirSync(path.join(dir, "public"), { recursive: true });
+  writeFileSync(
+    path.join(dir, "APP.md"),
+    "---\nname: news\ndescription: 新闻汇总\n---\n\n# news\n",
+  );
+  writeFileSync(path.join(dir, "app.yaml"), "type: static\n");
+  writeFileSync(path.join(dir, ".gitignore"), "");
+  writeFileSync(path.join(dir, "public/index.html"), "<h1>news</h1>");
+  const repo = git(dir);
+  repo("init", "-q", "-b", "main");
+  repo("add", "-A");
+  repo("commit", "-q", "-m", "first");
+  const head = repo("rev-parse", "HEAD").trim();
+  const service = new AppService({
+    store: new AppStore(openDatabase(makeTmpDir("yuanshu-apps-api-git-"))),
+    home: makeTmpDir("yuanshu-apps-api-git-home-"),
+    local: new LocalEnv(),
+    listen: async (port) => ({ port, close: async () => {} }),
+    range: { from: 40040, to: 40049 },
+    reserved: () => [],
+    serverPort: () => null,
+    authorize: () => true,
+    commitDelayMs: 30,
+    git: new GitRunner({
+      remote: (url) => path.join(upstream, url.split("/").slice(1).join("/")),
+    }),
+  });
+  return { service, head, dir };
+}
+
+test("安装：预览 200 给会执行的内容；安装 201；body 不对 400", async () => {
+  const { service, head } = withUpstream();
+  const router = Fastify();
+  appsApi(router, {
+    apps: service,
+    tasks: kit.service,
+    grantApp: () => true,
+  });
+  await router.ready();
+  const post = (url: string, payload?: unknown) =>
+    router.inject({
+      method: "POST",
+      url,
+      ...(payload === undefined ? {} : { payload: payload as never }),
+    });
+  try {
+    const preview = await post("/api/v1/apps/install/preview", {
+      source: "example.test/acme/news",
+      ref: "main",
+    });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json()).toMatchObject({
+      name: "news",
+      type: "static",
+      source: { url: "example.test/acme/news", ref: "main", commit: head },
+    });
+    // 缺 source、ref 给了空串都是 400
+    expect(
+      (await post("/api/v1/apps/install/preview", {})).json(),
+    ).toMatchObject({ error: "bad_request", message: "source is required" });
+    expect(
+      (await post("/api/v1/apps/install/preview", { source: "", ref: "x" }))
+        .statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await post("/api/v1/apps/install/preview", {
+          source: "example.test/acme/news",
+          ref: 3,
+        })
+      ).json(),
+    ).toMatchObject({
+      error: "bad_request",
+      message: "ref must be a branch or tag name",
+    });
+    // 来源不合法：400 bad_source
+    const badSource = await post("/api/v1/apps/install/preview", {
+      source: "npm-thing",
+    });
+    expect(badSource.statusCode).toBe(400);
+    expect(badSource.json().error).toBe("bad_source");
+
+    // 安装：commit 必须是 40 位十六进制
+    for (const commit of [undefined, "abc", "z".repeat(40)]) {
+      expect(
+        (
+          await post("/api/v1/apps/install", {
+            source: "example.test/acme/news",
+            ...(commit === undefined ? {} : { commit }),
+          })
+        ).json(),
+      ).toMatchObject({ error: "bad_request", message: "commit is required" });
+    }
+    const stale = await post("/api/v1/apps/install", {
+      source: "example.test/acme/news",
+      commit: "0".repeat(40),
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error).toBe("source_changed");
+    const installed = await post("/api/v1/apps/install", {
+      source: "example.test/acme/news",
+      commit: head,
+    });
+    expect(installed.statusCode).toBe(201);
+    expect(installed.json()).toMatchObject({ name: "news", kind: "static" });
+    // 来源由界面的用户动作而来
+    expect(installed.json().origin).toEqual({ by: "user" });
+    // 详情带来源与合并状态（列表不带）
+    const detail = (
+      await router.inject({
+        method: "GET",
+        url: "/api/v1/apps/news",
+      })
+    ).json();
+    expect(detail.source).toMatchObject({ branch: "main", pinned: false });
+    expect(detail.merging).toBe(false);
+    const list = (
+      await router.inject({ method: "GET", url: "/api/v1/apps" })
+    ).json();
+    expect(list.apps[0].source).toBeUndefined();
+    expect(list.apps[0].merging).toBeUndefined();
+  } finally {
+    await router.close();
+    await service.stop();
+  }
+});
+
+test("更新：check 200；body 里 to 不对 400；没有来源 400 not_updatable；abort 不在合并中 409", async () => {
+  const { service, head } = withUpstream();
+  const router = Fastify();
+  appsApi(router, {
+    apps: service,
+    tasks: kit.service,
+    grantApp: () => true,
+  });
+  await router.ready();
+  const post = (url: string, payload?: unknown) =>
+    router.inject({
+      method: "POST",
+      url,
+      ...(payload === undefined ? {} : { payload: payload as never }),
+    });
+  try {
+    await service.installFromSource(
+      { source: "example.test/acme/news" },
+      head,
+      { by: "user" },
+    );
+    const check = await post("/api/v1/apps/news/update/check");
+    expect(check.statusCode).toBe(200);
+    expect(check.json()).toMatchObject({ updatable: true, upToDate: true });
+    for (const to of [undefined, "HEAD", "Z".repeat(40)])
+      expect(
+        (await post("/api/v1/apps/news/update", { to })).json(),
+      ).toMatchObject({ error: "bad_request", message: "to is required" });
+    const abort = await post("/api/v1/apps/news/update/abort");
+    expect(abort.statusCode).toBe(409);
+    expect(abort.json().error).toBe("not_merging");
+    expect((await post("/api/v1/apps/nope/update/check")).statusCode).toBe(404);
+
+    // 本机创建的应用：两条更新接口都说不能更新
+    await service.create(
+      { name: "local", description: "x", type: "static" },
+      { by: "user" },
+    );
+    expect(
+      (await post("/api/v1/apps/local/update/check")).json(),
+    ).toMatchObject({ updatable: false, reason: "no_source" });
+    const noSource = await post("/api/v1/apps/local/update", {
+      to: "0".repeat(40),
+    });
+    expect(noSource.statusCode).toBe(400);
+    expect(noSource.json().error).toBe("not_updatable");
+  } finally {
+    await router.close();
+    await service.stop();
+  }
 });

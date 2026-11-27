@@ -1,8 +1,9 @@
 // Markdown 渲染：GFM（表格、任务列表、删除线）；mermaid 围栏交给共用渲染组件。
+// 文档开头的 frontmatter（SKILL.md、APP.md 这类）折叠成属性块，不当成分隔线与标题。
 // 图片：给了 imageBase 就按它解析相对路径并显示（点击放大）；外链 http(s) 不加载（会向第三方发请求），
 // 显示成可点开的「[图片：说明]」；没给 imageBase（画布卡片）一律是占位。
 // 给了 onWikilink 就把 `[[…]]` 渲染成可点击的链接（笔记在 .canvas/ 里时才给）。
-// LaTeX 公式（`$..$`、`$$..$$`、`\(..\)`、`\[..\]`）按需加载 KaTeX 渲染；light（画布卡片）同样不渲染，`$` 保持原样。
+// LaTeX 公式（`$..$`、`$$..$$`、`\(..\)`、`\[..\]`）按需加载 KaTeX 渲染（画布卡片也渲染）。
 import { Children, isValidElement, type ReactNode, useMemo } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import {
@@ -10,6 +11,8 @@ import {
   rehypeSourceRange,
   srcAttrs,
 } from "../../../markdown/copySource";
+import { FrontmatterBlock } from "../../../markdown/FrontmatterBlock";
+import { frontmatterOf } from "../../../markdown/frontmatter";
 import { ImageBlock } from "../../../markdown/ImageBlock";
 import type { ImageBase } from "../../../markdown/imageRef";
 import { Mermaid } from "../../../markdown/Mermaid";
@@ -121,13 +124,19 @@ export function MarkdownView({
       },
     };
   }, [light, onWikilink, imageBase]);
-  const math = useMath(text, !light, REHYPE_PLUGINS);
+  // 文档开头的 frontmatter 折叠成属性块；正文里换成等长的空白，复制用的原文偏移才对得上
+  const fm = useMemo(() => frontmatterOf(text), [text]);
+  const body = fm
+    ? text.slice(0, fm.length).replace(/[^\n]/g, " ") + text.slice(fm.length)
+    : text;
+  const math = useMath(body, true, REHYPE_PLUGINS);
   return (
     <div
       className={`${className} md-prose t-doc`}
       // wikilink 会先改写原文，偏移对不上了：这种（画布笔记）不接管复制
       {...(onWikilink ? {} : { onCopy: (e) => copyAsMarkdown(e, text) })}
     >
+      {fm && <FrontmatterBlock properties={fm.properties} />}
       <ReactMarkdown
         remarkPlugins={math.remarkPlugins}
         rehypePlugins={math.rehypePlugins}

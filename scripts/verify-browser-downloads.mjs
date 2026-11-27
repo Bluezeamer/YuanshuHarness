@@ -5,8 +5,8 @@
 //  1) 点下载链接 → 弹「允许 agent 下载这个文件？」，写着文件名、来源页面与文件地址，选项只有通过 / 拒绝（没有「记住」）；通过后文件存进本会话附件区，字节与站点发出的逐字节相同，工具结果带 [attach_file]
 //  2) 页面 JS 造的 blob 下载同样走卡片、能存
 //  3) 拒绝：工具结果说用户没有批准，附件区里没有这个文件
-//  4) 来得比宽限晚的下载（页面里 2.5 秒后才触发）：被取消，不进附件区，控制台里有一条「没有对应的 agent 动作」
-//  5) 超过设置里的大小上限（临时调成 1 MB）的文件：丢弃并说明「文件太大」
+//  4) 来得比宽限晚的下载（页面里 2.5 秒后才触发）：被取消，不进附件区，控制台里有一条 `Download … cancelled: no matching agent action`（控制台是模型也读得到的，所以是英文）
+//  5) 超过设置里的大小上限（临时调成 1 MB）的文件：丢弃，工具结果（模型看的，英文）里说明 File too large
 //  6) browser_open 直接打开一个下载地址：走同一条路存下来，新开的空白页被关掉，结果里不给页面编号
 //  7) 附件区里恰好是通过的那三个文件，没有 .part 残留
 // 会话二（完全允许档）：同样的点击不弹卡片，直接存进附件区。
@@ -383,13 +383,13 @@ async function main() {
     t[5].replace(/\n/g, " | ").slice(0, 120),
   );
   check(
-    "……它被取消了，控制台里留了一条「没有对应的 agent 动作」",
-    t[7].includes("已取消下载") && t[7].includes("没有对应的 agent 动作"),
+    "……它被取消了，控制台里留了一条「Download … cancelled: no matching agent action」",
+    t[7].includes("cancelled") && t[7].includes("no matching agent action"),
     t[7].replace(/\n/g, " | ").slice(0, 200),
   );
   check(
-    "超过大小上限的文件：丢弃并说明「文件太大」",
-    t[8].includes("文件太大") && !t[8].includes("[attach_file]"),
+    "超过大小上限的文件：丢弃并说明「文件太大」（给模型的这一句是英文）",
+    t[8].includes("File too large") && !t[8].includes("[attach_file]"),
     t[8].replace(/\n/g, " | ").slice(0, 200),
   );
   check(

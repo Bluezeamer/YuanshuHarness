@@ -292,8 +292,15 @@ export class CanvasGit {
     cwd: string = this.root,
   ): Promise<{ code: number; out: string }> {
     const chunks: Buffer[] = [];
+    // `.canvas/.git` 不在时（被删、init 失败）git 会一路向上找到项目的仓库，add -A / commit / reset --hard 都会
+    // 作用到它：在 .canvas/ 里跑的命令不许越过 .canvas/（git 不会进入 ceiling 目录）。cwd 不是 .canvas/ 的
+    // 命令（excludeFromProject）本来就是要找项目仓库的，不加。
+    const ceiling =
+      cwd === this.root
+        ? `export GIT_CEILING_DIRECTORIES=${quote(pathOf(this.env).dirname(this.root))}; `
+        : "";
     try {
-      const r = await this.env.exec(command, cwd, {
+      const r = await this.env.exec(`${ceiling}${command}`, cwd, {
         onData: (d) => {
           chunks.push(d);
         },

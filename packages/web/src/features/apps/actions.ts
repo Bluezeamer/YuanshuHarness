@@ -12,8 +12,8 @@ export interface AppsActions {
   adjustTask(task: TaskView): Promise<string | null>;
   /** 在工作区里打开一个应用的标签，和对话并排。 */
   openApp(name: string): void;
-  /** 新建一个已获得修改该应用授权的会话，把「调整这个应用」的开场草稿放进输入框；返回失败原因，成功是 null。 */
-  adjustApp(app: AppView): Promise<string | null>;
+  /** 新建一个已获得修改该应用授权的会话，把开场草稿放进输入框（缺省是「调整这个应用」；更新、处理冲突各给自己的）；返回失败原因，成功是 null。 */
+  adjustApp(app: AppView, draft?: string): Promise<string | null>;
 }
 
 const idle: AppsActions = {

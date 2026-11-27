@@ -25,9 +25,13 @@ import { cleanupTmpDirs, makeRegistry } from "../browser/pages/testkit.js";
 import { FrameStore } from "../browser/replay/frames.js";
 import { Replay } from "../browser/replay/replay.js";
 import { createShowBus, type ShowRequest } from "../browser/show.js";
-import { UPLOAD_MAX_TOTAL_BYTES } from "../browser/uploads/limits.js";
+import {
+  checkUploadTotal,
+  UPLOAD_MAX_TOTAL_BYTES,
+} from "../browser/uploads/limits.js";
 import { LocalEnv } from "../env/local.js";
 import type { ExecEnv } from "../env/types.js";
+import { DualError, userText } from "../lib/dual-error.js";
 import { HttpError } from "../lib/http-error.js";
 import { BrowserLoginStore } from "../store/browser-logins.js";
 import { BrowserStepStore } from "../store/browser-steps.js";
@@ -289,6 +293,47 @@ test("开页面的参数错误：空地址、不支持的协议 → 400 bad_targ
     expect(body.error).toBe("bad_target");
   }
   expect((await openAsUser("https://x.test/", "nope")).r.status).toBe(404);
+});
+
+// —— 界面路径拿到的是中文那一句（模型路径读 err.message，是英文）——
+
+test("TargetError → 400 bad_target，message 是中文", async () => {
+  const { r, body } = await openAsUser("file:///etc/passwd");
+  expect(r.status).toBe(400);
+  expect(body).toEqual({
+    error: "bad_target",
+    message: "只支持 http 与 https 地址、绝对文件路径、host:端口",
+  });
+});
+
+test("PageError → 状态码与中文原因", async () => {
+  await openAsUser("https://a.test/");
+  await openAsUser("https://b.test/");
+  const { r, body } = await openAsUser("https://c.test/");
+  expect(r.status).toBe(409);
+  expect(body.error).toBe("limit");
+  // 只对界面写中文：整句以中文开头，不带英文那一句的措辞
+  expect(body.message).toContain("每个工作区最多同时激活 2 个页面");
+  expect(body.message).not.toContain("none can be slept automatically");
+});
+
+test("唤醒时加载失败：502 context_failed，message 是中文", async () => {
+  const a = await agentPage("https://a.test/");
+  await agentPage("https://b.test/");
+  await agentPage("https://c.test/");
+  expect(h.registry.get(a.id)?.state).toBe("sleeping");
+  // 唤醒走的是已经存在的那个上下文，所以钩子挂在它上面
+  const ctx = ctxs.get("w1");
+  if (!ctx) throw new Error("工作区应该已经有上下文了");
+  ctx.pageInit = (p) => {
+    p.gotoError = new Error("ERR_CONNECTION_REFUSED");
+  };
+  const r = await call("POST", `/workspaces/w1/browser/pages/${a.id}/wake`);
+  expect(r.status).toBe(502);
+  const body = (await r.json()) as Json;
+  expect(body.error).toBe("context_failed");
+  expect(body.message).toContain("唤醒页面时加载");
+  expect(body.message).toContain("ERR_CONNECTION_REFUSED");
 });
 
 test("导航失败：502，页面仍在列表里", async () => {
@@ -822,14 +867,24 @@ test("保存到本机：客户端中途断开不结算", async () => {
   expect(settles()).toEqual([]);
 });
 
-test("保存到本机：暂存失败直接透传（404 / 502），不结算", async () => {
+test("保存到本机：暂存失败直接透传 502，提示条拿到的仍是中文那一句", async () => {
   const page = await userPage();
-  stageError = new HttpError("download_failed", "文件太大", 502);
+  // 与 downloads/pending.ts 的包装一致：saveTo 抛 DualError，那里取 userText 塞进 HttpError
+  stageError = new HttpError(
+    "download_failed",
+    userText(
+      new DualError(
+        "File too large (2 GB, limit 100 MB)",
+        "文件太大（2 GB，上限 100 MB）",
+      ),
+    ),
+    502,
+  );
   const r = await call("GET", downloadUrl(page.id));
   expect(r.status).toBe(502);
   expect(await r.json()).toEqual({
     error: "download_failed",
-    message: "文件太大",
+    message: "文件太大（2 GB，上限 100 MB）",
   });
   expect(settles()).toEqual([]);
 
@@ -925,7 +980,7 @@ test("丢弃：204 并结算；不存在 404", async () => {
   const page = await userPage();
   const r = await call("DELETE", downloadUrl(page.id));
   expect(r.status).toBe(204);
-  expect(settles()[0]?.args).toEqual([page.id, "d1", "用户丢弃"]);
+  expect(settles()[0]?.args).toEqual([page.id, "d1", "the user discarded it"]);
 
   settleResult = false;
   expect((await call("DELETE", downloadUrl(page.id, "d404"))).status).toBe(404);
@@ -1068,6 +1123,28 @@ test("fill 抛的 HttpError 状态与消息原样透传", async () => {
   expect(await r.json()).toEqual({
     error: "too_many",
     message: "这个上传入口只接受一个文件",
+  });
+});
+
+test("上传超限 413：checkUploadTotal 那一句给界面的是中文", async () => {
+  const page = await userPage();
+  // 与 uploads/pending.ts 的包装一致：校验抛 DualError，那里取 userText 换成带状态的业务错误
+  let message = "";
+  try {
+    checkUploadTotal([{ size: 60 * 1024 * 1024 }]);
+  } catch (err) {
+    message = userText(err);
+  }
+  uploadError = new HttpError("too_large", message, 413);
+  const body = await formBody([
+    ["files", new File([Buffer.from("x")], "a.txt")],
+  ]);
+  const r = await upload(page.id, body);
+  expect(r.statusCode).toBe(413);
+  expect(await r.json()).toEqual({
+    error: "too_large",
+    message:
+      "这些文件合计 60 MB，超过浏览器一次能接收的 50 MB：少传几个，或先压缩",
   });
 });
 

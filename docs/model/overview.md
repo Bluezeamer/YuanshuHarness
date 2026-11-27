@@ -53,7 +53,7 @@ web（SPA；桌面入口 + 手机入口 /m/） ── REST + WebSocket ──→
 | 「当前看哪个工作区」、侧栏折叠等纯显示偏好 | 浏览器本地（多窗口互不覆盖，见 `workspace.md` §6） |
 | pi 的压缩与重试（`compaction.enabled / reserveTokens / keepRecentTokens`、`retry.enabled / maxRetries`） | Server 本机的 `<ysHome>/settings.json`（缺省 `~/.ys/settings.json`，与 `AGENTS.md`、`workflows/` 同一个根），**不碰 pi 的 `~/.pi/agent/settings.json`**：会话工厂在 `SettingsManager` 上覆盖这几个 getter（`session/agent-settings.ts` 的 `overlayAgentSettings`），每次读都看文件（按 mtime 缓存），所以改完对运行中的会话立即生效；文件里没写的键跟随 pi 自己的配置。文件是人和 agent 都能直接改的普通 JSON，我们只改自己管的键、别的原样保留；读到非法项只忽略那一项并在 `GET /api/v1/agent-settings` 的 `problems` 里写明，文件整体坏了拒绝写入、不覆盖。界面在「设置 · 默认值 · 会话与任务」：「pi 默认 / 节省上下文 / 保留更多细节」三档 + 展开改数字，改回 pi 的值写成 `null`（删键、继续跟随）。其余 pi 设置不暴露 |
 | 输入框草稿 | 浏览器本地，只存文本，附件与引用只在内存 |
-| 文件编辑草稿、标签的视图状态（选中、滚动、预览 / 编辑模式）、画布没保存的改动与树栏偏好 | 浏览器本地，统一走 `app/localState`（键 `ys.<命名空间>:…`），不进布局、不进服务端，换设备看不到；做法见 [`layout.md`](layout.md) §3、[`files.md`](files.md) §2 |
+| 文件编辑草稿、标签的视图状态（选中、滚动、显示方式）、画布没保存的改动与树栏偏好 | 浏览器本地，统一走 `app/localState`（键 `ys.<命名空间>:…`），不进布局、不进服务端，换设备看不到；做法见 [`layout.md`](layout.md) §3、[`files.md`](files.md) §2 |
 
 ## 5. 术语的去向
 

@@ -1,6 +1,6 @@
 ---
 name: yuanshu-apps
-description: Use when the user wants something you built in the conversation (a personal news page, a dashboard, a small tool) to stay available and be adjustable later, when the user says "make it an app", when you are asked to change an existing internal app, or when the user asks about apps. Covers deciding whether to propose an app, the app layout (app.yaml, APP.md, .gitignore, docs/), creating it with app_create or app_register, building, restarting and checking it, and taking over an existing app.
+description: Use when the user wants something you built in the conversation (a personal news page, a dashboard, a small tool) to stay available and be adjustable later, when the user says "make it an app", when you are asked to change an existing internal app, when the user wants to install one from a git repository or pull its upstream changes, or when the user asks about apps. Covers deciding whether to propose an app, the app layout (app.yaml, APP.md, .gitignore, docs/), creating it with app_create or app_register, installing it with app_install, updating it with app_update (conflicts included), building, restarting and checking it, and taking over an existing app.
 ---
 
 # Internal apps
@@ -93,6 +93,14 @@ Every change is committed to the app's own git history (the subject names the se
 **Changing the type**: set `type` in `app.yaml` (with the sections the new type needs: `dynamic.start` for `dynamic`; a page for `static`). The server follows it after your write: a `static` app becomes a `dynamic` one and `app_restart` starts the program (leaving `dynamic` stops it), on the same address. If it cannot switch (no page for `static`, or this server does not run dynamic apps), the app stays as it was and the Apps page shows why. There is no need to delete the app and create a new one for this.
 
 **Deleting**: `app_delete { name }` removes the app with its `data/` and its whole history; the user approves and it cannot be undone. If tasks belong to the app, pass `tasks: "delete"` (delete them too) or `tasks: "detach"` (keep them, paused and detached); when unsure which the user wants, ask first. Delete only what the user asked to remove; to change a type or content, edit the app instead.
+
+## Installing from a repository, and updating
+
+Both need the user's approval and produce an ordinary app: the repository is cloned into `ys:/apps/<name>/`, so you edit it there like any other app.
+
+- **`app_install { source, ref? }`** installs an app from a git repository (`https://host/owner/repo`, `owner/repo`, or `host/owner/repo@branch-or-tag`; no credentials, no subdirectory). The user sees a preview of exactly what will run (the name, the type, the build and start commands, the environment variable names, the size) before approving; the commit in the preview is the one installed. Variables the user's secret store does not have must be added by the user. Omit `ref` to follow the default branch; a tag pins the app and it has no updates.
+- **`app_update { name, action? }`** pulls newer upstream commits (`git fetch` + `git merge`, not an overwrite). With no action it checks, shows the user what is coming and asks; the build and start commands in the card are what will run after the merge. The user's and your changes on this machine are merged with upstream, so do not restructure upstream files for no reason.
+- **Conflicts:** the merge stops, and the app keeps running as it was. Edit the listed files under `ys:/apps/<name>/`, keep what both sides meant and remove every `<<<<<<<`, `=======` and `>>>>>>>` marker; then, in a step after the writes, call `app_update` with `action: "finish"`. Conflict markers stop automated commits and `app_restart` until the merge is finished. To give up instead, call it with `action: "abort"`: files and history go back to before the merge.
 
 ## Tasks attached to an app
 

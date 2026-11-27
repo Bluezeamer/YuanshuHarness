@@ -45,6 +45,8 @@ const KNOWN_ENV = new Set([
   // 浏览器引擎自己读这两个，这里只放行，免得被当成拼错的变量
   BROWSER_ENV,
   AUTO_INSTALL_ENV,
+  // 提示词资产目录的覆盖（prompt/baseline.ts 读，开发时指向源码），同样只放行
+  "YUANSHU_PROMPTS_DIR",
 ]);
 
 const DEFAULT_HOST = "127.0.0.1";

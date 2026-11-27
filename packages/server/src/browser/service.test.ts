@@ -327,7 +327,9 @@ test("每页最多挂 3 个，多的立刻取消", async () => {
   });
   for (const n of ["1", "2", "3", "4"]) fake?.emitDownload(make(`${n}.zip`));
   await until(() => cancelled.length === 1, "第 4 个被取消");
-  expect(cancelled).toEqual(["这一页待处理的下载已满，先处理掉前面的"]);
+  expect(cancelled).toEqual([
+    "this page already has the maximum number of pending downloads",
+  ]);
 });
 
 test("构造时清掉上次留下的暂存残留", async () => {
@@ -413,7 +415,7 @@ test("下载：经 registry 派发到 service 的下载窗口；窗口不在时�
   const outside = make("outside.zip");
   fake?.emitDownload(outside.d);
   await new Promise((r) => setTimeout(r, 0));
-  expect(outside.cancelled).toEqual(["没有对应的 agent 动作"]);
+  expect(outside.cancelled).toEqual(["no matching agent action"]);
 
   // 窗口内：收下
   const inside = make("inside.zip");

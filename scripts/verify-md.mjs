@@ -1,10 +1,10 @@
 // Markdown 里的图片的真机检查：起真实 Server（临时数据目录）+ 无头 Chromium，不需要真实模型。
-//  1) 文件预览里渲染 md：相对路径（`./.assets/文档/…`，含中文名与编码空格）与 svg 都显示出来，点击放大；
-//     读不到的是占位；外链 http(s) 不加载（没有向第三方发请求），只是可点的占位；
+//  1) 文件预览里 md 默认是渲染态：相对路径（`./.assets/文档/…`，含中文名与编码空格）与 svg 都显示出来，点击放大；
+//     读不到的是占位；外链 http(s) 不加载（没有向第三方发请求），源码原样留着；
 //     中文标点紧挨汉字的加粗（`**注意：**正文`）生效，自动识别的网址在中文标点处收尾；
-//     选中渲染出来的整段复制，剪贴板里是 Markdown 原文
-//  2) 往 md 里粘贴 / 拖入图片：存进 md 所在目录的 `.assets/<名>/`、光标（落点）处插入相对路径链接；截图按日期时间命名，
-//     拖入的保留原名、重名加 (2)；带文字的剪贴板照常粘贴文字；非 md 文件不处理；保存后预览里能看到
+//     全选复制，剪贴板里是 Markdown 原文
+//  2) 往 md 里粘贴 / 拖入图片（在源码模式里看文本）：存进 md 所在目录的 `.assets/<名>/`、光标（落点）处插入相对路径链接；
+//     截图按日期时间命名，拖入的保留原名、重名加 (2)；带文字的剪贴板照常粘贴文字；非 md 文件不处理；保存后切回渲染能看到
 //  3) 全程没有控制台报错、没有失败的接口请求（读不到的那张图的 404 除外）
 // 前提：已构建 server 与 web（pnpm build），把 packages/web/dist 同步到 packages/server/web，并装好 Chromium（装法见 scripts/lib/playwright.mjs）。
 // 用法：node scripts/verify-md.mjs [--shots 目录]
@@ -193,32 +193,35 @@ async function main() {
     await page
       .locator('.ws-fm-row[data-name="文档.md"] .u-lrow-main')
       .dblclick();
-    await page.locator(".ws-pv .cm-content").waitFor();
-    await page.getByRole("radio", { name: "预览" }).click();
-    await page.locator(".ws-pv-md .md-img img").first().waitFor();
-    await page.locator(".ws-pv-md .md-img-note[data-state='fail']").waitFor();
+    await page.locator(".ws-pv .cm-live .md-img img").first().waitFor();
+    await page
+      .locator(".ws-pv .cm-live .md-img-note[data-state='fail']")
+      .waitFor();
     await page.waitForFunction(() =>
-      [...document.querySelectorAll(".ws-pv-md .md-img img")].every(
+      [...document.querySelectorAll(".ws-pv .cm-live .md-img img")].every(
         (i) => i.complete && i.naturalWidth > 0,
       ),
     );
     const info = await page.evaluate(() => {
-      const imgs = [...document.querySelectorAll(".ws-pv-md .md-img img")];
-      const ext = document.querySelector(".ws-pv-md a.ws-pv-img-ph");
+      const imgs = [
+        ...document.querySelectorAll(".ws-pv .cm-live .md-img img"),
+      ];
       return {
         sizes: imgs.map((i) => [i.naturalWidth, i.naturalHeight]),
         alts: imgs.map((i) => i.getAttribute("alt")),
         fail: document.querySelector(
-          ".ws-pv-md .md-img-note[data-state='fail']",
+          ".ws-pv .cm-live .md-img-note[data-state='fail']",
         )?.textContent,
-        ext: ext?.getAttribute("href"),
-        total: document.querySelectorAll(".ws-pv-md img").length,
-        bold: [...document.querySelectorAll(".ws-pv-md strong")].map(
+        // 外链图片不加载：源码原样留在文档里，没有对应的 img
+        ext: document.querySelector(".ws-pv .cm-live .cm-image-src")
+          ?.textContent,
+        total: document.querySelectorAll(".ws-pv .cm-live .md-img img").length,
+        bold: [...document.querySelectorAll(".ws-pv .cm-live .cm-strong")].map(
           (e) => e.textContent,
         ),
-        links: [
-          ...document.querySelectorAll(".ws-pv-md a:not(.ws-pv-img-ph)"),
-        ].map((a) => a.getAttribute("href")),
+        links: [...document.querySelectorAll(".ws-pv .cm-live .cm-link")].map(
+          (a) => a.getAttribute("data-href"),
+        ),
       };
     });
     await shot("md-1-preview");
@@ -229,9 +232,9 @@ async function main() {
       JSON.stringify(info),
     );
     check(
-      "读不到的是占位「[图片：丢了]」；外链是可点的占位、没有 img",
+      "读不到的是占位「[图片：丢了]」；外链图片源码原样留着、没有 img",
       info.fail?.startsWith("[图片：丢了]") &&
-        info.ext === "https://example.com/a.png" &&
+        info.ext?.includes("https://example.com/a.png") &&
         info.total === 3,
       JSON.stringify(info),
     );
@@ -242,16 +245,10 @@ async function main() {
         !info.links.some((u) => u.includes("，")),
       JSON.stringify(info),
     );
-    // 复制渲染出来的内容给 Markdown 原文：选中最后一段整块，真触发一次复制，读 copy 事件里写进剪贴板的内容
+    // 全选复制：剪贴板里是 Markdown 原文（标记在文档里，只是没显示）；真触发一次复制，读 copy 事件里写进剪贴板的内容
+    await page.locator(".ws-pv .cm-live .cm-strong").first().click();
+    await page.keyboard.press("Control+a");
     const copied = await page.evaluate(() => {
-      const ps = [...document.querySelectorAll(".ws-pv-md p")];
-      const p = ps.find((e) => e.textContent?.includes("注意："));
-      if (!p) return null;
-      const sel = getSelection();
-      sel.removeAllRanges();
-      const r = document.createRange();
-      r.selectNodeContents(p);
-      sel.addRange(r);
       let got = null;
       const grab = (e) => {
         got = e.clipboardData.getData("text/plain");
@@ -259,13 +256,14 @@ async function main() {
       document.addEventListener("copy", grab);
       document.execCommand("copy");
       document.removeEventListener("copy", grab);
-      sel.removeAllRanges();
       return got;
     });
     check(
-      "选中渲染出来的整段再复制：剪贴板里是 Markdown 原文（加粗标记还在）",
-      typeof copied === "string" && copied.startsWith("**注意：**中文标点"),
-      JSON.stringify(copied),
+      "全选再复制：剪贴板里是 Markdown 原文（加粗标记与图片写法都在）",
+      typeof copied === "string" &&
+        copied.includes("**注意：**中文标点") &&
+        copied.includes("![图一]("),
+      JSON.stringify(copied?.slice(0, 120)),
     );
     check(
       "没有向第三方发请求（外链图片不加载）",
@@ -274,7 +272,7 @@ async function main() {
     );
     const bigger = await page.evaluate(() => {
       const r = document
-        .querySelector(".ws-pv-md .md-img img")
+        .querySelector(".ws-pv .cm-live .md-img img")
         .getBoundingClientRect();
       return [Math.round(r.width), Math.round(r.height)];
     });
@@ -283,7 +281,7 @@ async function main() {
       bigger[0] === 120 && bigger[1] === 80,
       JSON.stringify(bigger),
     );
-    await page.locator(".ws-pv-md .md-img").first().click();
+    await page.locator(".ws-pv .cm-live .md-img").first().click();
     await page.locator(".u-iv-modal").waitFor();
     check("点击图片放大（打开图片查看器）", true);
     await shot("md-2-viewer");
@@ -341,6 +339,8 @@ async function main() {
       .locator('.ws-fm-row[data-name="草稿.md"] .u-lrow-main')
       .dblclick();
     await cm().waitFor();
+    // 看文本要在源码模式里（渲染态里标记是隐藏的）
+    await page.getByRole("radio", { name: "源码" }).click();
     await sleep(500);
     await cm().click();
     await page.keyboard.press("Control+End");
@@ -415,24 +415,24 @@ async function main() {
 
     await page.keyboard.press("Control+s");
     await page.waitForFunction(() => !document.querySelector(".ws-pv-dirty"));
-    await page.getByRole("radio", { name: "预览" }).click();
+    await page.getByRole("radio", { name: "渲染" }).click();
     await page.waitForFunction(
       () =>
-        document.querySelectorAll(".ws-pv-md .md-img img").length === 4 &&
-        [...document.querySelectorAll(".ws-pv-md .md-img img")].every(
+        document.querySelectorAll(".ws-pv .cm-live .md-img img").length === 4 &&
+        [...document.querySelectorAll(".ws-pv .cm-live .md-img img")].every(
           (i) => i.complete && i.naturalWidth > 0,
         ),
       null,
       { timeout: 10000 },
     );
     const sizes = await page.evaluate(() =>
-      [...document.querySelectorAll(".ws-pv-md .md-img img")].map((i) => [
+      [...document.querySelectorAll(".ws-pv .cm-live .md-img img")].map((i) => [
         i.naturalWidth,
         i.naturalHeight,
       ]),
     );
     check(
-      "保存后切到预览：刚插入的 4 张图（截图、svg、两张同名）都显示出来",
+      "保存后切到渲染：刚插入的 4 张图（截图、svg、两张同名）都显示出来",
       sizes.length === 4,
       JSON.stringify(sizes),
     );

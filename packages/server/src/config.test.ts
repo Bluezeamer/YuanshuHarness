@@ -164,11 +164,12 @@ describe("非法输入一律报错（R2）", () => {
     );
   });
 
-  test("浏览器引擎读的两个 YUANSHU_ 变量被放行", () => {
+  test("别处自己读的 YUANSHU_ 变量（浏览器引擎的两个、提示词资产目录）被放行", () => {
     expect(
       parse(["serve"], {
         YUANSHU_BROWSER: "/opt/chrome",
         YUANSHU_BROWSER_AUTO_INSTALL: "0",
+        YUANSHU_PROMPTS_DIR: "/opt/prompts",
       }),
     ).toMatchObject({ kind: "serve" });
   });

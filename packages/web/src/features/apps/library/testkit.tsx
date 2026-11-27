@@ -5,9 +5,13 @@ import type {
   AppCommit,
   AppDetail,
   AppPhase,
+  AppSource,
   AppStatus,
   AppView,
+  InstallPreview,
   TaskFate,
+  UpdateInfo,
+  UpdateResult,
 } from "../../../api/apps";
 import type { TaskView } from "../../../api/tasks";
 import { ToastHost } from "../../../ui";
@@ -100,16 +104,100 @@ export interface Seed {
   logs?: Record<string, string>;
   /** 应用名 → 构建日志。 */
   buildLogs?: Record<string, string>;
+  /** 应用名 → 来源（缺省 = 本机创建的，没有来源）。 */
+  sources?: Record<string, AppSource>;
+  /** 应用名 → 更新停在冲突上。 */
+  merging?: Record<string, boolean>;
+  /** 仓库地址 → 预览；没有的地址预览回 400。 */
+  previews?: Record<string, InstallPreview>;
+  /** 应用名 → 检查更新的结论（缺省 = 已是最新）。 */
+  updates?: Record<string, UpdateInfo>;
+  /** 应用名 → 更新的结果（缺省 updated）。 */
+  updateResults?: Record<string, UpdateResult>;
 }
+
+export const preview = (
+  over: Partial<InstallPreview> = {},
+): InstallPreview => ({
+  name: "news-board",
+  description: "每天的新闻看板",
+  type: "dynamic",
+  build: "npm ci --omit=dev",
+  start: "node server.js",
+  cwd: null,
+  env: [{ name: "NEWS_API_KEY", secret: true }],
+  health: "/health",
+  source: {
+    url: "github.com/acme/news-board",
+    ref: null,
+    commit: "a".repeat(40),
+  },
+  files: 12,
+  bytes: 48_000,
+  ...over,
+});
+
+export const updateInfo = (over: Partial<UpdateInfo> = {}): UpdateInfo => ({
+  updatable: true,
+  reason: null,
+  upToDate: false,
+  to: "b".repeat(40),
+  incoming: [
+    {
+      sha: "b".repeat(40),
+      ts: Date.now() - 3_600_000,
+      subject: "Add dark mode",
+    },
+    {
+      sha: "c".repeat(40),
+      ts: Date.now() - 7_200_000,
+      subject: "Fix the feed",
+    },
+  ],
+  ahead: 0,
+  files: 3,
+  changes: [],
+  upstreamProblem: null,
+  merging: false,
+  conflicts: [],
+  ...over,
+});
 
 /** 假服务端：删除时应用挂着任务而没带 tasks 参数，就回 409 app_has_tasks（与真服务端一致）。 */
 export function fakeApi(seed: Seed = {}) {
   let apps = structuredClone(seed.apps ?? []);
   const calls: Call[] = [];
 
-  const route = (method: string, path: string, query: string): Response => {
+  const route = (
+    method: string,
+    path: string,
+    query: string,
+    body: { source?: string; commit?: string; to?: string } = {},
+  ): Response => {
     if (method === "GET" && path === "/api/v1/apps")
       return reply(200, { apps });
+    if (method === "POST" && path === "/api/v1/apps/install/preview") {
+      const pre = seed.previews?.[body.source ?? ""];
+      if (!pre)
+        return reply(400, {
+          error: "bad_source",
+          message: "Not a git repository",
+        });
+      if (apps.some((a) => a.name === pre.name))
+        return reply(409, { error: "app_exists" });
+      return reply(200, pre);
+    }
+    if (method === "POST" && path === "/api/v1/apps/install") {
+      const pre = seed.previews?.[body.source ?? ""];
+      if (!pre || pre.source.commit !== body.commit)
+        return reply(409, { error: "source_changed" });
+      const added = appView(pre.name, {
+        kind: pre.type,
+        description: pre.description,
+      });
+      apps = [...apps, added];
+      return reply(201, added);
+    }
     const one = /^\/api\/v1\/apps\/([^/]+)(\/.*)?$/.exec(path);
     const name = one?.[1] ? decodeURIComponent(one[1]) : "";
     const cur = apps.find((a) => a.name === name);
@@ -122,7 +210,22 @@ export function fakeApi(seed: Seed = {}) {
         rev: "1-1",
         readme: seed.readmes?.[name] ?? "",
         tasks: seed.tasks?.[name] ?? [],
+        source: seed.sources?.[name] ?? null,
+        merging: seed.merging?.[name] ?? false,
       } satisfies AppDetail);
+    if (rest === "/update/check" && method === "POST")
+      return reply(
+        200,
+        seed.updates?.[name] ??
+          updateInfo({ upToDate: true, to: null, incoming: [], files: 0 }),
+      );
+    if (rest === "/update" && method === "POST") {
+      const info = seed.updates?.[name];
+      if (!info || info.to !== body.to)
+        return reply(409, { error: "source_changed" });
+      return reply(200, seed.updateResults?.[name] ?? { status: "updated" });
+    }
+    if (rest === "/update/abort" && method === "POST") return reply(204);
     if (!rest && method === "DELETE") {
       const attached = seed.tasks?.[name] ?? [];
       const fate = new URLSearchParams(query).get("tasks") as TaskFate | null;
@@ -163,7 +266,7 @@ export function fakeApi(seed: Seed = {}) {
       const [path = "", query = ""] = String(input).split("?");
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method, path, query, body });
-      return route(method, path, query);
+      return route(method, path, query, body);
     },
   );
   vi.stubGlobal("fetch", fetchMock);

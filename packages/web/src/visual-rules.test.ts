@@ -252,6 +252,7 @@ const ACCENT_SOLID_FILES = new Set([
   "features/chat/tab/chat.tools.css",
   "features/chat/audit/audit.css",
   "app/shell/shell.css",
+  "features/markdown/live/live.css", // 渲染态里勾选的任务框（与 u-check 同一种选中指示）
 ]);
 test("VR12 蓝色实心底只出现在登记过的文件里", () => {
   const bad = decls(/^background(-color)?$/).filter(

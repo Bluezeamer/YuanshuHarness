@@ -56,7 +56,7 @@ export async function settleDownloads(
       executable: isExecutableName(d.filename),
     });
     if (!verdict.allowed) {
-      await d.cancel("用户没有批准");
+      await d.cancel("the user did not approve it");
       lines.push(
         withNote(
           `The user did not approve the download of ${d.filename}; cancelled.`,

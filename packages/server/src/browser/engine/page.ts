@@ -376,7 +376,7 @@ export function wrapPage(
     const pd = wrapDownload(d, note);
     if (navTaken) navTaken.taken = true;
     if (downloadSubs.size === 0) {
-      void pd.cancel("没有人处理下载");
+      void pd.cancel("nobody was handling downloads");
       return;
     }
     for (const cb of [...downloadSubs]) cb(pd);

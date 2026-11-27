@@ -104,7 +104,9 @@ export class BrowserService {
       rootOf: deps.rootOf,
       userDownload: (page, d) => {
         if (!this.pending.add(page.id, d))
-          void d.cancel("这一页待处理的下载已满，先处理掉前面的");
+          void d.cancel(
+            "this page already has the maximum number of pending downloads",
+          );
       },
     });
     this.cleaner = deps.cleaner;

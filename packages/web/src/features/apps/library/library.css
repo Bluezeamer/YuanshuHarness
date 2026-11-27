@@ -64,4 +64,55 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+
+  /* 安装预览：名字在左、内容在右的一组事实；命令另起块，等宽、可换行 */
+  .ap-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 8px 16px;
+    align-items: baseline;
+  }
+
+  .ap-cmd-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .ap-cmd {
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* 更新确认里的提交与命令变化清单 */
+  .ap-commits {
+    margin: 8px 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .ap-commits li {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    justify-content: space-between;
+  }
+
+  .ap-commit-sub {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ap-change {
+    display: block;
+    overflow-wrap: anywhere;
+  }
 }

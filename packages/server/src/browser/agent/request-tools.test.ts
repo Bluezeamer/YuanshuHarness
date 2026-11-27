@@ -308,7 +308,9 @@ describe("browser_request 站点授权", () => {
         url: "https://web1.localhost:3000/x",
       }),
     );
-    expect(msg).toBe("服务地址只支持 http；https 只能用于公网域名");
+    expect(msg).toBe(
+      "A service address only supports http: https is for public sites only",
+    );
     expect(page.requests).toEqual([]);
   });
 
@@ -560,7 +562,7 @@ describe("browser_request 重定向", () => {
     );
     expect(page.requests).toHaveLength(1);
     expect(out).toContain(
-      "(stopped: 服务地址只支持 http；https 只能用于公网域名)",
+      "(stopped: A service address only supports http: https is for public sites only)",
     );
     expect(out).toContain("STATUS: 302 Found");
   });

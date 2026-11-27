@@ -33,6 +33,8 @@ export const CAPABILITY_UNITS: Record<string, readonly string[]> = {
     "app_create",
     "app_delete",
     "app_restart",
+    "app_install",
+    "app_update",
   ],
   "unit:devtools": [
     "browser_network",

@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { clearToasts } from "../../../../ui";
+import { LIVE_MAX } from "../../../markdown/liveLimit";
 import { mount, paneByHost, q, qa } from "../../layout/harness";
 import { panesOf } from "../../model/l2";
 import type { LayoutStore } from "../../store/layoutStore";
@@ -218,7 +219,7 @@ test("没截断的文件不显示截断提示", async () => {
   expect(screen.queryByText("已截断")).toBeNull();
 });
 
-test("markdown：标题、列表、代码块、表格、任务列表；图片不加载；链接新窗口打开", async () => {
+test("markdown：默认渲染（同一个编辑器，标记藏起来、行带样式）；切到「源码」标记全显，内容不变", async () => {
   world.put(
     "local",
     "/w/doc.md",
@@ -245,37 +246,42 @@ test("markdown：标题、列表、代码块、表格、任务列表；图片不
     ].join("\n"),
   );
   await openFile("doc.md");
-  // B45：默认进编辑态，看渲染效果要切到「预览」
-  await toPreview();
-  expect(
-    (await within(pv()).findByRole("heading", { level: 1 })).textContent,
-  ).toBe("标题一");
-  const md = q(".ws-pv-md", pv()) as HTMLElement;
-  expect(within(md).getAllByRole("listitem").length).toBeGreaterThanOrEqual(4);
-  expect(q("pre code", md)?.textContent).toContain("const x = 1;");
-  expect(within(md).getByRole("table")).toBeTruthy();
-  expect(
-    within(md)
-      .getAllByRole("columnheader")
-      .map((c) => c.textContent),
-  ).toEqual(["列甲", "列乙"]);
-  const boxes = qa<HTMLInputElement>('input[type="checkbox"]', md);
-  expect(boxes.map((b) => b.checked)).toEqual([true, false]);
-  expect(boxes.every((b) => b.disabled)).toBe(true);
-  expect(qa("img", md)).toHaveLength(0);
-  expect(md.textContent).toContain("[图片：架构图]");
-  const a = within(md).getByRole("link", { name: "链接" });
-  expect(a.getAttribute("target")).toBe("_blank");
-  expect(a.getAttribute("rel")).toContain("noopener");
+  await waitFor(() => expect(q(".cm-live .cm-h1", pv())).toBeTruthy());
+  const mode = (name: string) =>
+    within(pv()).getByRole("radio", { name }) as HTMLElement;
+  expect(mode("渲染").getAttribute("aria-checked")).toBe("true");
+  // 标题的 `# ` 藏起来，只剩文字；行内的标记同样
+  expect(q(".cm-h1", pv())?.textContent).toBe("标题一");
+  expect(q(".cm-link", pv())?.textContent).toBe("链接");
+  expect(q(".cm-gutters", pv())?.getBoundingClientRect().width ?? 0).toBe(0);
+  // 切到源码：不重建编辑器，标记全显，行号与折叠栏回来
+  fireEvent.click(mode("源码"));
+  await waitFor(() => expect(q(".cm-live", pv())).toBeNull());
+  const src = q(".cm-content", pv())?.textContent ?? "";
+  expect(src).toContain("# 标题一");
+  expect(src).toContain("[链接](https://example.org/x)");
   expect(q(".ws-pv-meta", pv())?.textContent).toMatch(/^markdown/);
   // 没有 mermaid 围栏就不加载 mermaid
   expect(mermaid.render).not.toHaveBeenCalled();
+  // 再切回渲染：同一份内容，外观回来
+  fireEvent.click(mode("渲染"));
+  await waitFor(() => expect(q(".cm-live .cm-h1", pv())).toBeTruthy());
+});
+
+test("太长的 markdown（超过 LIVE_MAX）：只给源码，工具条说明原因，没有渲染态的切换", async () => {
+  world.put("local", "/w/big.md", `# 大文件\n${"字".repeat(LIVE_MAX)}\n`);
+  await openFile("big.md");
+  await waitFor(() =>
+    expect(q(".cm-content", pv())?.textContent).toContain("# 大文件"),
+  );
+  expect(q(".cm-live", pv())).toBeNull();
+  expect(within(pv()).queryByRole("radio", { name: "渲染" })).toBeNull();
+  expect(within(pv()).getByText("仅源码（文件较大）")).toBeTruthy();
 });
 
 test("markdown 里的 mermaid 围栏才按需渲染", async () => {
   world.put("local", "/w/g.md", "```mermaid\ngraph TD\n  A-->B\n```\n");
   await openFile("g.md");
-  await toPreview();
   await waitFor(() => expect(screen.getByTestId("mm")).toBeTruthy());
   expect(mermaid.render).toHaveBeenCalledTimes(1);
   expect(mermaid.render.mock.calls[0]?.[1]).toBe("graph TD\n  A-->B");
@@ -285,7 +291,6 @@ test("mermaid 语法错误：给错误提示，不注入错误图", async () => 
   mermaid.render.mockRejectedValueOnce(new Error("bad diagram"));
   world.put("local", "/w/bad.md", "```mermaid\nnot a diagram\n```\n");
   await openFile("bad.md");
-  await toPreview();
   const alert = await screen.findByRole("alert");
   expect(alert.textContent).toContain("图表渲染失败");
   expect(mermaid.render).toHaveBeenCalledTimes(1);

@@ -632,12 +632,17 @@ async function main() {
     await shot("7a-assets");
 
     // 删资源：先确认，说明文件会被删除（_large 里的特别说明找不回），确认后文件与节点都没有
-    await page
+    // 窄窗格里钉住的树栏会盖住靠左的节点（正中点不到），点节点右侧露出来的那一截
+    const dropped = await page
       .locator(".react-flow__node", {
         has: page.locator("img.cv-img[alt='拖入.png']"),
       })
       .locator(".cv-box")
-      .click();
+      .boundingBox();
+    await page.mouse.click(
+      dropped.x + dropped.width - 12,
+      dropped.y + dropped.height / 2,
+    );
     await page.keyboard.press("Backspace");
     await page.getByRole("dialog").waitFor({ timeout: 5000 });
     const delText = (await page.getByRole("dialog").textContent()) ?? "";
@@ -884,6 +889,9 @@ async function main() {
     );
 
     // 连接点：本体贴着卡片的边，感应区 32px（看得见的圈与实际一致），点盖在卡片之上
+    // 窗格不宽（固定的树栏占 240，主区只有 384），拖过的卡片会跑出窗口右缘：先「适应」，让卡片都在视野里
+    await page.getByRole("button", { name: "适应" }).click();
+    await sleep(600);
     const a = await nodeWith("再改一笔").boundingBox();
     const bBox = await nodeWith("第二张").boundingBox();
     await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
@@ -2641,11 +2649,14 @@ async function main() {
       await noteNode.first().click({ button: "right" });
       await page.getByRole("menuitem", { name: "在预览里打开" }).click();
       await page.locator(".cv-note").waitFor({ timeout: 10000 });
-      await page.locator(".cv-bar").getByText("预览", { exact: true }).click();
-      const wikiLink = page.locator(".cv-note-read a[title='手势.canvas']");
+      await page.locator(".cv-bar").getByText("渲染", { exact: true }).click();
+      // 渲染态里直接点是放光标（要能改字），Ctrl+点击才打开链接
+      const wikiLink = page.locator(
+        ".cv-note-edit .cm-wikilink[data-wiki='手势.canvas']",
+      );
       await wikiLink.waitFor({ timeout: 10000 });
       await shot("13-note-read");
-      await wikiLink.click();
+      await wikiLink.click({ modifiers: ["Control"] });
       await page.locator(".cv .react-flow").waitFor({ timeout: 10000 });
       const onBoard =
         (await page.locator(".cv-viewname").textContent()) === "手势";
@@ -2656,7 +2667,7 @@ async function main() {
       await page.getByRole("button", { name: "前进" }).click();
       await page.locator(".cv .react-flow").waitFor({ timeout: 10000 });
       check(
-        "笔记视图（预览）里的 [[手势.canvas]] 是可点的链接：点了切到那块画布；后退回到笔记、前进再回到画布；全程没有多开标签",
+        "笔记视图（渲染）里的 [[手势.canvas]] 按 Ctrl 点击打开：切到那块画布；后退回到笔记、前进再回到画布；全程没有多开标签",
         onBoard &&
           backOnNote &&
           (await canvasTabs()) === canvasBefore &&
@@ -2668,7 +2679,9 @@ async function main() {
       await showTree();
       await rowBtn("产品/用户研究.md").click();
       await page.locator(".cv-note").waitFor({ timeout: 10000 });
-      await page.locator(".cv-note-read a[title='不存在']").click();
+      await page
+        .locator(".cv-note-edit .cm-wikilink[data-wiki='不存在']")
+        .click({ modifiers: ["Control"] });
       const prefilled = await page
         .getByLabel("名字", { exact: true })
         .inputValue();
@@ -2694,9 +2707,8 @@ async function main() {
       );
       await sleep(1800);
 
-      // 21) Markdown 的渲染：笔记预览、画布卡片、对话共用一份样式（md-prose + t-doc）。这里在笔记预览里量：
-      // 无序 / 有序列表的标记要在（以前预览里不显示）、标题按层级递减且 h1 明显大于正文、正文是前景色不是灰色、
-      // 单个换行渲染成 <br>、任务列表没有圆点
+      // 21) Markdown 的排版：笔记（渲染）、画布卡片、对话共用一份样式（md-prose + t-doc）。这里在笔记里量：
+      // 无序 / 有序列表的标记要在、标题按层级递减且 h1 明显大于正文、正文是前景色不是灰色、任务框是复选框、引用有竖条
       await api(
         "POST",
         `/canvas/local/notes?${new URLSearchParams({ dir: dir2 })}`,
@@ -2709,27 +2721,28 @@ async function main() {
       await showTree();
       await rowBtn("格式样例.md").click();
       await page.locator(".cv-note").waitFor({ timeout: 10000 });
-      await page.locator(".cv-bar").getByText("预览", { exact: true }).click();
-      await page
-        .locator(".cv-note-read .md-prose h1")
-        .waitFor({ timeout: 10000 });
+      await page.locator(".cv-bar").getByText("渲染", { exact: true }).click();
+      await page.locator(".cv-note-edit .cm-live .cm-h1").waitFor({
+        timeout: 10000,
+      });
       const doc = await page.evaluate(() => {
-        const q = (sel) => document.querySelector(`.cv-note-read ${sel}`);
+        const root = ".cv-note-edit .cm-live";
+        const q = (sel) => document.querySelector(`${root} ${sel}`);
+        const all = (sel) => document.querySelectorAll(`${root} ${sel}`);
         const cs = (sel) => getComputedStyle(q(sel));
         const px = (sel) => Number.parseFloat(cs(sel).fontSize);
         return {
-          ul: cs("ul:not(.contains-task-list) > li").listStyleType,
-          ulDisplay: cs("ul:not(.contains-task-list) > li").display,
-          ol: cs("ol > li").listStyleType,
-          task: cs("li.task-list-item").listStyleType,
-          h1: px("h1"),
-          h2: px("h2"),
-          h3: px("h3"),
-          p: px("p"),
-          pColor: cs("p").color,
-          h1Color: cs("h1").color,
-          brs: q("p")?.querySelectorAll("br").length,
-          quoteBar: cs("blockquote").borderLeftWidth,
+          bullets: all(".cm-bullet").length,
+          nums: [...all(".cm-li-num")].map((e) => e.textContent.trim()),
+          tasks: [...all(".cm-task")].map((e) => e.dataset.checked),
+          h1: px(".cm-h1"),
+          h2: px(".cm-h2"),
+          h3: px(".cm-h3"),
+          p: px(".cm-line:not([class*='cm-h']):not(.cm-gap):not(.cm-li)"),
+          pColor: cs(".cm-line:not([class*='cm-h']):not(.cm-gap):not(.cm-li)")
+            .color,
+          h1Color: cs(".cm-h1").color,
+          quoteBar: cs(".cm-quote").borderLeftWidth,
         };
       });
       if (SHOTS)
@@ -2737,29 +2750,25 @@ async function main() {
           .locator(".cv-note")
           .screenshot({ path: join(SHOTS, "21-note-doc.png") });
       check(
-        "Markdown 渲染（笔记预览）：列表有圆点 / 序号（任务列表没有）；标题 h1 > h2 > h3 > 正文且 h1 至少是正文的 1.5 倍；正文是前景色（与标题同色）；单个换行是 <br>；引用有竖条",
-        doc.ul === "disc" &&
-          doc.ulDisplay === "list-item" &&
-          doc.ol === "decimal" &&
-          doc.task === "none" &&
+        "Markdown 排版（笔记渲染态）：列表有圆点 / 序号、任务是复选框；标题 h1 > h2 > h3 > 正文且 h1 至少是正文的 1.5 倍；正文是前景色（与标题同色）；引用有竖条",
+        doc.bullets === 2 &&
+          JSON.stringify(doc.nums) === '["1.","2."]' &&
+          JSON.stringify(doc.tasks) === '["true","false"]' &&
           doc.h1 > doc.h2 &&
           doc.h2 > doc.h3 &&
           doc.h3 > doc.p &&
           doc.h1 >= doc.p * 1.5 &&
           doc.pColor === doc.h1Color &&
-          doc.brs === 1 &&
           doc.quoteBar === "3px",
         JSON.stringify(doc),
       );
-      // 28) 添加到对话：预览里选中一段 → 按钮把它连同来源（主机名:.canvas 里的绝对路径:行号）加进借用会话的输入草稿；agent 收到的是 Quote 块
-      await page.evaluate(() => {
-        const p = document.querySelector(".cv-note-read p");
-        const r = document.createRange();
-        r.selectNodeContents(p);
-        const sel = window.getSelection();
-        sel.removeAllRanges();
-        sel.addRange(r);
-      });
+      // 28) 添加到对话：编辑器里选中一段 → 按钮把它连同来源（主机名:.canvas 里的绝对路径:行号）加进借用会话的输入草稿；agent 收到的是 Quote 块
+      await page
+        .locator(".cv-note-edit .cm-line", { hasText: "正文第一行" })
+        .click();
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.keyboard.press("Shift+End");
       await page
         .locator(".cv-bar")
         .getByRole("button", { name: "添加到对话" })
@@ -2825,24 +2834,28 @@ async function main() {
       await showTree();
       await rowBtn("图文.md").click();
       await page.locator(".cv-note").waitFor({ timeout: 10000 });
-      await page.locator(".cv-bar").getByText("预览", { exact: true }).click();
+      await page.locator(".cv-bar").getByText("渲染", { exact: true }).click();
       await page
-        .locator(".cv-note-read .md-img img")
+        .locator(".cv-note-edit .cm-live .md-img img")
         .waitFor({ timeout: 10000 });
       await page
-        .locator(".cv-note-read .md-img-note[data-state='fail']")
+        .locator(".cv-note-edit .cm-live .md-img-note[data-state='fail']")
         .waitFor({ timeout: 10000 });
       const noteImg = await page.evaluate(() => {
-        const img = document.querySelector(".cv-note-read .md-img img");
-        const ext = document.querySelector(".cv-note-read a.ws-pv-img-ph");
+        const img = document.querySelector(
+          ".cv-note-edit .cm-live .md-img img",
+        );
         return {
           w: img?.naturalWidth,
           h: img?.naturalHeight,
           fail: document.querySelector(
-            ".cv-note-read .md-img-note[data-state='fail']",
+            ".cv-note-edit .cm-live .md-img-note[data-state='fail']",
           )?.textContent,
-          ext: ext?.getAttribute("href"),
-          imgs: document.querySelectorAll(".cv-note-read img").length,
+          // 外链图片不加载：源码原样留在文档里
+          ext: document.querySelector(".cv-note-edit .cm-live .cm-image-src")
+            ?.textContent,
+          imgs: document.querySelectorAll(".cv-note-edit .cm-live .md-img img")
+            .length,
         };
       });
       if (SHOTS)
@@ -2850,11 +2863,11 @@ async function main() {
           .locator(".cv-note")
           .screenshot({ path: join(SHOTS, "26-note-images.png") });
       check(
-        "笔记里的图片：相对笔记的图显示出来（120×80）、读不到的是占位、外链不加载只是可点的占位（页面里只有一张 img）",
+        "笔记里的图片：相对笔记的图显示出来（120×80）、读不到的是占位、外链不加载（源码原样留着，只有一张 img）",
         noteImg.w === 120 &&
           noteImg.h === 80 &&
           noteImg.fail?.startsWith("[图片：丢了]") &&
-          noteImg.ext === "https://example.com/a.png" &&
+          noteImg.ext?.includes("https://example.com/a.png") &&
           noteImg.imgs === 1,
         JSON.stringify(noteImg),
       );
@@ -2875,7 +2888,7 @@ async function main() {
       await showTree();
       await rowBtn("产品/配图笔记.md").click();
       await page.locator(".cv-note").waitFor({ timeout: 10000 });
-      await page.locator(".cv-bar").getByText("编辑", { exact: true }).click();
+      await page.locator(".cv-bar").getByText("源码", { exact: true }).click();
       await page
         .locator(".cv-note-edit .cm-content")
         .waitFor({ timeout: 10000 });
@@ -2917,12 +2930,12 @@ async function main() {
         () =>
           !document.querySelector(".cv-tail")?.textContent?.includes("未保存"),
       );
-      await page.locator(".cv-bar").getByText("预览", { exact: true }).click();
+      await page.locator(".cv-bar").getByText("渲染", { exact: true }).click();
       await page
-        .locator(".cv-note-read .md-img img")
+        .locator(".cv-note-edit .cm-live .md-img img")
         .waitFor({ timeout: 10000 });
       const shown = await page.evaluate(() => {
-        const i = document.querySelector(".cv-note-read .md-img img");
+        const i = document.querySelector(".cv-note-edit .cm-live .md-img img");
         return [i.naturalWidth, i.naturalHeight];
       });
       if (SHOTS)
@@ -2930,7 +2943,7 @@ async function main() {
           .locator(".cv-note")
           .screenshot({ path: join(SHOTS, "27-note-pasted.png") });
       check(
-        "保存后切到预览：刚粘贴的图显示出来（64×48）",
+        "保存后切到渲染：刚粘贴的图显示出来（64×48）",
         shown[0] === 64 && shown[1] === 48,
         JSON.stringify(shown),
       );
@@ -2959,15 +2972,16 @@ async function main() {
       await showTree();
       await rowBtn("产品/新配图.md").click();
       await page.locator(".cv-note").waitFor({ timeout: 10000 });
-      await page.locator(".cv-bar").getByText("预览", { exact: true }).click();
+      await page.locator(".cv-bar").getByText("渲染", { exact: true }).click();
       await page
-        .locator(".cv-note-read .md-img img")
+        .locator(".cv-note-edit .cm-live .md-img img")
         .waitFor({ timeout: 10000 });
       check(
         "改名后打开笔记：图片仍然显示",
         (await page.evaluate(
           () =>
-            document.querySelector(".cv-note-read .md-img img").naturalWidth,
+            document.querySelector(".cv-note-edit .cm-live .md-img img")
+              .naturalWidth,
         )) === 64,
       );
 
@@ -2990,7 +3004,7 @@ async function main() {
       await showTree();
       await rowBtn("产品/用户研究.md").click();
       await page.locator(".cv-note").waitFor({ timeout: 10000 });
-      await page.locator(".cv-bar").getByText("编辑", { exact: true }).click();
+      await page.locator(".cv-bar").getByText("源码", { exact: true }).click();
       await page
         .locator(".cv-note-edit .cm-content")
         .waitFor({ timeout: 10000 });
@@ -3646,7 +3660,7 @@ async function main() {
         const cvTabs = () =>
           cvPane().locator('.ws-pn-tab[data-type="canvas"] .ws-pn-tab-btn');
         const viewName = async () =>
-          (await page.locator(".cv-viewname").textContent()) ?? "";
+          (await page.locator(".cv-viewname:visible").textContent()) ?? "";
         await showTree();
         await rowBtn("总览.md").click();
         await page.locator(".cv-note").waitFor({ timeout: 10000 });
@@ -3656,7 +3670,8 @@ async function main() {
         await sleep(300);
         const hostItem = page.getByRole("menuitem").first();
         if ((await hostItem.count()) > 0) await hostItem.click();
-        await page.locator(".cv-bar").waitFor({ timeout: 10000 });
+        // 标签保活：切走的那个标签的工具条还在 DOM 里（藏着），只认看得见的
+        await page.locator(".cv-bar:visible").waitFor({ timeout: 10000 });
         await sleep(800);
         const twoTabs = (await cvTabs().count()) === 2;
         const secondView = await viewName();
@@ -3763,7 +3778,7 @@ async function main() {
       );
       if (SHOTS)
         await page
-          .locator(".cv-bar")
+          .locator(".cv-bar:visible")
           .screenshot({ path: join(SHOTS, "19-sync.png") });
       mirror = {
         state: "synced",

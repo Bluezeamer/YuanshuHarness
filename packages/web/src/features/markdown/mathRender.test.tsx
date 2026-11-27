@@ -28,6 +28,7 @@ test("KaTeX 加载好之前先显示 TeX 原文，加载好后换成排版结果
 for (const [name, view] of [
   ["对话", (t: string) => <Markdown text={t} />],
   ["预览 / 笔记", (t: string) => <MarkdownView text={t} />],
+  ["画布卡片", (t: string) => <MarkdownView text={t} light />],
 ] as const) {
   test(`${name}：四种写法都渲染，代码里的不动`, async () => {
     const text = [
@@ -92,18 +93,12 @@ test("独占一块的公式带着它在原文里的偏移：\\[..\\] 的偏移�
   ).toEqual(["\\[\nx^2\n\\]", "$$\ny\n$$"]);
 });
 
-test("不渲染公式的地方：用户气泡与画布卡片里的 $ 保持原样，也不会去加载 KaTeX", () => {
+test("不渲染公式的地方：用户气泡里的 $ 保持原样，也不会去加载 KaTeX", () => {
   const text = "价格 $5 到 $6，\\(x\\)";
-  for (const view of [
-    <Markdown key="u" text={text} plain />,
-    <MarkdownView key="c" text={text} light />,
-  ]) {
-    const { container } = render(view);
-    // `\\(` 在普通 Markdown 里就是转义的括号
-    expect(container.textContent).toBe("价格 $5 到 $6，(x)");
-    expect(container.querySelector("code, .katex")).toBeNull();
-    cleanup();
-  }
+  const { container } = render(<Markdown text={text} plain />);
+  // `\\(` 在普通 Markdown 里就是转义的括号
+  expect(container.textContent).toBe("价格 $5 到 $6，(x)");
+  expect(container.querySelector("code, .katex")).toBeNull();
 });
 
 test("流式输出期间公式保持 TeX 原文，定稿后才排版", async () => {

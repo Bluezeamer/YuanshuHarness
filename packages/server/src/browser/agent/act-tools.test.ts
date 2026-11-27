@@ -851,7 +851,7 @@ describe("租约：用户正在操作的页面", () => {
     ] as const;
     for (const [tool, params] of cases)
       expect(await error(h.run(tool, { pageId, ...params })), tool).toContain(
-        "用户正在操作",
+        "The user is operating page",
       );
     // 一次都没真动页面
     expect(page.calls.filter((c) => !c.startsWith("goto "))).toEqual([

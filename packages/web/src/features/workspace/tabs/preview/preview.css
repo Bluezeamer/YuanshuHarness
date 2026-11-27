@@ -106,7 +106,7 @@
   background: var(--surface-2);
 }
 
-/* Markdown：外观在 features/markdown/prose.css（容器同时带 md-prose t-doc），这里只管预览标签里的版心 */
+/* Markdown 只读渲染（提示词卡片弹窗、应用概览）：外观在 features/markdown/prose.css（容器同时带 md-prose t-doc），这里只管版心 */
 .ws-pv-md {
   max-width: 72ch;
   padding: 16px 16px 32px;
@@ -399,11 +399,6 @@
 /* 源码态里 CodeMirror 自己滚动 */
 .ws-pv-tv-body > div {
   height: 100%;
-}
-/* markdown 渲染态：父级是 overflow:hidden，自己不滚就会被直接裁掉（表现为「没有滚动条、下半截看不见」） */
-.ws-pv-tv-body > .ws-pv-md {
-  overflow: auto;
-  max-width: none;
 }
 /* SVG 渲染态：居中、留白，别贴着边 */
 .ws-pv-svgb {

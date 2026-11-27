@@ -903,6 +903,7 @@ test("statusJson：字段齐全、pending 与详情一致；应用不存在 404"
     "entry",
     "health",
     "logs",
+    "merging",
     "name",
     "pending",
     "phase",
@@ -920,6 +921,7 @@ test("statusJson：字段齐全、pending 与详情一致；应用不存在 404"
     entry: null,
     pending: false,
     run: null,
+    merging: false,
     logs: { build: "data/.build.log", run: "data/.run.log" },
   });
   expect(file.build).toEqual(detail.status.build);

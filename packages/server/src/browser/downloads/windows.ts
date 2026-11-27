@@ -67,7 +67,7 @@ export function createDownloadWindows(deps: {
           await new Promise<void>((r) => setTimeout(r, graceMs));
         return { value, downloads: w.downloads, dropped: w.dropped };
       } catch (err) {
-        for (const d of w.downloads) void d.cancel("动作失败");
+        for (const d of w.downloads) void d.cancel("the action failed");
         throw err;
       } finally {
         windows.delete(w);
@@ -83,12 +83,14 @@ export function createDownloadWindows(deps: {
       const root = page.inUseBy;
       const w = root === null ? null : windowFor(page, root);
       if (!w) {
-        void d.cancel("没有对应的 agent 动作");
+        void d.cancel("no matching agent action");
         return;
       }
       if (w.downloads.length >= MAX_PER_WINDOW) {
         w.dropped += 1;
-        void d.cancel(`一次动作最多收 ${MAX_PER_WINDOW} 个下载`);
+        void d.cancel(
+          `at most ${MAX_PER_WINDOW} downloads are handled per action`,
+        );
         return;
       }
       w.downloads.push(d);

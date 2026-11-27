@@ -150,6 +150,7 @@ export class PageRegistry {
     } catch (err) {
       throw new PageError(
         "context_failed",
+        `Could not open a new page: ${reason(err)}. The browser may have just crashed; try again shortly.`,
         `没能打开新页面：${reason(err)}。浏览器可能刚崩过，稍后再试。`,
       );
     }
@@ -209,7 +210,7 @@ export class PageRegistry {
     if (!opts.allowDialog) {
       const dialog = page.handle?.dialog() ?? null;
       if (dialog !== null)
-        throw new PageError("dialog_pending", dialogPendingText(dialog));
+        throw new PageError("dialog_pending", ...dialogPendingText(dialog));
     }
     if (intent === "act") this.checkAct(page, root);
     const handle = page.handle ?? (await this.wake(page));
@@ -286,16 +287,19 @@ export class PageRegistry {
       if (page.row.userOpened)
         throw new PageError(
           "user_page",
+          `Page "${this.titleOf(page)}" was opened by the user, so only the user can close it.`,
           `页面「${this.titleOf(page)}」是用户自己打开的，只有用户能关闭。`,
         );
       if (page.row.controller === "user")
         throw new PageError(
           "user_page",
+          `The user is operating page "${this.titleOf(page)}" by hand, so the agent cannot close it; wait until the user hands it back.`,
           `页面「${this.titleOf(page)}」正由用户手动操作，agent 不能关；等用户点「交还 agent」后再试。`,
         );
       if (!page.usedBy.includes(root) && page.inUseBy !== root)
         throw new PageError(
           "user_page",
+          `Page "${this.titleOf(page)}" is not one you used, so you cannot close it; only pages you opened or claimed can be closed.`,
           `页面「${this.titleOf(page)}」不是你用过的页面，不能关闭；只能关闭自己打开或认领过的页面。`,
         );
     }
@@ -558,7 +562,12 @@ export class PageRegistry {
   }
 
   private assertUsable(): void {
-    if (this.disposed) throw new PageError("not_found", "浏览器已关闭。");
+    if (this.disposed)
+      throw new PageError(
+        "not_found",
+        "The browser is closed.",
+        "浏览器已关闭。",
+      );
   }
 
   private need(id: string): Live {
@@ -566,6 +575,7 @@ export class PageRegistry {
     if (!page)
       throw new PageError(
         "not_found",
+        `No such page (${id}): it may have been closed; call browser_pages to see the current pages.`,
         `没有这个页面（${id}）：可能已被关闭，请用 browser_pages 看当前页面列表。`,
       );
     return page;
@@ -578,36 +588,38 @@ export class PageRegistry {
       throw new PageError(
         denied,
         page.row.userOpened
+          ? `Page "${this.titleOf(page)}" was opened by the user; the agent can act only after the user hands it over. Read-only checks (snapshot, screenshot, console) work meanwhile.`
+          : `The user is operating page "${this.titleOf(page)}", so the agent cannot click, type or navigate; read-only checks work meanwhile, and you can retry after the user hands it back.`,
+        page.row.userOpened
           ? `页面「${this.titleOf(page)}」是用户自己打开的，用户点「交给 agent」后 agent 才能动手；只读的查看（快照、截图、控制台）照常。`
           : `用户正在操作页面「${this.titleOf(page)}」，agent 不能点、不能输入、不能导航；只读的查看照常，等用户点「交还 agent」后再试。`,
       );
     if (!canClaim(page.inUseBy, actorRoot, this.deps.isBusy))
       throw new PageError(
         "busy",
+        `Page "${this.titleOf(page)}" is in use by session "${this.labelOf(page.inUseBy)}"; try again later, or open your own page.`,
         `页面「${this.titleOf(page)}」正被会话「${this.labelOf(page.inUseBy)}」使用，请稍后再试，或打开自己的页面。`,
       );
   }
 
   /** 数量上限：先按工作区，再按全局，把最久没用的休眠掉；挑不出就报上限。 */
   private async ensureRoom(workspaceKey: string): Promise<void> {
-    await this.freeRoom(
-      workspaceKey,
-      this.limits.perWorkspace,
-      `每个工作区最多同时激活 ${this.limits.perWorkspace} 个页面`,
-    );
-    await this.freeRoom(
-      null,
-      this.limits.global,
-      `最多同时激活 ${this.limits.global} 个页面`,
-    );
+    await this.freeRoom(workspaceKey, this.limits.perWorkspace);
+    await this.freeRoom(null, this.limits.global);
   }
 
-  /** 逐个休眠直到腾出位置；受保护的页面挑不出来就报上限。 */
-  private async freeRoom(
-    scope: string | null,
-    limit: number,
-    what: string,
-  ): Promise<void> {
+  /** 逐个休眠直到腾出位置；受保护的页面挑不出来就报上限（英文给模型、中文给界面）。 */
+  private async freeRoom(scope: string | null, limit: number): Promise<void> {
+    const [what, whatUser] =
+      scope === null
+        ? [
+            `At most ${limit} pages can be active at once`,
+            `最多同时激活 ${limit} 个页面`,
+          ]
+        : [
+            `At most ${limit} pages can be active per workspace`,
+            `每个工作区最多同时激活 ${limit} 个页面`,
+          ];
     for (;;) {
       const pages = this.policyPages();
       const active = pages.filter(
@@ -619,7 +631,8 @@ export class PageRegistry {
       if (!victim)
         throw new PageError(
           "limit",
-          `${what}，现在都已满，其余页面都在使用中（你正在看、待接管答复或由用户操作），没法自动休眠。请先关掉不用的页面。`,
+          `${what}, and every other page is in use (you are viewing it, a handoff is pending, or the user is operating it), so none can be slept automatically. Close pages you no longer need first.`,
+          `${whatUser}，现在都已满，其余页面都在使用中（你正在看、待接管答复或由用户操作），没法自动休眠。请先关掉不用的页面。`,
         );
       await this.snooze(this.need(victim.id));
     }
@@ -653,6 +666,7 @@ export class PageRegistry {
       } catch (err) {
         throw new PageError(
           "context_failed",
+          `Could not open the browser context of this workspace: ${reason(err)}. The browser may be missing or crashed; try again shortly.`,
           `没能打开工作区的浏览器上下文：${reason(err)}。浏览器可能没装好或已崩溃，稍后再试。`,
         );
       } finally {
@@ -810,6 +824,7 @@ export class PageRegistry {
           await handle.close().catch(noop);
           throw new PageError(
             "context_failed",
+            "The browser just restarted, so the page could not be woken; try again.",
             "浏览器刚重启过，页面没唤醒成；再试一次就好。",
           );
         }
@@ -830,7 +845,9 @@ export class PageRegistry {
         } catch (err) {
           page.loading = false;
           this.emitUpdated(page);
-          throw new Error(
+          throw new PageError(
+            "context_failed",
+            `Loading "${target}" failed while waking the page: ${reason(err)}. The page has been reopened; try again or use another address.`,
             `唤醒页面时加载「${target}」失败：${reason(err)}。页面已重新打开，可以再试一次或换个地址。`,
           );
         }
@@ -851,16 +868,19 @@ export class PageRegistry {
     if (page.row.controller === "user")
       throw new PageError(
         "user_controlling",
+        `The user is operating page "${this.titleOf(page)}" by hand, so it cannot be slept.`,
         `页面「${this.titleOf(page)}」正由用户手动操作，不能休眠。`,
       );
     if (page.viewers > 0)
       throw new PageError(
         "busy",
+        `Page "${this.titleOf(page)}" is being viewed; close its browser tab before sleeping it.`,
         `页面「${this.titleOf(page)}」正在被查看，关掉对应的浏览器标签后再休眠。`,
       );
     if (page.handoffPending)
       throw new PageError(
         "busy",
+        `Page "${this.titleOf(page)}" is waiting for the user to answer a handoff request, so it cannot be slept.`,
         `页面「${this.titleOf(page)}」正在等用户答复接管请求，不能休眠。`,
       );
     page.handle = null;
@@ -989,13 +1009,16 @@ export class PageRegistry {
 
 const noop = () => {};
 
-/** 对话框挂着时 tool 层的拒绝文案：直接给模型看，页面文字放在引号里原样保留。 */
-function dialogPendingText(dialog: PageDialog): string {
+/** 对话框挂着时两层读者各自的那一句：message 给模型（页面文字放在引号里原样保留），userMessage 给界面。 */
+function dialogPendingText(dialog: PageDialog): [string, string] {
   const message =
     dialog.message.length > DIALOG_MESSAGE_MAX
       ? `${dialog.message.slice(0, DIALOG_MESSAGE_MAX)}…(+${dialog.message.length - DIALOG_MESSAGE_MAX} chars)`
       : dialog.message;
-  return `页面正在等你回答一个 ${dialog.type} 对话框：「${message}」。先用 browser_dialog 回答（accept 为 true 是确定，false 是取消），其它操作要等它处理完；不回答的话 120 秒后会自动取消。`;
+  return [
+    `The page is waiting for you to answer a ${dialog.type} dialog: "${message}". Answer it with browser_dialog first (accept true is OK, false is cancel); other actions wait until it is handled, and it is cancelled automatically after 120 s.`,
+    `页面正在等你回答一个 ${dialog.type} 对话框：「${message}」。先用 browser_dialog 回答（accept 为 true 是确定，false 是取消），其它操作要等它处理完；不回答的话 120 秒后会自动取消。`,
+  ];
 }
 
 function reason(err: unknown): string {

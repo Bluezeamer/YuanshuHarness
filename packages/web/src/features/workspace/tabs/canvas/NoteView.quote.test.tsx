@@ -1,5 +1,6 @@
-// 笔记「添加到对话」：选中的预览内容、没选中就是整篇，都带上来源标签进借用会话的输入草稿。
+// 笔记「添加到对话」：编辑器里选中的原文、没选中就是整篇，都带上来源标签进借用会话的输入草稿。
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { clearToasts, ToastHost } from "../../../../ui";
 import { ChatProvider, useChatHub } from "../../../chat";
 import { BarSlotsProvider } from "../preview/BarSlots";
@@ -51,7 +52,6 @@ function Host({ sessionId }: { sessionId: string | null }) {
   );
 }
 
-beforeEach(() => window.getSelection()?.removeAllRanges());
 afterEach(() => {
   cleanup();
   clearToasts();
@@ -61,7 +61,7 @@ const quotes = () => hubOf.draftOf("s1").quotes.map((c) => c.quote);
 
 async function ready() {
   await waitFor(() =>
-    expect(document.querySelector(".cv-note-read p")).toBeTruthy(),
+    expect(document.querySelector(".cv-note-edit .cm-content")).toBeTruthy(),
   );
   return screen.findByRole("button", { name: "添加到对话" });
 }
@@ -75,15 +75,15 @@ test("没有选中：整篇笔记作为引用，来源是 .canvas 里的绝对�
   expect(await screen.findByText(/已添加到对话/)).toBeTruthy();
 });
 
-test("预览里选中了一段：只引用这一段，行号对上原文", async () => {
+test("编辑器里选中了一段：只引用这一段（原文），行号对上", async () => {
   render(<Host sessionId="s1" />);
   const button = await ready();
-  const p = [...document.querySelectorAll(".cv-note-read p")].find(
-    (x) => x.textContent === "第二段",
-  ) as Element;
-  const range = document.createRange();
-  range.selectNodeContents(p);
-  window.getSelection()?.addRange(range);
+  const { EditorView } = await import("@codemirror/view");
+  const view = EditorView.findFromDOM(
+    document.querySelector(".cv-note-edit .cm-editor") as HTMLElement,
+  );
+  const from = TEXT.indexOf("第二段");
+  act(() => view?.dispatch({ selection: { anchor: from, head: from + 3 } }));
   fireEvent.click(button);
   expect(quotes()).toEqual([
     { label: "Server:/p/.canvas/想法/访谈.md:L5", text: "第二段" },

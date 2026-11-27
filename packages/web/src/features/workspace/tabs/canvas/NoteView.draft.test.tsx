@@ -1,4 +1,4 @@
-// 笔记没保存的正文与预览 / 编辑模式：窗格被重挂载（拆分窗格、切窗口、刷新）后不丢；
+// 笔记没保存的正文与显示方式（渲染 / 源码）：窗格被重挂载（拆分窗格、切窗口、刷新）后不丢；
 // 「在别处被改动」只在磁盘相对开始编辑时的版本真的变了才出现。
 import {
   act,
@@ -21,6 +21,7 @@ import {
 import { clearToasts } from "../../../../ui";
 import { ChatContext } from "../../../chat/context";
 import { ChatHub } from "../../../chat/store/hub";
+import { LIVE_MAX } from "../../../markdown/liveLimit";
 import { BarSlotsProvider } from "../preview/BarSlots";
 import { dropFileDraft } from "../preview/fileDraft";
 import { NoteView } from "./NoteView";
@@ -63,8 +64,8 @@ function Host({
   onMode,
   hub,
 }: {
-  initialMode?: "preview" | "edit";
-  onMode?: (m: "preview" | "edit") => void;
+  initialMode?: "rendered" | "source";
+  onMode?: (m: "rendered" | "source") => void;
   hub: ChatHub;
 }) {
   const [tail, setTail] = useState<HTMLElement | null>(null);
@@ -123,7 +124,7 @@ const editorText = (c: HTMLElement) =>
 
 test("没保存的正文在重挂载后恢复，仍标「未保存」", async () => {
   const { hub } = setup();
-  const first = render(<Host initialMode="edit" hub={hub} />);
+  const first = render(<Host initialMode="source" hub={hub} />);
   await typeIn(first.container, "改");
   flushLocal();
   first.unmount();
@@ -138,7 +139,7 @@ test("没保存的正文在重挂载后恢复，仍标「未保存」", async ()
 
 test("保存之后草稿作废：磁盘后来又被改过，重挂载也不会把旧草稿翻出来", async () => {
   const { hub } = setup();
-  const first = render(<Host initialMode="edit" hub={hub} />);
+  const first = render(<Host initialMode="source" hub={hub} />);
   await typeIn(first.container, "改");
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() => expect(screen.queryByText("未保存")).toBeNull());
@@ -146,7 +147,7 @@ test("保存之后草稿作废：磁盘后来又被改过，重挂载也不会�
   flushLocal();
   first.unmount();
 
-  const second = render(<Host initialMode="edit" hub={hub} />);
+  const second = render(<Host initialMode="source" hub={hub} />);
   await waitFor(() =>
     expect(editorText(second.container)).toContain("别人后来改的正文"),
   );
@@ -156,7 +157,7 @@ test("保存之后草稿作废：磁盘后来又被改过，重挂载也不会�
 
 test("编辑中收到变更：磁盘内容没变不提示，真的变了才提示", async () => {
   const { hub, ws } = setup();
-  const { container } = render(<Host initialMode="edit" hub={hub} />);
+  const { container } = render(<Host initialMode="source" hub={hub} />);
   await typeIn(container, "改");
   const notice = () => screen.queryByText(/这篇笔记在别处被改动了/);
 
@@ -174,12 +175,23 @@ test("初始模式生效，切换时报给上层", async () => {
   const { hub } = setup();
   const seen: string[] = [];
   const { container } = render(
-    <Host initialMode="edit" onMode={(m) => seen.push(m)} hub={hub} />,
+    <Host initialMode="source" onMode={(m) => seen.push(m)} hub={hub} />,
   );
   await waitFor(() =>
     expect(container.querySelector(".cm-content")).toBeTruthy(),
   );
-  fireEvent.click(screen.getByRole("radio", { name: "预览" }));
-  expect(seen).toEqual(["preview"]);
+  fireEvent.click(screen.getByRole("radio", { name: "渲染" }));
+  expect(seen).toEqual(["rendered"]);
+  hub.release("s1");
+});
+
+test("太长的笔记（超过 LIVE_MAX）：只给源码，工具条说明原因，没有渲染态的切换", async () => {
+  put(`# 大笔记\n${"字".repeat(LIVE_MAX)}\n`, "sha-big");
+  const { hub } = setup();
+  const { container } = render(<Host hub={hub} />);
+  await waitFor(() => expect(editorText(container)).toContain("# 大笔记"));
+  expect(container.querySelector(".cm-live")).toBeNull();
+  expect(screen.queryByRole("radio", { name: "渲染" })).toBeNull();
+  expect(screen.getByText("仅源码（文件较大）")).toBeTruthy();
   hub.release("s1");
 });

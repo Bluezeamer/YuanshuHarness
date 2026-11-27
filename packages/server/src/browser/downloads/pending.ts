@@ -1,10 +1,11 @@
 // 用户页上挂起、等用户决定存到哪的下载：只记内存清单与 Server 本机的暂存文件，不碰 HTTP、不认识 directory。
 // 已知并接受的局限：Playwright 不能暂停下载，挂起期间文件已经在浏览器的临时目录里下着；
 // 挂起项不跨 Server 重启（上次留下的暂存残留由 sweep 清掉）；页面休眠会让还没存的下载失败，
-// saveTo 的错误原样交给用户看。暂存只写 Server 自己的数据目录（Server 私有暂存，不是「当前目录」，不必走 ExecEnv）。
+// saveTo 的错误取中文那一句交给用户看。暂存只写 Server 自己的数据目录（Server 私有暂存，不是「当前目录」，不必走 ExecEnv）。
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { userText } from "../../lib/dual-error.js";
 import { HttpError } from "../../lib/http-error.js";
 import type { PageDownload } from "../engine/types.js";
 import type { PendingDownloadView } from "../pages/types.js";
@@ -24,7 +25,7 @@ export interface PendingDownloads {
    * 暂存到 Server 本机临时文件并返回：首次调用才真的 d.saveTo(<root>/<随机>/file, { maxBytes, timeoutMs })，
    * 之后（同一项再次调用）直接复用；并发调用共享同一次暂存。
    * 该项不存在抛 HttpError("not_found", …, 404)；saveTo 抛错（超限、失败、超时）：这一项就没了（saveTo 已取消 / 删除），
-   * 从清单去掉，错误包成 HttpError("download_failed", 原消息, 502) 抛出。
+   * 从清单去掉，错误包成 HttpError("download_failed", 给用户看的那一句, 502) 抛出。
    * filename 是 d.filename 原样（清洗由交付方做）。
    */
   stage(
@@ -138,7 +139,10 @@ export function createPendingDownloads(deps: {
       const timer = setTimeout(() => {
         const item = find(pageId, id);
         if (item) {
-          void remove(item, `等太久没人处理，已取消（${ttlMs / 60_000} 分钟）`);
+          void remove(
+            item,
+            `nobody handled it within ${ttlMs / 60_000} minutes`,
+          );
         }
       }, ttlMs);
       timer.unref();
@@ -159,13 +163,9 @@ export function createPendingDownloads(deps: {
         const staged = await staging;
         return { filename: item.download.filename, ...staged };
       } catch (err) {
-        // 暂存失败：下载已被 saveTo 取消或删除，这一项就没了。
-        await remove(item, "暂存失败");
-        throw new HttpError(
-          "download_failed",
-          err instanceof Error ? err.message : String(err),
-          502,
-        );
+        // 暂存失败：下载已被 saveTo 取消或删除，这一项就没了。原因取给界面看的那一句（最终回成 502 提示条）。
+        await remove(item, "staging failed");
+        throw new HttpError("download_failed", userText(err), 502);
       }
     },
 
@@ -173,7 +173,7 @@ export function createPendingDownloads(deps: {
 
     async dropPage(pageId) {
       for (const item of [...items.values()])
-        if (item.pageId === pageId) await remove(item, "页面已关闭");
+        if (item.pageId === pageId) await remove(item, "the page was closed");
     },
 
     async sweep() {

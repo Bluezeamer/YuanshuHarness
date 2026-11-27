@@ -21,6 +21,7 @@ import { UPLOAD_MAX_TOTAL_BYTES } from "../browser/uploads/limits.js";
 import type { PendingUploads } from "../browser/uploads/pending.js";
 import { SERVER_HOST_ID } from "../env/host-id.js";
 import type { ExecEnv } from "../env/types.js";
+import { userText } from "../lib/dual-error.js";
 import { HttpError } from "../lib/http-error.js";
 import { posInt, str } from "../lib/validate.js";
 import type { Directory } from "../store/directories.js";
@@ -90,12 +91,14 @@ const LOGIN_STATUS: Record<LoginError["code"], number> = {
   no_state: 409,
 };
 
+// 这是界面路径：DualError 取中文那一句（模型路径直接读 err.message，不经过这里）。
 function fail(reply: FastifyReply, err: unknown) {
   if (err instanceof PageError)
     return reply
       .code(STATUS[err.code])
-      .send({ error: err.code, message: err.message });
-  if (err instanceof TargetError) return bad(reply, "bad_target", err.message);
+      .send({ error: err.code, message: userText(err) });
+  if (err instanceof TargetError)
+    return bad(reply, "bad_target", userText(err));
   if (err instanceof LoginError)
     return reply
       .code(LOGIN_STATUS[err.code])
@@ -187,7 +190,7 @@ export async function browserApi(
         // 页面已登记在列表里，只是导航失败（连接被拒、证书错误等）。
         return reply.code(502).send({
           error: "navigation_failed",
-          message: err instanceof Error ? err.message : String(err),
+          message: userText(err),
         });
       }
     },
@@ -204,7 +207,7 @@ export async function browserApi(
         if (err instanceof PageError) return fail(reply, err);
         return reply.code(502).send({
           error: "wake_failed",
-          message: err instanceof Error ? err.message : String(err),
+          message: userText(err),
         });
       }
     },
@@ -372,7 +375,7 @@ export async function browserApi(
         if (err instanceof HttpError) return toHttp(reply, err);
         return reply.code(502).send({
           error: "write_failed",
-          message: err instanceof Error ? err.message : String(err),
+          message: userText(err),
         });
       }
       await opts.downloads.pending.settle(pid, did, "已放进工作区目录");
@@ -385,7 +388,11 @@ export async function browserApi(
     async (req, reply) => {
       const { wid, pid, did } = req.params;
       if (!pageIn(wid, pid)) return notFound(reply);
-      const settled = await opts.downloads.pending.settle(pid, did, "用户丢弃");
+      const settled = await opts.downloads.pending.settle(
+        pid,
+        did,
+        "the user discarded it",
+      );
       if (!settled) return notFound(reply);
       return reply.code(204).send();
     },

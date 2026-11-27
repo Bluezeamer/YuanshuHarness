@@ -106,7 +106,7 @@ test("用户拒绝：取消这次下载并告诉模型", async () => {
   expect(lines).toEqual([
     "The user did not approve the download of a.zip; cancelled.\nUser note: 别下这个",
   ]);
-  expect(cancelled).toEqual(["用户没有批准"]);
+  expect(cancelled).toEqual(["the user did not approve it"]);
   expect(saved).toEqual([]);
   expect(c.audits).toEqual([]);
 });

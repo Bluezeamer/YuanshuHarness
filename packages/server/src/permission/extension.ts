@@ -80,7 +80,7 @@ const COMMAND_TOOLS = new Set(["bash", "powershell"]);
 // browser_open 自己审批：要不要问取决于目标是公网、本工作区文件还是自起的服务，只有工具解析完才知道。
 // browser_upload 自己审批：卡片要写明文件与目标站点，目标站点取自页面此刻的真实地址，工具解析完才知道。
 // skill_install 自己审批：卡片要写明来源、版本、大小与是否含可执行内容，取回之后才知道。
-// app_register / app_create / app_delete 自己审批：登记的卡片要写明草稿位置、文件数与大小，新建的卡片要写明空壳与类型，删除的卡片要写明挂着的任务，检查做完才知道。app_restart 不在这里：它不审批，只重跑创建时已批准的命令，前提是本会话已有该应用的写授权（工具里查）。
+// app_register / app_create / app_delete / app_install / app_update 自己审批：登记的卡片要写明草稿位置、文件数与大小，新建的卡片要写明空壳与类型，删除的卡片要写明挂着的任务，安装的卡片要写明预览里真正会执行的命令，更新的卡片要写明上游新提交与命令变化，检查做完才知道。app_restart 不在这里：它不审批，只重跑创建时已批准的命令，前提是本会话已有该应用的写授权（工具里查）；app_update 的 finish / abort 同理（只收尾已批准的合并，工具里查授权）。
 // task_create / task_update / task_delete / task_run 自己审批：卡片要写明触发与内容，一次性的自唤醒免批准，工具解析完才知道。
 const SELF_GATED = new Set<string>([
   "ask_user",
@@ -99,6 +99,8 @@ const SELF_GATED = new Set<string>([
   "app_register",
   "app_create",
   "app_delete",
+  "app_install",
+  "app_update",
   // 框架工具：自身放行，审批发生在 call_tool 包着的内层调用上。
   "call_tool",
   "request_permission",

@@ -287,7 +287,13 @@ describe("task_*", () => {
   });
 });
 
-describe.each(["app_register", "app_create", "app_delete"])("%s", (tool) => {
+describe.each([
+  "app_register",
+  "app_create",
+  "app_delete",
+  "app_install",
+  "app_update",
+])("%s", (tool) => {
   // 卡片要写明登记的草稿位置与大小、新建的空壳与类型、或删除时挂着的任务，检查做完才知道，所以由工具自己审批。
   test("权限层不拦、不弹窗，审批在工具里；出厂每次都问", async () => {
     const h = harness({ policy: { [tool]: P("ask") } });

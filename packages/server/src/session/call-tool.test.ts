@@ -50,6 +50,16 @@ describe("call_tool 解析", () => {
     expect(e).toContain("The tool was NOT executed.");
   });
 
+  // 外层 schema 不写 required：缺 name 时 pi 自己的校验只回一句 "must have required properties name"，
+  // 模型会原样重复同一个错调用（实测 13 次）；要走到我们这一步，报错才带得上调用的形状。
+  test("缺 name（例如把 name 塞进了 arguments 字符串）：说明 name 是 call_tool 自己的参数，并给出调用形状", () => {
+    const e = err({ arguments: '{"name":"grep","pattern":"x"}' });
+    expect(e).toContain('"name" is missing');
+    expect(e).toContain('call_tool({ "name": "<tool>", "arguments": {} })');
+    expect(e).toContain("Callable tools: read_file, web-search, grep");
+    expect(e).toContain("The tool was NOT executed.");
+  });
+
   test("参数顶层平铺：不自动搬，给出改正后的完整调用", () => {
     const e = err({ name: "grep", pattern: "x" });
     expect(e).toContain('"arguments"');

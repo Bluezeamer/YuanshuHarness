@@ -376,8 +376,7 @@ async function main() {
     await page.waitForSelector(".cv-note", { timeout: 30000 });
     await sleep(1500);
     const noteText = await page
-      .locator(".cv-note-edit .cm-content, .cv-note-read")
-      .first()
+      .locator(".cv-note-edit .cm-content")
       .textContent();
     check(
       "刷新页面：笔记没保存的正文恢复，仍标「未保存」",
@@ -386,7 +385,8 @@ async function main() {
       (noteText ?? "").slice(0, 40),
     );
     await shot("keep-3-note-draft");
-    // 存好，回到画布：缩放与位置是刷新前的，不是重新适应窗口
+    // 存好，回到画布：缩放与位置是刷新前的，不是重新适应窗口（渲染态不自动聚焦，先点进编辑器）
+    await page.locator(".cv-note-edit .cm-content").click();
     await page.keyboard.press("Control+s");
     await page.waitForSelector(".cv-save", {
       state: "detached",

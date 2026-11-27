@@ -1,5 +1,6 @@
 // 内部应用接口（docs/model/apps.md §6）：列表、详情（自述与挂着的任务）、删除（先问挂着的任务怎么办）、历史与回退、
 // 「用会话调整」的授权、dynamic 应用的启停与日志。登记只经 app_register（要用户批准），不在这里；agent 删除经 app_delete（同样要批准）。
+// 从 git 仓库安装与从上游更新（§8）在这里：预览与确认都带提交号，服务端不留预览状态。
 import type { FastifyInstance } from "fastify";
 import { removeApp } from "../apps/remove.js";
 import { parseSubject } from "../apps/repo.js";
@@ -11,6 +12,20 @@ import { bad, toHttp } from "./lib/reply.js";
 
 const HISTORY_MAX = 200;
 const LOG_MAX = 64 * 1024;
+const COMMIT_RE = /^[0-9a-f]{40}$/;
+
+/** 安装与更新的来源：用户在界面里做的。 */
+const user = { by: "user" } as const;
+
+/** body 里的来源与 ref；字段不对时给要回给界面的那句话。 */
+function sourceOf(body: unknown): { source: string; ref?: string } | string {
+  if (!isObject(body)) return "source is required";
+  const source = str(body.source, 2048);
+  if (source === null) return "source is required";
+  if (body.ref === undefined) return { source };
+  const ref = str(body.ref, 255);
+  return ref === null ? "ref must be a branch or tag name" : { source, ref };
+}
 
 export function appsApi(
   app: FastifyInstance,
@@ -26,6 +41,11 @@ export function appsApi(
       | "setRunning"
       | "restartProcess"
       | "logTail"
+      | "previewInstall"
+      | "installFromSource"
+      | "checkUpdate"
+      | "update"
+      | "abortUpdate"
     >;
     tasks: Pick<TaskService, "forApp" | "releaseApp" | "view">;
     /** 让会话获得修改应用的授权；会话不在返回 false。 */
@@ -143,6 +163,72 @@ export function appsApi(
         return bad(reply, "bad_source", 'source must be "run" or "build"');
       try {
         return { text: apps.logTail(req.params.name, LOG_MAX, source) };
+      } catch (err) {
+        return toHttp(reply, err);
+      }
+    },
+  );
+
+  // ---- 从 git 仓库安装与从上游更新（§8）：两个确认都带提交号，服务端不留预览状态 ----
+
+  app.post("/api/v1/apps/install/preview", async (req, reply) => {
+    const requested = sourceOf(req.body);
+    if (typeof requested === "string")
+      return bad(reply, "bad_request", requested);
+    try {
+      return await apps.previewInstall(requested);
+    } catch (err) {
+      return toHttp(reply, err);
+    }
+  });
+
+  app.post("/api/v1/apps/install", async (req, reply) => {
+    const requested = sourceOf(req.body);
+    if (typeof requested === "string")
+      return bad(reply, "bad_request", requested);
+    const commit = isObject(req.body) ? str(req.body.commit, 40) : null;
+    if (commit === null || !COMMIT_RE.test(commit))
+      return bad(reply, "bad_request", "commit is required");
+    try {
+      return reply
+        .code(201)
+        .send(await apps.installFromSource(requested, commit, user));
+    } catch (err) {
+      return toHttp(reply, err);
+    }
+  });
+
+  app.post<{ Params: { name: string } }>(
+    "/api/v1/apps/:name/update/check",
+    async (req, reply) => {
+      try {
+        return await apps.checkUpdate(req.params.name);
+      } catch (err) {
+        return toHttp(reply, err);
+      }
+    },
+  );
+
+  app.post<{ Params: { name: string } }>(
+    "/api/v1/apps/:name/update",
+    async (req, reply) => {
+      const to = isObject(req.body) ? str(req.body.to, 40) : null;
+      if (to === null || !COMMIT_RE.test(to))
+        return bad(reply, "bad_request", "to is required");
+      try {
+        return await apps.update(req.params.name, to, user);
+      } catch (err) {
+        return toHttp(reply, err);
+      }
+    },
+  );
+
+  app.post<{ Params: { name: string } }>(
+    "/api/v1/apps/:name/update/abort",
+    async (req, reply) => {
+      try {
+        await apps.abortUpdate(req.params.name);
+        return reply.code(204).send();
       } catch (err) {
         return toHttp(reply, err);
       }

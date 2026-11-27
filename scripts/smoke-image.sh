@@ -65,6 +65,7 @@ PKG_DIR=/usr/local/lib/node_modules/yuanshu-harness-server
 docker run --rm "${RUN_OPTS[@]}" --entrypoint sh "$IMAGE" -c "
   echo uid=\$(id -u)
   if command -v pnpm >/dev/null 2>&1; then echo pnpm=present; else echo pnpm=absent; fi
+  if command -v git >/dev/null 2>&1; then echo git=present; else echo git=absent; fi
   if [ -d $PKG_DIR ]; then echo pkg=present; else echo pkg=missing; fi
   if [ -e $PKG_DIR/src ]; then echo src=present; else echo src=absent; fi
   echo ---files
@@ -72,6 +73,7 @@ docker run --rm "${RUN_OPTS[@]}" --entrypoint sh "$IMAGE" -c "
 " > "$WORK/inspect.txt" || die "查看镜像内容失败"
 grep -qx 'uid=1000' "$WORK/inspect.txt" || die "运行用户 uid 应为 1000"
 grep -qx 'pnpm=absent' "$WORK/inspect.txt" || die "最终镜像里不应有 pnpm"
+grep -qx 'git=present' "$WORK/inspect.txt" || die "最终镜像里缺 git（应用从仓库安装与更新要用）"
 grep -qx 'pkg=present' "$WORK/inspect.txt" || die "安装目录缺失"
 grep -qx 'src=absent' "$WORK/inspect.txt" || die "最终镜像里存在 src 目录"
 sed -n '/^---files$/,$p' "$WORK/inspect.txt" | tail -n +2 > "$WORK/installed.txt"

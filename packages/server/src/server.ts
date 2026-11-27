@@ -101,6 +101,7 @@ import {
 import { GitStatusService } from "./git/status.js";
 import { HookRuntime } from "./hooks/runtime.js";
 import { JobManager } from "./job/manager.js";
+import { userText } from "./lib/dual-error.js";
 import { McpFile } from "./mcp/file.js";
 import { McpRuntime } from "./mcp/runtime.js";
 import { renderMcpStatus } from "./mcp/status-file.js";
@@ -817,7 +818,7 @@ export function createServer(
               };
             } catch (err) {
               if (err instanceof TargetError)
-                return { ok: false, error: err.message };
+                return { ok: false, error: userText(err) };
               throw err;
             }
           },
@@ -1033,10 +1034,7 @@ export function createServer(
           retention,
           hostExists: (id) => environments.get(id) !== null,
           workspaceExists: (id) => workspaceStore.get(id) !== undefined,
-          sessionAlive: (id) => {
-            const row = store.get(id);
-            return row !== undefined && row.lifecycle !== "archived";
-          },
+          sessionAlive: (id) => pool.isAlive(id),
           appExists: (name) => apps.has(name),
         });
         taskServiceRef = taskService;

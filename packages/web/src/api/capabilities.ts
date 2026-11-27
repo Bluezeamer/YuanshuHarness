@@ -205,7 +205,7 @@ export const CAPABILITY_UNITS: ReadonlyArray<{
   {
     id: "unit:automation",
     name: "自动化",
-    desc: "整体开关：配置类、定时任务与应用工具（安装全局技能、创建 / 修改 / 删除 / 运行定时任务、登记 / 新建 / 删除应用，都需用户批准；改完应用后重启它免批准，但要求会话已有该应用的写授权）；只在有人能批准的会话里提供",
+    desc: "整体开关：配置类、定时任务与应用工具（安装全局技能、创建 / 修改 / 删除 / 运行定时任务、登记 / 新建 / 删除应用、从仓库安装应用与拉取上游更新，都需用户批准；改完应用后重启它、完成或放弃一次停在冲突上的更新免批准，但要求会话已有该应用的写授权）；只在有人能批准的会话里提供",
     group: "automation",
     tools: [
       "skill_install",
@@ -218,6 +218,8 @@ export const CAPABILITY_UNITS: ReadonlyArray<{
       "app_create",
       "app_delete",
       "app_restart",
+      "app_install",
+      "app_update",
     ],
   },
   {

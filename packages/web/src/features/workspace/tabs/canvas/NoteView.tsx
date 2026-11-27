@@ -1,6 +1,6 @@
 // 笔记视图：canvas 标签主区显示一篇笔记（.canvas 里的 .md）。读写走画布接口（带基线，写入记进画布仓库的历史），
-// 不借文件预览；两种形态：预览（渲染 markdown，[[链接]] 可点）与编辑（CodeMirror）。控件（形态切换、未保存、保存）
-// 放进标签顶部工具条的槽位，没有保存的改动只在这里，离开前由标签确认。
+// 不借文件预览；同一个编辑器两种外观：渲染（[[链接]] 按 Ctrl+点击打开）与源码，切换不重建编辑器。
+// 控件（显示方式、未保存、保存）放进标签顶部工具条的槽位，没有保存的改动只在这里，离开前由标签确认。
 import {
   type RefObject,
   useCallback,
@@ -23,6 +23,8 @@ import {
 import { ChatIcon } from "../../../../ui/icons";
 import { useFsWatch } from "../../../chat";
 import type { ImageBase } from "../../../markdown/imageRef";
+import { LiveOffHint } from "../../../markdown/LiveOffHint";
+import { LIVE_MAX } from "../../../markdown/liveLimit";
 import { getFileDrag } from "../files/dndStore";
 import { joinPath } from "../files/paths";
 import { BarPortal } from "../preview/BarSlots";
@@ -32,11 +34,10 @@ import {
   loadFileDraft,
   stashFileDraft,
 } from "../preview/fileDraft";
-import { MarkdownView } from "../preview/MarkdownView";
 import { type EditorHandle, mountEditor } from "../preview/mountEditor";
 import { useAddToChat } from "../useAddToChat";
 import { saveNoteImages } from "./noteImages";
-import { canvasFileLabel, previewSelection, wholeLines } from "./quote";
+import { canvasFileLabel, wholeLines } from "./quote";
 import { dropTextOf, fileDirOf } from "./refText";
 
 type Base = { mtimeMs: number | null; sha256: string | null };
@@ -44,7 +45,7 @@ type Loaded =
   | { phase: "loading" }
   | { phase: "error"; message: string }
   | { phase: "ready"; text: string; base: Base };
-type Mode = "preview" | "edit";
+type Mode = "rendered" | "source";
 
 // 自己保存后这么久之内收到的变更认为是自己的写入，不弹「已被改动」
 const OWN_SAVE_MS = 2000;
@@ -64,7 +65,7 @@ export interface NoteViewProps {
   onWikilink(target: string): void;
   /** 标签的 Ctrl+S 通过它存这篇笔记（在预览态也要能存） */
   saveRef: RefObject<(() => void) | null>;
-  /** 上次的预览 / 编辑模式（窗格被重挂载后还原）；没有就按内容定 */
+  /** 上次的显示方式（窗格被重挂载后还原）；没有就是渲染 */
   initialMode?: Mode;
   /** 模式变了 */
   onMode?(mode: Mode): void;
@@ -83,7 +84,7 @@ export function NoteView({
   onMode,
 }: NoteViewProps) {
   const [loaded, setLoaded] = useState<Loaded>({ phase: "loading" });
-  const [mode, setMode] = useState<Mode>("preview");
+  const [mode, setMode] = useState<Mode>("rendered");
   const changeMode = (m: Mode) => {
     setMode(m);
     onMode?.(m);
@@ -108,7 +109,6 @@ export function NoteView({
   const savedAt = useRef(0);
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorHandle | null>(null);
-  const read = useRef<HTMLDivElement>(null);
   const addToChat = useAddToChat(sessionId);
   const text = loaded.phase === "ready" ? loaded.text : "";
   const dirty = draft !== null && draft !== text;
@@ -141,7 +141,7 @@ export function NoteView({
       : null;
   }, [env, dir, path]);
 
-  // 首次载入：空笔记直接进编辑，有内容先看渲染
+  // 首次载入
   // biome-ignore lint/correctness/useExhaustiveDependencies: 换了笔记组件会重建（key），只在挂载时载入
   useEffect(() => {
     let alive = true;
@@ -172,9 +172,7 @@ export function NoteView({
         );
         toast("已恢复上次没保存的改动", { tone: "ok" });
       }
-      setMode(
-        initialMode ?? (kept || r.data.text.trim() === "" ? "edit" : "preview"),
-      );
+      setMode(initialMode ?? "rendered");
       setEpoch((e) => e + 1);
     });
     return () => {
@@ -210,14 +208,21 @@ export function NoteView({
     });
   }, [rev, dirty, fetchDisk]);
 
-  // 编辑器：进编辑态、或磁盘版本换了才重建；正文每次按键都在 draft 里，不进依赖
+  // 编辑器：载入后建一次，磁盘版本换了才重建；正文每次按键都在 draft 里，不进依赖；显示方式切换不重建
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  // 太长的笔记只给源码；按载入时的长度定，免得敲字敲过阈值时显示方式突然变掉
+  const live = loaded.phase === "ready" && loaded.text.length <= LIVE_MAX;
+  const shownMode = live ? mode : "source";
+  const modeRef = useRef(shownMode);
+  modeRef.current = shownMode;
+  const wikilinkRef = useRef(onWikilink);
+  wikilinkRef.current = onWikilink;
   const saveNow = useRef<() => void>(() => {});
   // biome-ignore lint/correctness/useExhaustiveDependencies: epoch 变了要按新的磁盘版本重建
   useEffect(() => {
     const el = host.current;
-    if (!el || mode !== "edit" || loaded.phase !== "ready") return;
+    if (!el || loaded.phase !== "ready") return;
     let alive = true;
     let handle: EditorHandle | null = null;
     void mountEditor({
@@ -230,6 +235,12 @@ export function NoteView({
         stash(next);
       },
       onSave: () => saveNow.current(),
+      markdown: {
+        rendered: modeRef.current === "rendered",
+        wikilinks: true,
+        onOpenWikilink: (target) => wikilinkRef.current(target),
+        imageBase,
+      },
       // 把树里的笔记 / 画布、文件管理器里的文件拖进来：自动写成 [[链接]] / 标准链接
       onDropText: (e) =>
         dropTextOf(e, {
@@ -249,14 +260,23 @@ export function NoteView({
       if (!alive) return h.destroy();
       handle = h;
       editor.current = h;
-      h.focus();
+      // 空笔记与源码模式直接聚焦；渲染态先看排好版的样子，点进去才露出标记
+      if (
+        modeRef.current === "source" ||
+        (draftRef.current ?? loaded.text).trim() === ""
+      )
+        h.focus();
     });
     return () => {
       alive = false;
       editor.current = null;
       handle?.destroy();
     };
-  }, [mode, loaded.phase, epoch, dir, env, path]);
+  }, [loaded.phase, epoch, dir, env, path, imageBase]);
+
+  useEffect(() => {
+    editor.current?.setRendered(shownMode === "rendered");
+  }, [shownMode]);
 
   const write = async (body: string, base: Base): Promise<boolean> => {
     setSaving(true);
@@ -291,22 +311,17 @@ export function NoteView({
     };
   }, [saveRef]);
 
-  // 选中了就引用选中的（编辑态按编辑器选区，预览态按渲染出来的选区），没选就引用整篇
+  // 选中了就引用选中的（按编辑器选区，两种显示方式都是原文），没选就引用整篇
   const quote = () => {
     const source = draft ?? text;
-    const picked =
-      mode === "edit"
-        ? editor.current?.selection()
-        : read.current && previewSelection(read.current, source);
+    const picked = editor.current?.selection();
     const body = picked ? picked.text : source;
     if (body.trim() === "") {
       toast("这篇笔记还是空的", { tone: "warn" });
       return;
     }
     const lines = picked
-      ? "lines" in picked
-        ? picked.lines
-        : { from: picked.from, to: picked.to }
+      ? { from: picked.from, to: picked.to }
       : wholeLines(source);
     addToChat(canvasFileLabel(hostLabel, dir, path, lines), body);
   };
@@ -332,16 +347,20 @@ export function NoteView({
   return (
     <div className="cv-note">
       <BarPortal slot="tail">
-        <Segmented
-          size="sm"
-          aria-label="显示方式"
-          options={[
-            { value: "preview", label: "预览" },
-            { value: "edit", label: "编辑" },
-          ]}
-          value={mode}
-          onChange={changeMode}
-        />
+        {live ? (
+          <Segmented
+            size="sm"
+            aria-label="显示方式"
+            options={[
+              { value: "rendered", label: "渲染" },
+              { value: "source", label: "源码" },
+            ]}
+            value={mode}
+            onChange={changeMode}
+          />
+        ) : (
+          <LiveOffHint />
+        )}
         <Button
           size="sm"
           variant="ghost"
@@ -386,17 +405,7 @@ export function NoteView({
           </Button>
         </InlineNotice>
       )}
-      {mode === "edit" ? (
-        <div className="cv-note-edit" ref={host} />
-      ) : (
-        <div className="cv-note-read" ref={read}>
-          <MarkdownView
-            text={draft ?? text}
-            onWikilink={onWikilink}
-            imageBase={imageBase}
-          />
-        </div>
-      )}
+      <div className="cv-note-edit" ref={host} />
       {conflict && (
         <ConflictDialog
           path={path}

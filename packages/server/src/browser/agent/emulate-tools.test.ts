@@ -51,7 +51,7 @@ describe("browser_emulate", () => {
     );
     expect(
       await error(h.run("browser_emulate", { pageId, offline: true })),
-    ).toContain("用户正在操作");
+    ).toContain("The user is operating page");
   });
 
   test("什么都不给：只读当前状态，不确认、不审计", async () => {

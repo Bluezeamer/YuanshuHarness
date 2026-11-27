@@ -1,7 +1,9 @@
 import type {
   AppCommit,
+  AppSource,
   AppView,
   BuildInfo,
+  CommandChange,
   CommitSource,
   HealthView,
   ProcessStatus,
@@ -120,6 +122,44 @@ export function summaryOf(c: Pick<AppCommit, "summary" | "source">): string {
 }
 
 // ---- 用会话调整 ----
+
+// ---- 来源与更新 ----
+
+/** 去掉协议的仓库地址：界面上读起来更短，原样地址在悬停与复制里。 */
+export const shortUrl = (url: string): string =>
+  url.replace(/^https?:\/\//, "").replace(/\.git$/, "");
+
+/** 来源的一句话：仓库 · 分支（或「固定版本」）· 当前提交。 */
+export const sourceText = (s: AppSource): string =>
+  `${shortUrl(s.url)} · ${s.branch ?? "固定版本"} · ${s.commit}`;
+
+export function sizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+const CHANGE_LABEL: Record<CommandChange["field"], string> = {
+  build: "构建命令",
+  start: "启动命令",
+  cwd: "启动目录",
+  env: "环境变量",
+  health: "健康检查",
+};
+
+/** 一项命令变化：「构建命令：旧 → 新」，没有的一边写「（无）」。 */
+export const changeText = (c: CommandChange): string =>
+  `${CHANGE_LABEL[c.field]}：${c.from ?? "（无）"} → ${c.to ?? "（无）"}`;
+
+/** 「让 agent 更新」的开场草稿（给模型看，所以是英文）：用户发出去它就去拉新。 */
+export function updateDraft(a: Pick<AppView, "name">): string {
+  return `Update the internal app "${a.name}" from its upstream repository: call app_update (action pull); the user will see what is coming and approve it. If the merge stops on conflicts, resolve them under host="ys", path="/apps/${a.name}/" and finish with app_update (action finish) in a separate step.`;
+}
+
+/** 「让 agent 处理」冲突的开场草稿。 */
+export function resolveDraft(a: Pick<AppView, "name">): string {
+  return `The update of the internal app "${a.name}" stopped on merge conflicts. Read host="ys", path="/apps/${a.name}/.status.json", find the files under /apps/${a.name}/ that still hold <<<<<<< markers, and resolve them so that what both sides intended is kept. Then call app_update (action finish) in a separate step after the writes, or app_update (action abort) if we should give the update up.`;
+}
 
 /** 「用会话调整」的开场草稿：给模型看，所以是英文；用户接着写想改什么。 */
 export function adjustDraft(a: Pick<AppView, "name">): string {

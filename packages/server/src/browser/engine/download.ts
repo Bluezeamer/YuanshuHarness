@@ -3,6 +3,7 @@
 // 取消或丢弃时只能事后删掉，大小也只能等下完才知道。
 import { stat } from "node:fs/promises";
 import type { Download } from "playwright-core";
+import { DualError } from "../../lib/dual-error.js";
 import { formatSize } from "../../session/attachments.js";
 import { redactUrl } from "./console.js";
 import type { PageDownload } from "./types.js";
@@ -33,7 +34,7 @@ export function wrapDownload(
   const drop = async (reason: string): Promise<void> => {
     if (state !== "running") return;
     state = "cancelled";
-    note(`已取消下载 ${filename}：${reason}`);
+    note(`Download ${filename} cancelled: ${reason}`);
     await d.cancel().catch(noop);
     // 已经下完的小文件 cancel 不会动临时文件，再删一次；下到一半的 cancel 自己就删了，delete 会报 canceled。
     await d.delete().catch(noop);
@@ -44,7 +45,10 @@ export function wrapDownload(
     url: redactUrl(d.url()),
     async saveTo(dest, opts) {
       if (state !== "running")
-        throw new Error(`下载 ${filename} 已取消，不能再保存。`);
+        throw new DualError(
+          `Downloading ${filename} was cancelled, so it cannot be saved.`,
+          `下载 ${filename} 已取消，不能再保存。`,
+        );
       // 超时的哨兵：d.path() 自己也会因取消 / 失败而 reject，两者要分开报。
       let timedOut = false;
       const timer = new Promise<never>((_, reject) => {
@@ -59,25 +63,33 @@ export function wrapDownload(
         src = await Promise.race([d.path(), timer]);
       } catch (err) {
         if (timedOut) {
-          await drop(`下载超时（${opts.timeoutMs / 1000} 秒）`);
-          throw new Error(`下载超时（${opts.timeoutMs / 1000} 秒）`);
+          await drop(`timed out after ${opts.timeoutMs / 1000} s`);
+          throw new DualError(
+            `The download timed out after ${opts.timeoutMs / 1000} s and was cancelled`,
+            `下载超时（${opts.timeoutMs / 1000} 秒）`,
+          );
         }
         // 浏览器自己报的失败（取消、连接断等）：页面的控制台里已有记录，这里不再写一条。
         state = "dropped";
-        throw new Error(
+        throw new DualError(
+          `The download failed: ${err instanceof Error ? firstLine(err.message) : String(err)}`,
           `下载失败：${err instanceof Error ? firstLine(err.message) : String(err)}`,
         );
       }
       const failure = await d.failure();
       if (failure !== null) {
         state = "dropped";
-        throw new Error(`下载失败：${firstLine(failure)}`);
+        throw new DualError(
+          `The download failed: ${firstLine(failure)}`,
+          `下载失败：${firstLine(failure)}`,
+        );
       }
       const size = (await stat(src)).size;
       if (size > opts.maxBytes) {
         state = "dropped";
         await d.delete().catch(noop);
-        throw new Error(
+        throw new DualError(
+          `File too large (${formatSize(size)}, limit ${formatSize(opts.maxBytes)}): it was not saved`,
           `文件太大（${formatSize(size)}，上限 ${formatSize(opts.maxBytes)}）`,
         );
       }

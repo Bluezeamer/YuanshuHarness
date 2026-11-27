@@ -69,6 +69,11 @@ export const MATRIX_TOOLS: readonly MatrixTool[] = [
   // 应用重启：不审批。它只重跑创建时已经批准的命令（app.yaml 的 build / start），而且要求会话已有
   // 该应用的写授权（改它的文件会给那张卡片，卡片上写明这些命令以 Server 的用户身份执行），没有就拒。
   { name: "app_restart", kind: "flat", factory: flat("allow") },
+  // 应用安装：自己出批准卡（预览里的名称、类型、构建与启动命令、变量名与大小），每次都问。
+  { name: "app_install", kind: "flat", factory: flat("ask") },
+  // 应用更新：pull 自己出批准卡（上游新提交、命令变化、本机的修改会合并），每次都问；
+  // finish / abort 只是收尾已批准的那次合并，不弹卡，由工具自己要求该应用的写授权。
+  { name: "app_update", kind: "flat", factory: flat("ask") },
   // 浏览器：外部站点由 browser_open 自己审批（按工作区记住），高敏感站点的逐动作确认在工具里；其余只作用于已打开的页面。
   { name: "browser_open", kind: "flat", factory: flat("ask") },
   { name: "browser_pages", kind: "flat", factory: flat("allow") },

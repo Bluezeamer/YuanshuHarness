@@ -14,7 +14,8 @@ import { API, type Project } from "typescript/unstable/sync";
 import { describe, expect, test } from "vitest";
 
 // 模型可见文字守卫：工具 `description` 与 `new XxxError(...)` 的第一个参数（工具把 Error.message 原样回给模型）
-// 不许出现汉字与全角标点。界面文案、注释、假页面夹具不归这里管。
+// 不许出现汉字与全角标点。界面文案、注释、假页面夹具不归这里管；同时给两边看的文件用 `DualError`
+// （第二个参数是中文的界面文案，守卫不看它）。
 // 用 TypeScript 编译器 API 解析（类型脚本 7 的 `typescript` 主入口只剩版本号，编译器 API 在 `unstable/sync`），
 // 这样注释天然被忽略，字符串与模板字面量也拿得到解析后的值。
 // 需要保持原样的条目写进 EXEMPT，每条写清为什么。
@@ -36,19 +37,13 @@ interface Finding {
 }
 
 /**
- * 豁免清单：整份文件豁免，每条写清为什么。这些文件里的报错同时进界面（REST 的失败提示、舞台上的
- * 问题条、地址栏），按「同一个串给两边时先保持原样」处理；要不要拆成两份由维护者决定。
+ * 豁免清单：整份文件豁免，每条写清为什么。这些文件里的报错只给界面看（问题条、提示条、测试替身），
+ * 不进任何工具结果。
  * 只豁免 `new XxxError(...)`：这些文件里出现中文 `description` 仍然照拦。
+ * 「同一句话既回给模型、也回给界面」的文件不在这里：它们改抛 `lib/dual-error.ts` 的 `DualError`
+ * （第一个参数英文、第二个参数中文），守卫只看第一个参数，第二个里的中文不受影响。
  */
 const EXEMPT: { file: string; why: string }[] = [
-  {
-    file: "browser/net/target.ts",
-    why: "TargetError 既回给模型（browser_open / assets / request / route 的目标），也回给界面地址栏",
-  },
-  {
-    file: "browser/pages/registry.ts",
-    why: "PageError 既回给模型（工具经 registry.use），也回给 REST 的页面操作失败提示",
-  },
   {
     file: "browser/engine/engine.ts",
     why: "引擎启动 / 运行问题只进 EngineState.problem（设置页与舞台提示条），不是工具结果",
@@ -56,14 +51,6 @@ const EXEMPT: { file: string; why: string }[] = [
   {
     file: "browser/engine/install.ts",
     why: "下载浏览器的失败原因进同一个 problem，只给界面看",
-  },
-  {
-    file: "browser/uploads/limits.ts",
-    why: "合计超限的一句话同时是 agent 上传的报错与用户页上传的 413 提示（checkUploadTotal 两边共用）",
-  },
-  {
-    file: "browser/engine/download.ts",
-    why: "saveTo 的报错既进 agent 的下载结果行（Downloading … failed: …），也进用户页待处理下载的 502 提示条；两边共用，先保持原样",
   },
   {
     file: "browser/downloads/deliver.ts",

@@ -10,16 +10,22 @@ import type { ImageBase } from "../../../markdown/imageRef";
 import { MarkdownView } from "./MarkdownView";
 
 const readBlob = vi.hoisted(() => vi.fn());
-vi.mock("../../../../api/files", () => ({ readBlob }));
+const statFile = vi.hoisted(() => vi.fn());
+vi.mock("../../../../api/files", () => ({ readBlob, statFile }));
 
 beforeEach(() => {
+  statFile.mockReset();
+  statFile.mockResolvedValue({ ok: true, data: { size: 1, mtimeMs: 1 } });
   readBlob.mockReset();
   readBlob.mockResolvedValue({
     ok: true,
     data: new Blob(["x"], { type: "image/png" }),
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 test("给了 onWikilink：[[…]] 是可点的链接，点一下回调目标（不跳转）；代码里的照原样；普通链接与危险协议照旧", () => {
   const open = vi.fn();
@@ -107,6 +113,35 @@ test("外链 http(s) 图片不加载（不向第三方发请求），显示成�
   expect(readBlob).not.toHaveBeenCalled();
 });
 
+test("同一张图再次挂载（光标挪进挪出、切标签页）：第一帧就是图，不再读文件；过了新鲜期只问一下大小与时间，没变就不重读，变了才重读", async () => {
+  const text = "![图一](./a.png)";
+  const first = render(<MarkdownView text={text} imageBase={fileBase} />);
+  await waitFor(() =>
+    expect(document.querySelector(".md-img img")).toBeTruthy(),
+  );
+  first.unmount();
+  render(<MarkdownView text={text} imageBase={fileBase} />);
+  // 同步就有图：没有「图片加载中」那一帧
+  expect(document.querySelector(".md-img img")).toBeTruthy();
+  expect(readBlob).toHaveBeenCalledTimes(1);
+  expect(statFile).toHaveBeenCalledTimes(1);
+
+  // 过了新鲜期、文件没变：问一次，不重读
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + 60_000);
+  cleanup();
+  render(<MarkdownView text={text} imageBase={fileBase} />);
+  await waitFor(() => expect(statFile).toHaveBeenCalledTimes(2));
+  expect(readBlob).toHaveBeenCalledTimes(1);
+
+  // 文件变了：重读
+  statFile.mockResolvedValue({ ok: true, data: { size: 2, mtimeMs: 2 } });
+  vi.setSystemTime(Date.now() + 60_000);
+  cleanup();
+  render(<MarkdownView text={text} imageBase={fileBase} />);
+  await waitFor(() => expect(readBlob).toHaveBeenCalledTimes(2));
+});
+
 test("没给 imageBase（画布卡片）：相对路径图片只是占位，不去读", () => {
   render(<MarkdownView text="![卡片里的](./a.png)" light />);
   expect(screen.getByText("[图片：卡片里的]").tagName).toBe("SPAN");
@@ -146,4 +181,30 @@ test("笔记（canvas 形态）：图片走画布接口，地址相对 .canvas/�
   expect(u.searchParams.get("file")).toBe("产品/访谈.assets/image-1.png");
   expect(readBlob).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
+});
+
+test("开头的 frontmatter 折叠成属性块（不是横线加标题）；正文的原文偏移不变，复制才对得上", () => {
+  const text = "---\nname: demo\ndescription: 一句话\n---\n\n正文";
+  const { container } = render(<MarkdownView text={text} />);
+  expect(
+    [...container.querySelectorAll(".md-props dt")].map((e) => e.textContent),
+  ).toEqual(["name", "description"]);
+  expect(container.querySelector("hr, h2")).toBeNull();
+  const p = container.querySelector("p");
+  expect(p?.textContent).toBe("正文");
+  expect(Number(p?.getAttribute("data-md-s"))).toBe(text.indexOf("正文"));
+});
+
+test("复制：选区碰到公式，剪贴板里是公式的原文（\\(..\\) 也是写的样子）", () => {
+  const { container } = render(
+    <MarkdownView text={"前 \\(a^2\\) 后。\n\n末段。"} />,
+  );
+  const atom = container.querySelector("[data-md-atom]") as HTMLElement;
+  const inner = atom.firstChild as Node;
+  (window.getSelection() as Selection).setBaseAndExtent(inner, 0, inner, 1);
+  const setData = vi.fn();
+  fireEvent.copy(container.firstElementChild as Element, {
+    clipboardData: { setData },
+  });
+  expect(setData).toHaveBeenCalledWith("text/plain", "\\(a^2\\)");
 });

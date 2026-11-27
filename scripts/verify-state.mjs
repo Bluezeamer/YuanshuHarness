@@ -315,18 +315,18 @@ async function main() {
         !(await cm().innerText()).includes("多余"),
     );
 
-    // markdown：切到预览再回编辑
+    // markdown：渲染切到源码再切回（同一个编辑器，不重建）
     await focusFiles();
     await open("note.md");
     await typeAtEnd("md草稿");
     await sleep(600);
-    await page.getByRole("radio", { name: "预览" }).click();
+    await page.getByRole("radio", { name: "源码" }).click();
     await sleep(500);
-    await page.getByRole("radio", { name: "编辑" }).click();
+    await page.getByRole("radio", { name: "渲染" }).click();
     await cm().waitFor();
     await sleep(500);
     check(
-      "markdown 切到预览再切回编辑：改动还在",
+      "markdown 切到源码再切回渲染：改动还在",
       (await cm().innerText()).includes("md草稿") && (await dirtyShown()),
     );
     await shot("state-2-markdown");
@@ -506,15 +506,15 @@ async function main() {
     }
     const modeOf = () =>
       page
-        .getByRole("radio", { name: "预览" })
+        .getByRole("radio", { name: "源码" })
         .getAttribute("aria-checked")
         .catch(() => null);
     await focusFiles();
     await row("note.md").dblclick();
     await cm().waitFor();
-    await page.getByRole("radio", { name: "预览" }).click();
+    await page.getByRole("radio", { name: "源码" }).click();
     await sleep(600);
-    check("note.md 切到了预览", (await modeOf()) === "true");
+    check("note.md 切到了源码", (await modeOf()) === "true");
     await page
       .locator(".ws-pn-tab[data-type='preview']", { hasText: "long.txt" })
       .click();
@@ -524,9 +524,9 @@ async function main() {
       .click();
     await sleep(700);
     check(
-      "切走再切回：note.md 仍是预览模式",
+      "切走再切回：note.md 仍是源码模式（不是默认的渲染）",
       (await modeOf()) === "true" &&
-        (await page.locator(".ws-pv .cm-content").count()) === 0,
+        (await page.locator(".ws-pv .cm-live").count()) === 0,
     );
     await shot("state-5-preview-restored");
 

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, expect, test } from "vitest";
+import { userText } from "../../lib/dual-error.js";
 import { wrapDownload } from "./download.js";
 
 const made = mkdtempSync(path.join(tmpdir(), "yuanshu-download-"));
@@ -68,18 +69,21 @@ test("文件名与地址：地址里的令牌已打码", () => {
   expect(pd.url).toBe("https://example.com/export?token=***&x=1");
 });
 
-test("超时：取消这次下载并抛中文错误，控制台留一条", async () => {
+test("超时：取消这次下载并抛英文错误（界面那一句仍是中文），控制台留一条", async () => {
   const { calls, d } = fakeDownload(null, { pathHangs: true });
   const { out, note } = notes();
   const err = (await wrapDownload(d, note)
     .saveTo(path.join(made, "t.csv"), { maxBytes: 1024, timeoutMs: 50 })
     .catch((e: unknown) => e)) as Error;
-  expect(err.message).toBe("下载超时（0.05 秒）");
+  expect(err.message).toContain("The download timed out after 0.05 s");
+  expect(userText(err)).toBe("下载超时（0.05 秒）");
   expect(calls.cancel).toBe(1);
-  expect(out).toEqual(["已取消下载 报表 2026.csv：下载超时（0.05 秒）"]);
+  expect(out).toEqual([
+    "Download 报表 2026.csv cancelled: timed out after 0.05 s",
+  ]);
 });
 
-test("浏览器报失败：抛「下载失败：原因」，不取消也不存", async () => {
+test("浏览器报失败：抛「下载失败：原因」（英文给模型、中文给界面），不取消也不存", async () => {
   const { calls, d } = fakeDownload("x", {
     failure: "net::ERR_CONNECTION_RESET",
   });
@@ -87,7 +91,8 @@ test("浏览器报失败：抛「下载失败：原因」，不取消也不存",
   const err = (await wrapDownload(d, note)
     .saveTo(path.join(made, "f.csv"), LIMITS)
     .catch((e: unknown) => e)) as Error;
-  expect(err.message).toBe("下载失败：net::ERR_CONNECTION_RESET");
+  expect(err.message).toBe("The download failed: net::ERR_CONNECTION_RESET");
+  expect(userText(err)).toBe("下载失败：net::ERR_CONNECTION_RESET");
   expect(calls.saveAs).toEqual([]);
   expect(calls.cancel).toBe(0);
   expect(out).toEqual([]);
@@ -99,7 +104,8 @@ test("超过上限：删掉临时文件并抛「文件太大」", async () => {
   const err = (await wrapDownload(d, note)
     .saveTo(path.join(made, "big.csv"), LIMITS)
     .catch((e: unknown) => e)) as Error;
-  expect(err.message).toBe("文件太大（2 KB，上限 1 KB）");
+  expect(err.message).toContain("File too large (2 KB, limit 1 KB)");
+  expect(userText(err)).toBe("文件太大（2 KB，上限 1 KB）");
   expect(calls.delete).toBe(1);
   expect(calls.saveAs).toEqual([]);
   expect(out).toEqual([]);
@@ -109,9 +115,11 @@ test("cancel 写一条控制台，重复调用无副作用", async () => {
   const { calls, d } = fakeDownload("x");
   const { out, note } = notes();
   const pd = wrapDownload(d, note);
-  await pd.cancel("用户没有批准");
+  await pd.cancel("the user did not approve it");
   await pd.cancel("再来一次");
-  expect(out).toEqual(["已取消下载 报表 2026.csv：用户没有批准"]);
+  expect(out).toEqual([
+    "Download 报表 2026.csv cancelled: the user did not approve it",
+  ]);
   expect(calls.cancel).toBe(1);
 });
 
@@ -132,6 +140,7 @@ test("已取消之后 saveTo 抛错，不再动浏览器", async () => {
   const err = (await pd
     .saveTo(path.join(made, "late.csv"), LIMITS)
     .catch((e: unknown) => e)) as Error;
-  expect(err.message).toContain("已取消");
+  expect(err.message).toContain("was cancelled");
+  expect(userText(err)).toContain("已取消");
   expect(calls.saveAs).toEqual([]);
 });

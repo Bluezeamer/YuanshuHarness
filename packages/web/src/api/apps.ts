@@ -2,7 +2,7 @@ import { enc, request } from "./http";
 import type { TaskOrigin, TaskView } from "./tasks";
 
 // 内部应用（docs/model/apps.md）：与服务端 apps/service.ts 的视图、api/apps.ts 一一对应。
-// 创建只经 agent 的 app_register / app_create（要用户批准），这里没有创建。
+// 创建只经 agent 的 app_register / app_create（要用户批准）；这里能做的只有「从 git 仓库安装」与「从上游更新」（§8）。
 
 export type AppKind = "static" | "dynamic";
 
@@ -84,11 +84,23 @@ export interface AppView {
   run: ProcessStatus | null;
 }
 
-/** 单个应用的详情：多了内容指纹（页面或数据变了它就变）、APP.md 全文与挂着的任务。 */
+/** 应用的来源（读自应用仓库的 origin）：branch 为 null = 固定在标签，没有更新。 */
+export interface AppSource {
+  url: string;
+  branch: string | null;
+  /** 短提交号 */
+  commit: string;
+  pinned: boolean;
+}
+
+/** 单个应用的详情：多了内容指纹（页面或数据变了它就变）、APP.md 全文与挂着的任务；来源与「更新停在冲突上」只有详情给。 */
 export interface AppDetail extends AppView {
   rev: string;
   readme: string;
   tasks: TaskView[];
+  /** 本机创建的应用为 null。 */
+  source?: AppSource | null;
+  merging?: boolean;
 }
 
 export type CommitSource =
@@ -108,6 +120,63 @@ export interface AppCommit {
 
 /** 删除时挂着的任务怎么办：一并删，或取消挂靠并暂停。 */
 export type TaskFate = "delete" | "detach";
+
+/** 要安装的来源：仓库地址（任何常见写法）加可选的分支或标签。 */
+export interface SourceRequest {
+  source: string;
+  ref?: string;
+}
+
+/** 安装前给用户确认的内容：就是装好之后会执行的内容。 */
+export interface InstallPreview {
+  name: string;
+  description: string;
+  type: AppKind;
+  build: string | null;
+  start: string | null;
+  cwd: string | null;
+  env: { name: string; secret: boolean }[];
+  health: string | null;
+  source: { url: string; ref: string | null; commit: string };
+  files: number;
+  bytes: number;
+}
+
+export interface CommandChange {
+  field: "build" | "start" | "cwd" | "env" | "health";
+  from: string | null;
+  to: string | null;
+}
+
+/** 上游的一个提交：标题是作者写的原句，不走本机的「来源前缀」约定。 */
+export interface IncomingCommit {
+  sha: string;
+  /** 毫秒 */
+  ts: number;
+  subject: string;
+}
+
+/** 检查更新的结果；`to` 是上游此刻的提交号，确认更新时要原样带回。 */
+export interface UpdateInfo {
+  updatable: boolean;
+  /** 不能更新的原因：本机创建的没有来源，固定在标签的没有更新。 */
+  reason: "no_source" | "pinned" | null;
+  upToDate: boolean;
+  to: string | null;
+  incoming: IncomingCommit[];
+  /** 本地比上游多的提交数（你与 agent 在这台机器上的修改）。 */
+  ahead: number;
+  files: number;
+  changes: CommandChange[];
+  upstreamProblem: string | null;
+  merging: boolean;
+  conflicts: string[];
+}
+
+export type UpdateResult =
+  | { status: "up_to_date" }
+  | { status: "updated" }
+  | { status: "conflict"; files: string[] };
 
 const APPS = "/api/v1/apps";
 const one = (name: string) => `${APPS}/${enc(name)}`;
@@ -178,3 +247,25 @@ export const fetchAppLog = async (
       token,
     )
   ).text;
+
+/** 浅克隆来源并跑登记同一套检查，什么都不装；确认安装时带回 source.commit。 */
+export const previewInstall = (token: string | null, req: SourceRequest) =>
+  request<InstallPreview>("POST", `${APPS}/install/preview`, token, req);
+
+/** 安装；commit 必须等于预览给出的提交号，来源期间动了服务端回 409 `source_changed`。 */
+export const installApp = (
+  token: string | null,
+  req: SourceRequest & { commit: string },
+) => request<AppView>("POST", `${APPS}/install`, token, req);
+
+/** 取回上游并算出新提交、命令变化与冲突状态（会联网）。 */
+export const checkUpdate = (token: string | null, name: string) =>
+  request<UpdateInfo>("POST", `${one(name)}/update/check`, token, {});
+
+/** 合并上游；to 是检查更新时给出的提交号。有冲突时合并停在半途，交给 agent。 */
+export const updateApp = (token: string | null, name: string, to: string) =>
+  request<UpdateResult>("POST", `${one(name)}/update`, token, { to });
+
+/** 放弃停在冲突上的更新，回到合并之前。 */
+export const abortUpdate = (token: string | null, name: string) =>
+  request("POST", `${one(name)}/update/abort`, token, {});

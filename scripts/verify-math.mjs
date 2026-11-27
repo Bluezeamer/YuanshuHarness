@@ -1,9 +1,10 @@
 // LaTeX 公式渲染的真机检查：起真实 Server（临时数据目录与临时 HOME）+ 假模型 + 无头 Chromium，不需要真实模型。
 //  1) 对话回复：`$..$`、`$$..$$`、`\(..\)`、`\[..\]` 都排版成公式，KaTeX 的字体真的加载了；代码里的 `$x$`、`\(x\)` 不动
 //  2) 写错的公式不抛，用错误色（令牌 --danger）排出来；很宽的公式在自己那一块里横向滚动，不撑破页面
-//  3) 选中整条回复再复制：剪贴板里是 Markdown 原文（公式块也在）
+//  3) 选中整条回复再复制：剪贴板里是 Markdown 原文（公式块也在）；只选了一截带公式的句子、或只拖选公式的一部分，
+//     复制的也是公式的原文（看着是排版好的，复制出来是 TeX 源码）
 //  4) 用户气泡不渲染公式，`$x^2$` 保持原样
-//  5) 文件预览里渲染 md：行内与独占一块的公式
+//  5) 文件预览里的渲染态：行内与独占一块的公式（没有光标时排版，点进去露出 TeX 原文）
 //  6) KaTeX 加载失败（chunk 被拦）时公式显示 TeX 原文、页面不出错；拦截解除后下一条带公式的回复能正常排版
 //  7) 全程没有控制台报错、没有失败的接口请求（第 6 项故意拦掉的请求除外）
 // 前提：已构建 server 与 web（pnpm build），把 packages/web/dist 同步到 packages/server/web，并装好 Chromium（装法见 scripts/lib/playwright.mjs）。
@@ -309,6 +310,63 @@ async function main() {
       JSON.stringify(copied?.slice(0, 120)),
     );
 
+    // 只选一部分：句子里带公式的一截、拖选公式的一部分、整块公式里的一部分，复制出来都是公式的原文
+    const partial = await page.evaluate(() => {
+      const md = [...document.querySelectorAll(".ch-md")].find((e) =>
+        e.querySelector(".katex"),
+      );
+      const copyOf = (setup) => {
+        const r = document.createRange();
+        setup(r);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+        let got = null;
+        const grab = (e) => {
+          got = e.clipboardData.getData("text/plain");
+        };
+        document.addEventListener("copy", grab);
+        document.execCommand("copy");
+        document.removeEventListener("copy", grab);
+        return got;
+      };
+      const inline = md.querySelectorAll("p [data-md-atom]");
+      const display = md.querySelector("[data-md-atom] .katex-display");
+      const leaf = (el) =>
+        document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+      return {
+        sentence: copyOf((r) => {
+          r.setStart(md.querySelector("p").firstChild, 0);
+          r.setEndAfter(inline[0]);
+        }),
+        inner: copyOf((r) => {
+          const t = leaf(inline[1].querySelector(".katex-html"));
+          r.setStart(t, 0);
+          r.setEnd(t, 1);
+        }),
+        block: copyOf((r) => {
+          const t = leaf(display.querySelector(".katex-html"));
+          r.setStart(t, 0);
+          r.setEnd(t, 1);
+        }),
+      };
+    });
+    check(
+      "选句子里带公式的一截：公式换回原文",
+      partial.sentence === "质能方程 $E=mc^2$",
+      JSON.stringify(partial.sentence),
+    );
+    check(
+      "只拖选行内公式的一部分：整个公式的原文（\\(..\\) 保持原写法）",
+      partial.inner === "\\(a^2+b^2=c^2\\)",
+      JSON.stringify(partial.inner),
+    );
+    check(
+      "只拖选整块公式的一部分：整块的原文（连 $$）",
+      partial.block === "$$\n\\int_0^1 x\\,dx=\\frac12\n$$",
+      JSON.stringify(partial.block),
+    );
+
     // ---------- 4) 用户气泡 ----------
     const mine = await page.evaluate(() => {
       const md = [...document.querySelectorAll(".ch-md")].find((e) =>
@@ -330,18 +388,33 @@ async function main() {
       .locator('.ws-fm-row[data-name="公式.md"] .u-lrow-main')
       .dblclick();
     await page.locator(".ws-pv .cm-content").waitFor();
-    await page.getByRole("radio", { name: "预览" }).click();
-    await page.locator(".ws-pv-md .katex").first().waitFor({ timeout: 15000 });
+    await page
+      .locator(".ws-pv .cm-live .katex")
+      .first()
+      .waitFor({ timeout: 15000 });
     const pv = await page.evaluate(() => ({
-      katex: document.querySelectorAll(".ws-pv-md .katex").length,
-      display: document.querySelectorAll(".ws-pv-md .katex-display").length,
+      katex: document.querySelectorAll(".ws-pv .cm-live .katex").length,
+      display: document.querySelectorAll(".ws-pv .cm-live .katex-display")
+        .length,
     }));
     check(
-      "文件预览里渲染 md：行内 2 + 独占一块 2",
+      "文件预览里渲染态：行内 2 + 独占一块 2",
       pv.katex === 4 && pv.display === 2,
       JSON.stringify(pv),
     );
     await shot("math-2-preview");
+    // 点进公式：TeX 原文露出，排版结果（整块的）留在下面
+    await page.locator(".ws-pv .cm-live .cm-math-inline").first().click();
+    await sleep(400);
+    const open = await page.evaluate(() => ({
+      mark: document.querySelector(".ws-pv .cm-live .cm-math")?.textContent,
+      katex: document.querySelectorAll(".ws-pv .cm-live .katex").length,
+    }));
+    check(
+      "点进行内公式：它的 TeX 原文露出来（别的公式照旧排版）",
+      /\$|\\\(/.test(open.mark ?? "") && open.katex === 3,
+      JSON.stringify(open),
+    );
 
     // ---------- 6) 加载失败的回退 ----------
     // 站点注册了 service worker，它发出的请求 Playwright 的拦截管不到

@@ -28,7 +28,7 @@ RUN if [ -n "$DEBIAN_MIRROR" ]; then sed -i "s#http://deb.debian.org#$DEBIAN_MIR
  && apt-get update && apt-get install -y --no-install-recommends \
     libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libcairo2 libcups2 libdbus-1-3 libdrm2 libgbm1 \
     libglib2.0-0 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 \
-    libxfixes3 libxkbcommon0 libxrandr2 fontconfig fonts-wqy-microhei fonts-liberation fonts-noto-color-emoji ca-certificates \
+    libxfixes3 libxkbcommon0 libxrandr2 fontconfig fonts-wqy-microhei fonts-liberation fonts-noto-color-emoji git ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=pack /playwright-version /tmp/playwright-version
 # 引擎会把 PLAYWRIGHT_BROWSERS_PATH 改指数据目录，所以浏览器放在数据卷之外，用 YUANSHU_BROWSER 指过去（软链接让路径不随版本号变）。

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type SaveBase, saveTextFile } from "../../../../api/files";
 import { loadToken } from "../../../../api/http";
 import { Button, Dot, toast } from "../../../../ui";
+import type { ImageBase } from "../../../markdown/imageRef";
 import { useTabFocus } from "../tabFocus";
 import { BarPortal } from "./BarSlots";
 import { ConflictDialog } from "./ConflictDialog";
@@ -33,6 +34,13 @@ export interface CodeEditorProps {
   onViewChange?: (v: EditorPos) => void;
   /** 粘贴 / 拖入了文件（md 里存图片用）：返回要插入的文本；不给就不处理文件，照常粘贴 */
   onFiles?: (files: File[], via: "paste" | "drop") => Promise<string | null>;
+  /** Markdown 的渲染态：rendered 切换外观（不重建编辑器）；`[[链接]]` 只有笔记里才是链接 */
+  markdown?: {
+    rendered: boolean;
+    wikilinks: boolean;
+    onOpenWikilink?(target: string): void;
+    imageBase?: ImageBase;
+  };
 }
 
 export function CodeEditor({
@@ -49,6 +57,7 @@ export function CodeEditor({
   initialView,
   onViewChange,
   onFiles,
+  markdown,
 }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorHandle | null>(null);
@@ -83,6 +92,12 @@ export function CodeEditor({
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
   const takesFiles = onFiles !== undefined;
+  // 外观与链接回调随最新的取，编辑器不为它们重建
+  const mdRef = useRef(markdown);
+  mdRef.current = markdown;
+  const isMarkdown = markdown !== undefined;
+  const wikilinks = markdown?.wikilinks === true;
+  const imageBase = markdown?.imageBase;
   // 基线随保存推进；用 ref 免得回调闭包拿到旧值
   const baseline = useRef(base);
   const latestBase = useRef(base);
@@ -132,6 +147,17 @@ export function CodeEditor({
               (await filesRef.current?.(f, via)) ?? null,
           }
         : {}),
+      ...(isMarkdown
+        ? {
+            markdown: {
+              rendered: mdRef.current?.rendered === true,
+              wikilinks,
+              ...(imageBase ? { imageBase } : {}),
+              onOpenWikilink: (target: string) =>
+                mdRef.current?.onOpenWikilink?.(target),
+            },
+          }
+        : {}),
       ...(pos.current?.path === path ? { initialView: pos.current } : {}),
       onViewChange: (v) => {
         pos.current = { ...v, path };
@@ -150,7 +176,23 @@ export function CodeEditor({
       handle?.destroy();
       editor.current = null;
     };
-  }, [env, path, text, readOnly, markDirty, takesFiles]);
+  }, [
+    env,
+    path,
+    text,
+    readOnly,
+    markDirty,
+    takesFiles,
+    isMarkdown,
+    wikilinks,
+    imageBase,
+  ]);
+
+  // 渲染 / 源码：切外观，不重建
+  const rendered = markdown?.rendered === true;
+  useEffect(() => {
+    editor.current?.setRendered(rendered);
+  }, [rendered]);
 
   // 基线变了（换文件或保存成功）就同步，避免用旧 sha 反复报冲突；身上带着恢复出来的草稿时保留草稿的基线
   useEffect(() => {

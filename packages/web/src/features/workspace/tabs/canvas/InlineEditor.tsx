@@ -47,7 +47,8 @@ export function InlineEditor({ file }: { file: string }) {
       doc: text,
       path: "卡片.md",
       readOnly: false,
-      compact: true,
+      // 卡片里直接是渲染态（没有源码模式；不画图片、mermaid、属性块，与展示态一致）
+      markdown: { rendered: true, profile: "card" },
       onChange: (_dirty, next) => setText(fileRef.current, next),
       onSave: save,
       // 拖进来的笔记 / 画布 / 项目文件自动写成引用（相对路径按这张卡片所在的文件夹换算）

@@ -1,0 +1,228 @@
+/* 渲染态编辑器的外观（根节点带 md-prose t-doc cm-live，见 appearance.ts）。
+   字体、字号、标题字阶、行内码与代码块的等宽字都在 ui/type.css 的 .t-doc 里（与渲染出来的 HTML 同一份）；
+   这里只管间距、颜色、块的外观。纵向间距一律用 padding：CodeMirror 量行高时不算 .cm-line 的 margin，用 margin 滚动位置会跳。
+   整份写在 @layer 之外：CodeMirror 自己注入的基础样式不分层，放进 @layer components 会被它压过；
+   选择器前缀 .cm-editor.cm-live 让优先级再高一档。.cm-content 与 .cm-line 的内边距按 profile 由 appearance.ts 的 proseTheme 给。 */
+
+/* 标题：上方的间距取渲染端的标题外边距，减去前面那个空行已经占的段间距；第一行不留 */
+.cm-editor.cm-live :is(.cm-h1, .cm-h2, .cm-h3, .cm-h4, .cm-h5, .cm-h6) {
+  padding-top: 0.9em;
+  color: var(--fg);
+}
+
+.cm-editor.cm-live :is(.cm-h5, .cm-h6) {
+  color: var(--fg-2);
+}
+
+.cm-editor.cm-live
+  .cm-line:first-child:is(.cm-h1, .cm-h2, .cm-h3, .cm-h4, .cm-h5, .cm-h6) {
+  padding-top: 0;
+}
+
+.cm-editor.cm-live .cm-h1 {
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--line);
+}
+
+.cm-editor.cm-live .cm-setext-line {
+  color: var(--fg-3);
+}
+
+/* 行内 */
+.cm-editor.cm-live .cm-em {
+  font-style: italic;
+}
+
+.cm-editor.cm-live .cm-del {
+  color: var(--fg-3);
+  text-decoration: line-through;
+}
+
+.cm-editor.cm-live .cm-code {
+  padding: 0.12em 0.38em;
+  border-radius: var(--r-xs);
+  background: var(--surface-3);
+}
+
+.cm-editor.cm-live :is(.cm-link, .cm-wikilink) {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 0.2em;
+}
+
+.cm-editor.cm-live .cm-math {
+  color: var(--fg-2);
+}
+
+.cm-editor.cm-live .cm-image-src {
+  color: var(--fg-3);
+}
+
+.cm-editor.cm-live .cm-tbl-pipe {
+  color: var(--fg-3);
+}
+
+/* 引用 */
+.cm-editor.cm-live .cm-quote {
+  padding-left: 1em;
+  border-left: 3px solid var(--line-strong);
+  color: var(--fg-2);
+}
+
+/* 分隔线：整行是一条线，文字（---）在光标进来时才露出 */
+.cm-editor.cm-live .cm-hr {
+  border-bottom: 1px solid var(--line-strong);
+}
+
+/* 列表：圆点 / 序号挂在左边，换行后与正文对齐；--d 是嵌套层数 */
+.cm-editor.cm-live .cm-li {
+  padding-left: calc((var(--d) + 1) * 1.5em);
+  text-indent: -1.5em;
+}
+
+.cm-editor.cm-live .cm-li-cont {
+  padding-left: calc((var(--d) + 1) * 1.5em);
+}
+
+.cm-editor.cm-live .cm-li-apart {
+  padding-top: 0.25em;
+}
+
+.cm-editor.cm-live .cm-bullet {
+  display: inline-block;
+  width: 1.5em;
+  text-indent: 0;
+  text-align: center;
+  color: var(--fg-3);
+}
+
+/* 序号连同后面的空格占一格，正文与圆点列表的文字对齐 */
+.cm-editor.cm-live .cm-li-num {
+  display: inline-block;
+  min-width: 1.5em;
+  text-indent: 0;
+  white-space: pre;
+  color: var(--fg-3);
+}
+
+.cm-editor.cm-live .cm-task {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  margin: 0 0.5em 0 0.25em;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  vertical-align: -0.12em;
+  text-indent: 0;
+  cursor: pointer;
+}
+
+.cm-editor.cm-live .cm-task[data-checked="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.cm-editor.cm-live .cm-task[data-checked="true"]::after {
+  content: "";
+  display: block;
+  width: 0.3em;
+  height: 0.55em;
+  margin: 0.04em 0 0 0.26em;
+  border-right: 2px solid var(--surface);
+  border-bottom: 2px solid var(--surface);
+  transform: rotate(45deg);
+}
+
+/* 代码块：围栏行保留（淡色），整块是一张卡片 */
+.cm-editor.cm-live .cm-code-block {
+  padding: 0 1em;
+  border-right: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.cm-editor.cm-live .cm-code-first {
+  padding-top: 0.4em;
+  border-top: 1px solid var(--border);
+  border-top-left-radius: var(--r-card);
+  border-top-right-radius: var(--r-card);
+}
+
+.cm-editor.cm-live .cm-code-last {
+  padding-bottom: 0.4em;
+  border-bottom: 1px solid var(--border);
+  border-bottom-left-radius: var(--r-card);
+  border-bottom-right-radius: var(--r-card);
+}
+
+.cm-editor.cm-live .cm-fence-line {
+  color: var(--fg-3);
+}
+
+/* frontmatter、整块公式：W2 先给淡色的源码样子 */
+.cm-editor.cm-live :is(.cm-fm, .cm-mathblock) {
+  color: var(--fg-2);
+}
+
+/* 表格：源码行加表格样式；行与行之间一条细线，表头一条稍深的线 */
+.cm-editor.cm-live .cm-tbl {
+  border-bottom: 1px solid var(--line);
+}
+
+.cm-editor.cm-live .cm-tbl-head {
+  border-bottom-color: var(--line-strong);
+}
+
+.cm-editor.cm-live .cm-tbl-last {
+  border-bottom: 0;
+}
+
+/* 块级小部件：CodeMirror 量块的高度不算外边距，间距一律用 padding */
+.cm-editor.cm-live .cm-props {
+  padding-bottom: 12px;
+}
+
+.cm-editor.cm-live .cm-props .md-props {
+  margin: 0;
+}
+
+/* 留出 4em：图占满整行时，光标一碰到这一行露出来的标记（引用的 >、链接的 [ 等）放不下，会把图挤到下一行 */
+.cm-editor.cm-live .cm-img {
+  display: inline-block;
+  max-width: calc(100% - 4em);
+  vertical-align: bottom;
+}
+
+.cm-editor.cm-live .cm-img .md-img {
+  margin: 0;
+}
+
+.cm-editor.cm-live .cm-mermaid {
+  padding: 4px 0 12px;
+}
+
+.cm-editor.cm-live .cm-mermaid-body {
+  overflow-x: auto;
+}
+
+.cm-editor.cm-live .cm-mermaid-err {
+  margin: 0;
+}
+
+/* 下边距比展示态的 .katex-display（prose.css，0.75em）少一点：展示态里它与下一段的外边距会重叠，编辑器里是叠加的；
+   量过，卡片里编辑态与展示态的纵向位置才对得齐 */
+.cm-editor.cm-live .cm-math-block {
+  padding: 0 0 0.5em;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.cm-editor.cm-live .cm-math-block:not(.is-typeset) {
+  color: var(--fg-2);
+}
+
+.cm-editor.cm-live .cm-math-block .katex-display {
+  margin: 0;
+}

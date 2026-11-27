@@ -5,12 +5,18 @@ import {
   adjustDraft,
   bodyOf,
   buildText,
+  changeText,
   filterApps,
   healthText,
+  resolveDraft,
   runText,
+  shortUrl,
+  sizeText,
   sourceLabel,
+  sourceText,
   statusOf,
   summaryOf,
+  updateDraft,
 } from "./model";
 import { appView, processStatus } from "./testkit";
 
@@ -151,4 +157,45 @@ test("进程状态的一句话：重启次数、等待重启、放弃", () => {
   expect(runText(s({ phase: "gave-up", failures: 5 }))).toContain("已停止重试");
   expect(runText(s({ phase: "stopped" }))).toBe("已停止");
   expect(runText(s({ phase: "starting" }))).toBe("启动中，等待就绪");
+});
+
+test("来源：去掉协议与 .git 后缀；一句话写仓库、分支（或固定版本）与提交", () => {
+  expect(shortUrl("https://github.com/acme/news.git")).toBe(
+    "github.com/acme/news",
+  );
+  expect(shortUrl("github.com/acme/news")).toBe("github.com/acme/news");
+  const src = {
+    url: "https://github.com/acme/news",
+    branch: "main",
+    commit: "abc1234",
+    pinned: false,
+  };
+  expect(sourceText(src)).toBe("github.com/acme/news · main · abc1234");
+  expect(sourceText({ ...src, branch: null, pinned: true })).toBe(
+    "github.com/acme/news · 固定版本 · abc1234",
+  );
+});
+
+test("大小与命令变化的说法", () => {
+  expect(sizeText(512)).toBe("512 B");
+  expect(sizeText(48_000)).toBe("47 KB");
+  expect(sizeText(5 * 1024 * 1024)).toBe("5.0 MB");
+  expect(
+    changeText({ field: "start", from: "node a.js", to: "node b.js" }),
+  ).toBe("启动命令：node a.js → node b.js");
+  expect(changeText({ field: "build", from: null, to: "npm ci" })).toBe(
+    "构建命令：（无） → npm ci",
+  );
+});
+
+test("让 agent 更新与处理冲突的开场草稿：英文，点名 app_update 的动作与应用目录", () => {
+  const update = updateDraft({ name: "news" });
+  expect(update).toContain('"news"');
+  expect(update).toContain("app_update (action pull)");
+  expect(update).toContain('path="/apps/news/"');
+  const resolve = resolveDraft({ name: "news" });
+  expect(resolve).toContain(".status.json");
+  expect(resolve).toContain("<<<<<<<");
+  expect(resolve).toContain("app_update (action finish)");
+  expect(resolve).toContain("app_update (action abort)");
 });

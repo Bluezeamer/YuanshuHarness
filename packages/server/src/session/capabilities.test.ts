@@ -147,7 +147,7 @@ describe("能力单元", () => {
 });
 
 describe("自动化组", () => {
-  test("unit:automation 默认开：「不限制」含 skill_install、任务工具与 app_register / app_create / app_delete / app_restart；归在「自动化」组；plan 模式（只读）只放行 task_list", () => {
+  test("unit:automation 默认开：「不限制」含 skill_install、任务工具与 app_register / app_create / app_delete / app_restart / app_install / app_update；归在「自动化」组；plan 模式（只读）只放行 task_list", () => {
     expect(CAPABILITY_UNITS["unit:automation"]).toEqual([
       "skill_install",
       "task_create",
@@ -159,6 +159,8 @@ describe("自动化组", () => {
       "app_create",
       "app_delete",
       "app_restart",
+      "app_install",
+      "app_update",
     ]);
     const readOnly = TOOLS.filter(
       (t) => t.group === "automation" && t.readOnly,

@@ -71,7 +71,7 @@ In file: references the part after the colon is an absolute path, not a director
 
 const ASYNC_BODY = `Waiting and background work:
 A call that blocks holds your whole turn: the user cannot see progress or redirect you until it returns. Do not block on anything that may take more than about half a minute (builds, test suites, installs, downloads, training runs, dev servers).
-- bash: pass a short remind_after (for example 30). The call returns when the command ends, or after that many seconds; a command still running then continues as a background job. Use remind_after 0 for a command that never ends, such as a dev server. job_start does the same for any other tool and returns at once.
+- bash: pass a short remind_after (for example 30). The call returns when the command ends, or after that many seconds; a command still running then continues as a background job. Never pass remind_after 0 to a direct bash call: it means wait until the command ends, so on a dev server it holds your turn forever. A command that never ends, such as a dev server, goes through job_start with name bash and remind_after 0 (no reminders); job_start returns at once and does the same for any other tool.
 - A finished background job or subagent notifies you, and the notification starts your next turn. Until then do other work that does not overlap with it, or tell the user what is running and end your turn.
 - Do not poll: no sleep loops, no repeated job_list or log reads, no "check again in a moment". job_list is for finding a job id again or reading more of a log; job_stop ends a job you no longer need.
 - To wait for a condition or for a fixed time, make the wait itself a background job whose exit is the signal: job_start with bash and a command such as \`until curl -sf http://localhost:3000; do sleep 5; done\` or \`sleep 120\`.
@@ -91,7 +91,7 @@ const SHOWING_BODY = `Showing files and images to the user:
 The user reads your reply as Markdown. To show a file or an image, write its address as a file: reference. Never use base64, bare paths or external image URLs.
 - Image, shown inline: ![short description](file:<host>:<absolute path>), for example ![loss curve](file:local:/home/me/proj/out/loss.png) or ![screenshot](file:ys:/attachments/2026-11-16/ab12cd34-shot.png).
 - Any other file, opened in a preview tab (files under ys:/attachments are downloaded instead): [name](file:<host>:<absolute path>), for example [report](file:dev1:/data/run/report.md).
-- Copy the path from tool output (ls, find, the [attach_file] line) instead of retyping it, and make sure the file exists. Percent-encode spaces and parentheses in the path (%20, %28, %29).
+- Copy the path from tool output (ls, find, the [attach_file] line) instead of retyping it, and make sure the file exists. Percent-encode only spaces and parentheses in the path (%20, %28, %29) and leave every other character as it is, non-ASCII ones included.
 - A relative path in a reference resolves against the main directory (host local); prefer the full form so the host is explicit.
 - If an image cannot be loaded the user sees a placeholder with the reason, so a wrong host or path is visible to them.`;
 

@@ -1,6 +1,6 @@
 // 画布笔记视图工具条在窄窗格里的真机检查：起真实 Server（临时数据目录与临时 HOME）+ 无头 Chromium，不需要真实模型。
-// 笔记视图的控件（预览 / 编辑、添加到对话、未保存、还原、保存）挤在右侧那一列里，最挤的情况是：名字很长、有未保存的改动。
-//  1) 默认布局下（工具条三百多像素）：「预览 / 编辑」各一行不换行，所有控件都落在工具条里，工具条不溢出；
+// 笔记视图的控件（渲染 / 源码、添加到对话、未保存、还原、保存）挤在右侧那一列里，最挤的情况是：名字很长、有未保存的改动。
+//  1) 默认布局下（工具条三百多像素）：「渲染 / 源码」两个分段各一行不换行，所有控件都落在工具条里，工具条不溢出；
 //     「添加到对话」只剩图标（读屏名字还在）
 //  2) 再窄（视口缩到 900）：「添加到对话」整个收起，「保存」仍在工具条里
 //  3) 全程没有控制台报错、没有失败的接口请求
@@ -155,7 +155,7 @@ async function main() {
     await page.keyboard.type("先写几个字");
     await sleep(300);
 
-    // 量工具条：宽度、是否溢出、「预览 / 编辑」各占几行、哪些按钮跑到了条外
+    // 量工具条：宽度、是否溢出、两个分段各占几行、哪些按钮跑到了条外
     const measure = () =>
       page.evaluate(() => {
         const bar = document.querySelector(".cv-bar");
@@ -201,7 +201,7 @@ async function main() {
     const normal = await measure();
     await shot("note-bar-1-default");
     check(
-      "默认布局：「预览 / 编辑」各一行、「保存」等控件都在工具条里、工具条不溢出；「添加到对话」只剩图标，读屏名字还在",
+      "默认布局：「渲染 / 源码」各一行、「保存」等控件都在工具条里、工具条不溢出；「添加到对话」只剩图标，读屏名字还在",
       normal.width < 520 &&
         fits(normal) &&
         normal.quoteShown === true &&
@@ -215,7 +215,7 @@ async function main() {
     const narrow = await measure();
     await shot("note-bar-2-narrow");
     check(
-      "更窄：「添加到对话」整个收起，「保存」与「预览 / 编辑」仍完整在工具条里",
+      "更窄：「添加到对话」整个收起，「保存」与「渲染 / 源码」仍完整在工具条里",
       narrow.width < normal.width &&
         fits(narrow) &&
         narrow.quoteShown === false,

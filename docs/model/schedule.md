@@ -141,7 +141,7 @@ request_permission { tool, arguments, intent, reason }
 
 ## 6. agent 的工具（自动化组）
 
-**自动化组**是一个新的能力单元 `unit:automation`（**已建**：`skill_install` 先随配置面落地，见 [`ys-home.md`](ys-home.md) §8；`task_*` 五个工具随后并入，2026-11-21；`app_register` 随应用并入，2026-11-21，2026-11-22 又加 `app_create`、`app_restart`，见 [`apps.md`](apps.md) §3）（`session/capabilities.ts` 的 `CAPABILITY_UNITS`，**默认开**，「不限制」包含它；工具目录新增分组「自动化」），含：
+**自动化组**是一个新的能力单元 `unit:automation`（**已建**：`skill_install` 先随配置面落地，见 [`ys-home.md`](ys-home.md) §8；`task_*` 五个工具随后并入，2026-11-21；`app_register` 随应用并入，2026-11-21，2026-11-22 又加 `app_create`、`app_restart`，2026-11-25 加 `app_install`、`app_update`，见 [`apps.md`](apps.md) §3、§8）（`session/capabilities.ts` 的 `CAPABILITY_UNITS`，**默认开**，「不限制」包含它；工具目录新增分组「自动化」），含：
 
 | 工具 | 作用 |
 |---|---|
@@ -154,6 +154,8 @@ request_permission { tool, arguments, intent, reason }
 | `app_create` | 新建一个空壳应用，之后就地开发（`apps.md` §3） |
 | `app_restart` | 改完应用后构建、重启并等它起来，同步给结论；不审批，要求本会话已有该应用的写授权（`apps.md` §4、§7） |
 | `app_delete` | 删应用，连目录、数据与历史；挂着的任务由 `tasks: delete \| detach` 说明去向（`apps.md` §6） |
+| `app_install` | 从 git 仓库安装应用：先预览会执行什么，用户批准后装（`apps.md` §8） |
+| `app_update` | 从上游拉新（fetch + merge）：`pull` 要用户批准；冲突时改好文件再 `finish`，或 `abort`，这两个不审批、要求本会话已有该应用的写授权（`apps.md` §8） |
 | `skill_install` | 从来源安装全局技能（`ys-home.md` §8） |
 
 **权限**：这些是固定规则的框架工具，创建、修改、删除、立即运行、升格都要**人工批准**（卡片同 §5，更新给前后对比；「通过」档放行），任务的修改每次都批准，不做会话级授权。**无人值守的会话（定时运行、子代理）工具集里不提供这一组**，闸门里的拒绝保留作后盾（抄 `workflow_run` 的做法，`permission/extension.ts` 的 `denyUnattended`）：这顺带杜绝了任务创建任务的失控。应用的**删除只在界面里**。

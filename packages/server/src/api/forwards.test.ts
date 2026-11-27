@@ -154,6 +154,15 @@ test.each([
   },
 );
 
+// 界面路径：转发输入框的行内提示要中文（TargetError 的 message 是给模型的英文，这里取 userMessage）
+test("开启的目标不对：message 是给界面看的中文", async () => {
+  const r = await call("POST", "/workspaces/w1/forwards", {
+    target: "e1:70000",
+  });
+  const body = (await r.json()) as { message: string };
+  expect(body.message).toContain("端口 70000 不合法");
+});
+
 test("开启：server 指本机环境（local），返回的 target 仍写成 server:端口", async () => {
   const r = await call("POST", "/workspaces/w1/forwards", {
     target: "server:3000",

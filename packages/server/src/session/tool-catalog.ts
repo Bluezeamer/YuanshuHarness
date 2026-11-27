@@ -304,6 +304,22 @@ export const TOOLS: ToolInfo[] = [
     server: true,
     group: "automation",
   },
+  {
+    name: "app_install",
+    description:
+      "从 git 仓库安装内部应用，装上之后照常在应用目录里改（要用户批准）",
+    readOnly: false,
+    server: true,
+    group: "automation",
+  },
+  {
+    name: "app_update",
+    description:
+      "从上游拉新并合并；冲突时改好文件再收尾，或放弃（拉新要用户批准，收尾要求写授权）",
+    readOnly: false,
+    server: true,
+    group: "automation",
+  },
   // 浏览器（重做版）。不放行 plan 模式：打开网页是对外访问，页面操作会改变远端状态。
   {
     name: "browser_open",

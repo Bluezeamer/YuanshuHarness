@@ -2,12 +2,14 @@
 import { configure } from "@testing-library/dom";
 import { beforeEach } from "vitest";
 import { flushLocal } from "../app/localState";
+import { resetImageCache } from "../features/markdown/imageCache";
 
 configure({ asyncUtilTimeout: 5000 });
 
 // 输入草稿等会落 localStorage；同一文件里上一条用例留下的内容不能漏进下一条（含还在防抖里、没落下的写）。
 // 少数守卫测试跑在 node 环境里，没有 localStorage。
 beforeEach(() => {
+  resetImageCache();
   flushLocal();
   if (typeof localStorage !== "undefined") localStorage.clear();
 });

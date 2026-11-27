@@ -172,23 +172,31 @@ test("文件管理器视图状态：坏的当没有，字段类型不对退回�
   });
 });
 
-test("预览视图状态：坏的当没有，模式只认 preview，其余当编辑", () => {
+test("预览视图状态：坏的当没有，显示方式只认 rendered / source，其余当没选过", () => {
   for (const v of [null, "x", {}, { at: 2 }])
     expect(parsePreviewView(v)).toBeNull();
   expect(
-    parsePreviewView({ at: "/a", mode: "preview", caret: 12, top: 300 }),
+    parsePreviewView({
+      at: "/a",
+      mode: "rendered",
+      caret: 12,
+      anchor: 300,
+      off: -20,
+    }),
   ).toEqual({
     at: "/a",
-    mode: "preview",
+    mode: "rendered",
     caret: 12,
-    top: 300,
+    anchor: 300,
+    off: -20,
   });
   expect(
-    parsePreviewView({ at: "/a", mode: "x", caret: -1, top: "y" }),
+    parsePreviewView({ at: "/a", mode: "x", caret: -1, anchor: "y" }),
   ).toEqual({
     at: "/a",
-    mode: "edit",
+    mode: null,
     caret: 0,
-    top: 0,
+    anchor: 0,
+    off: 0,
   });
 });

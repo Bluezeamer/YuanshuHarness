@@ -230,10 +230,14 @@ describe("browser_open", () => {
     const h = makeToolHarness();
     expect(
       await error(h.run("browser_open", { target: "ftp://x.test/" })),
-    ).toBe("只支持 http 与 https 地址、绝对文件路径、host:端口");
+    ).toBe(
+      "Unsupported target: give an http(s) address, an absolute file path, or host:port",
+    );
     expect(
       await error(h.run("browser_open", { target: "example.com:8080" })),
-    ).toBe("找不到主机 example.com；公网地址要带 http:// 或 https:// 前缀");
+    ).toBe(
+      "Host not found: example.com; a public site needs the http:// or https:// prefix",
+    );
   });
 
   test("带 pageId 是在那个页面里导航，不开新页面", async () => {
@@ -349,13 +353,13 @@ describe("browser_pages / browser_close", () => {
   test("close：PageError 原样给模型", async () => {
     const h = makeToolHarness();
     expect(await error(h.run("browser_close", { pageId: "nope" }))).toContain(
-      "没有这个页面（nope）",
+      "No such page (nope)",
     );
     // 用户手动操作的页面不让 agent 关
     const { pageId } = await openViaTool(h);
     h.registry.control(pageId, "user");
     const msg = await error(h.run("browser_close", { pageId }));
-    expect(msg).toContain("用户手动操作");
+    expect(msg).toContain("The user is operating page");
     expect(msg.split("\n")).toHaveLength(1);
   });
 });
@@ -371,7 +375,9 @@ describe("操作权与认领", () => {
       ["browser_press", { pageId, key: "Enter" }],
       ["browser_open", { pageId, target: "https://example.com/b" }],
     ] as const)
-      expect(await error(h.run(tool, params)), tool).toContain("用户正在操作");
+      expect(await error(h.run(tool, params)), tool).toContain(
+        "The user is operating page",
+      );
 
     // 只读四件套照常
     await expect(h.run("browser_snapshot", { pageId })).resolves.toBeTruthy();
@@ -390,7 +396,7 @@ describe("操作权与认领", () => {
       { sessionId: "s2" },
     );
     const msg = await error(other.run("browser_click", { pageId, ref: "e1" }));
-    expect(msg).toContain("正被会话");
+    expect(msg).toContain("is in use by session");
     // 在用的会话没在忙时可以自动认领
     h.pages.busy.delete("s1");
     await expect(
@@ -1028,7 +1034,7 @@ test("点击触发下载：用户拒绝 → 说「用户没有批准下载」且
     "The user did not approve the download of a.zip; cancelled.",
   );
   expect(h.savedDownloads).toEqual([]);
-  expect(cancelled).toEqual(["用户没有批准"]);
+  expect(cancelled).toEqual(["the user did not approve it"]);
 });
 
 test("browser_type 不带 submit 不开下载窗口，带 submit 才开", async () => {
@@ -1137,7 +1143,7 @@ test("一次动作触发 4 个下载：只处理 3 个，并提示 dropped", asy
   expect(h.cleaner.calls.at(-1)?.notes?.join("\n")).toContain(
     "This action also triggered 1 downloads; at most 3 are handled per action, the rest were cancelled.",
   );
-  expect(cancelled).toEqual(["一次动作最多收 3 个下载"]);
+  expect(cancelled).toEqual(["at most 3 downloads are handled per action"]);
 });
 
 test("动作抛错：已收到的下载被取消，错误原样抛出", async () => {
@@ -1155,7 +1161,7 @@ test("动作抛错：已收到的下载被取消，错误原样抛出", async ()
   const msg = await error(h.run("browser_click", { pageId, ref: "e1" }));
   await new Promise((r) => setTimeout(r, 0));
   expect(msg).toContain("元素不可见");
-  expect(cancelled).toEqual(["动作失败"]);
+  expect(cancelled).toEqual(["the action failed"]);
   expect(h.savedDownloads).toEqual([]);
 });
 
@@ -1164,7 +1170,7 @@ test("窗口外触发的下载被取消（没有 agent 动作在等）", async (
   await openViaTool(h);
   const cancelled = emitDownload(h, { filename: "late.zip" });
   await new Promise((r) => setTimeout(r, 0));
-  expect(cancelled).toEqual(["没有对应的 agent 动作"]);
+  expect(cancelled).toEqual(["no matching agent action"]);
 });
 
 // —— 上传 ——
@@ -1331,7 +1337,7 @@ test("上传：合计超限 → 报错、没有卡片、没有读来源", async 
       files: ["/work/a.bin", "/work/b.bin"],
     }),
   );
-  expect(msg).toContain("合计 60 MB");
+  expect(msg).toContain("add up to 60 MB");
   expect(msg).toContain("50 MB");
   expect(h.uploadApprovals).toEqual([]);
   expect(opened).toEqual([]);
@@ -1383,7 +1389,7 @@ test("上传：stat 之后文件变大、读到的合计超限 → 报错、没�
       files: ["/work/a.bin", "/work/b.bin"],
     }),
   );
-  expect(msg).toContain("合计 60 MB");
+  expect(msg).toContain("add up to 60 MB");
   expect(page.uploads).toEqual([]);
 });
 
@@ -1431,7 +1437,7 @@ test("上传：pageId 是用户操作的页面 → 「用户正在操作」且�
       files: ["/work/a.csv"],
     }),
   );
-  expect(msg).toContain("用户正在操作");
+  expect(msg).toContain("The user is operating page");
   expect(h.uploadApprovals).toEqual([]);
   expect(page.uploads).toEqual([]);
 });
@@ -1610,7 +1616,7 @@ describe("对话框挂着的工具层行为", () => {
               ? { pageId }
               : { pageId, ref: "e1" };
       expect(await error(h.run(tool, params)), tool).toContain(
-        "页面正在等你回答一个 confirm 对话框",
+        "The page is waiting for you to answer a confirm dialog",
       );
     }
     // 这两个不碰页面线程

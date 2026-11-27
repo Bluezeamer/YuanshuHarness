@@ -181,4 +181,26 @@
     max-width: 100%;
     border-radius: var(--r-ctl);
   }
+
+  /* frontmatter 折叠成的属性块：键淡色、值正常，整块是一张浅色卡片 */
+  .md-prose .md-props {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 4px 16px;
+    margin: 0 0 0.75em;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-card);
+    background: var(--surface-2);
+    color: var(--fg-2);
+  }
+
+  .md-prose .md-props dt {
+    color: var(--fg-3);
+  }
+
+  .md-prose .md-props dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
 }

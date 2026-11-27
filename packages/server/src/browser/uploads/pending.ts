@@ -2,6 +2,7 @@
 // 已知并接受的局限：挂起项不跨 Server 重启；页面导航后旧选择器失效，setFiles 会报错，
 // 错误原样给用户看并丢掉这一项。
 import { randomBytes } from "node:crypto";
+import { userText } from "../../lib/dual-error.js";
 import { HttpError } from "../../lib/http-error.js";
 import { formatSize } from "../../session/attachments.js";
 import type { PageFileChooser } from "../engine/types.js";
@@ -18,7 +19,7 @@ export interface PendingUploads {
    * 把用户的文件交给页面：先校验，通过就把这一项取走（并发的第二次得 404）再 setFiles。
    * 校验（任一不满足抛 HttpError，**这一项仍留着**，用户可以改选后再来）：不存在 404 `not_found`「这个文件选择已经不在了」；
    * files 为空 400 `bad_files`「没有收到文件」；入口只收一个文件却给了多个 400 `too_many`「这个上传入口只接受一个文件」；
-   * 单个文件超过 maxBytes 413 `too_large`；合计超限 413 `too_large`（用 checkUploadTotal，保留它的消息）。
+   * 单个文件超过 maxBytes 413 `too_large`；合计超限 413 `too_large`（用 checkUploadTotal，取它的 userMessage）。
    * setFiles 抛错（比如页面已导航、选择器失效）：这一项已经取走，包成 HttpError("upload_failed", 原消息, 502) 抛出。
    */
   fill(
@@ -106,12 +107,8 @@ export function createPendingUploads(deps: {
       try {
         checkUploadTotal(files.map((f) => ({ size: f.buffer.length })));
       } catch (err) {
-        // 合计超限：保留原消息，只换成带状态的业务错误。
-        throw new HttpError(
-          "too_large",
-          err instanceof Error ? err.message : String(err),
-          413,
-        );
+        // 合计超限：只换成带状态的业务错误，消息取给界面看的那一句（不递英文给用户）。
+        throw new HttpError("too_large", userText(err), 413);
       }
       // 校验过了就取走：setFiles 是异步的，并发的第二次（双击）不能再交一遍；
       // 成功或失败这一项都用完了（失败多半是选择器已失效，页面导航过）。

@@ -1,4 +1,4 @@
-// 应用页：列表与状态、概览渲染 APP.md、任务页签跳转、历史回退、删除（挂着任务要说怎么处理）、用会话调整、空与错误状态。
+// 应用页：列表与状态、概览渲染 APP.md、任务页签跳转、历史回退、删除（挂着任务要说怎么处理）、用会话调整、空与错误状态、从仓库安装与更新。
 import {
   act,
   cleanup,
@@ -16,9 +16,11 @@ import {
   type FakeApi,
   mount,
   noActions,
+  preview,
   processStatus,
   reply,
   scriptTask,
+  updateInfo,
 } from "./testkit";
 
 let api: FakeApi;
@@ -313,4 +315,256 @@ test("运行页签：已停止的应用给「启动」", async () => {
   await press("启动");
   await waitFor(() => expect(api.writes()).toHaveLength(1));
   expect(api.writes()[0]).toMatchObject({ path: "/api/v1/apps/reader/start" });
+});
+
+// ---- 从仓库安装与更新（apps.md §8）----
+
+const SRC = "https://github.com/acme/news-board";
+const source = (over: Record<string, unknown> = {}) => ({
+  url: SRC,
+  branch: "main",
+  commit: "abc1234",
+  pinned: false,
+  ...over,
+});
+const installSeed = () => ({
+  ...seed(),
+  previews: { [SRC]: preview() },
+});
+
+const openInstall = async () => {
+  await press("从仓库安装");
+  fireEvent.change(screen.getByLabelText("仓库地址"), {
+    target: { value: SRC },
+  });
+};
+
+test("安装：先检查，预览写明会执行什么与信任说明；确认后带提交号发 POST install 并选中新应用", async () => {
+  ({ api } = await mount(installSeed()));
+  await openInstall();
+  await press("检查", dialog());
+  await waitFor(() => expect(dialog().textContent).toContain("npm ci"));
+  const d = dialog();
+  expect(d.textContent).toContain("安装应用「news-board」？");
+  expect(d.textContent).toContain("node server.js");
+  expect(d.textContent).toContain("NEWS_API_KEY（密码库）");
+  expect(d.textContent).toContain("github.com/acme/news-board");
+  expect(d.textContent).toContain("12 个文件，共 47 KB");
+  expect(d.textContent).toContain("以 Server 的用户身份");
+  // 预览不装任何东西
+  expect(api.writes().map((c) => c.path)).toEqual([
+    "/api/v1/apps/install/preview",
+  ]);
+  await press("安装", d);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const install = api.writes().at(-1);
+  expect(install?.path).toBe("/api/v1/apps/install");
+  expect(install?.body).toEqual({ source: SRC, commit: "a".repeat(40) });
+  await waitFor(() => detail("news-board"));
+  expect(toastText()).toContain("已安装应用「news-board」");
+});
+
+test("安装：分支或标签随地址一起发；预览里「返回修改」回到第一步", async () => {
+  ({ api } = await mount(installSeed()));
+  await openInstall();
+  fireEvent.change(screen.getByLabelText("分支或标签（可选）"), {
+    target: { value: "v1" },
+  });
+  await press("检查", dialog());
+  await waitFor(() => expect(dialog().textContent).toContain("npm ci"));
+  expect(api.writes()[0]?.body).toEqual({ source: SRC, ref: "v1" });
+  await press("返回修改", dialog());
+  expect(screen.getByLabelText("仓库地址")).toBeTruthy();
+});
+
+test("安装：检查失败时错误留在弹窗里，仍停在第一步，什么都没装", async () => {
+  ({ api } = await mount(installSeed()));
+  await press("从仓库安装");
+  fireEvent.change(screen.getByLabelText("仓库地址"), {
+    target: { value: "https://example.com/nope" },
+  });
+  await press("检查", dialog());
+  await waitFor(() => expect(dialog().textContent).toContain("填写有误"));
+  expect(screen.getByLabelText("仓库地址")).toBeTruthy();
+  expect(api.writes().map((c) => c.path)).toEqual([
+    "/api/v1/apps/install/preview",
+  ]);
+});
+
+test("安装：预览之后来源有了新提交，安装被拒并提示重新检查", async () => {
+  const s = installSeed();
+  ({ api } = await mount(s));
+  await openInstall();
+  await press("检查", dialog());
+  await waitFor(() => expect(dialog().textContent).toContain("npm ci"));
+  s.previews[SRC] = preview({
+    source: {
+      url: "github.com/acme/news-board",
+      ref: null,
+      commit: "d".repeat(40),
+    },
+  });
+  await press("安装", dialog());
+  await waitFor(() =>
+    expect(dialog().textContent).toContain("重新检查一次再确认"),
+  );
+});
+
+test("没有应用时空状态里也有「从仓库安装」", async () => {
+  ({ api } = await mount({ apps: [] }));
+  expect(
+    within(
+      screen.getByText("还没有应用").closest(".u-empty") as HTMLElement,
+    ).getByRole("button", { name: "从仓库安装" }),
+  ).toBeTruthy();
+});
+
+test("来源：从仓库装来的应用概览写来源，静默检查一次；已是最新就只说一句", async () => {
+  ({ api } = await mount({
+    apps: [appView("news-board")],
+    sources: { "news-board": source() },
+  }));
+  await waitFor(() =>
+    expect(detail("news-board").textContent).toContain("已是最新"),
+  );
+  expect(detail("news-board").textContent).toContain(
+    "github.com/acme/news-board · main · abc1234",
+  );
+  expect(
+    api.calls.filter((c) => c.path.endsWith("/update/check")),
+  ).toHaveLength(1);
+});
+
+test("来源：本机创建的应用没有来源行，也不联网检查", async () => {
+  ({ api } = await mount(seed()));
+  expect(detail("board").textContent).not.toContain("来源");
+  expect(api.calls.some((c) => c.path.endsWith("/update/check"))).toBe(false);
+});
+
+test("来源：固定在标签的应用只写来源，没有更新按钮，也不检查", async () => {
+  ({ api } = await mount({
+    apps: [appView("news-board")],
+    sources: { "news-board": source({ branch: null, pinned: true }) },
+  }));
+  expect(detail("news-board").textContent).toContain(
+    "固定在这个版本，没有更新",
+  );
+  expect(screen.queryByRole("button", { name: "检查更新" })).toBeNull();
+  expect(api.calls.some((c) => c.path.endsWith("/update/check"))).toBe(false);
+});
+
+test("更新：上游有新提交 → 确认弹窗列出提交与命令变化；确认带 to 发 POST update", async () => {
+  ({ api } = await mount({
+    apps: [appView("news-board")],
+    sources: { "news-board": source() },
+    updates: {
+      "news-board": updateInfo({
+        ahead: 2,
+        changes: [{ field: "start", from: "node a.js", to: "node b.js" }],
+      }),
+    },
+  }));
+  await waitFor(() =>
+    expect(detail("news-board").textContent).toContain("上游有 2 个新提交"),
+  );
+  await press("更新…");
+  const d = dialog();
+  expect(d.textContent).toContain("Add dark mode");
+  expect(d.textContent).toContain("启动命令：node a.js → node b.js");
+  expect(d.textContent).toContain("这台机器上有 2 个你或 agent");
+  await press("更新", d);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const call = api
+    .writes()
+    .find((c) => c.path === "/api/v1/apps/news-board/update");
+  expect(call?.body).toEqual({ to: "b".repeat(40) });
+  expect(toastText()).toContain("已更新，正在构建并重启");
+});
+
+test("更新：命令没变时确认弹窗这样说", async () => {
+  ({ api } = await mount({
+    apps: [appView("news-board")],
+    sources: { "news-board": source() },
+    updates: { "news-board": updateInfo() },
+  }));
+  await waitFor(() => screen.getByRole("button", { name: "更新…" }));
+  await press("更新…");
+  expect(dialog().textContent).toContain("构建与启动命令没有变化");
+});
+
+test("更新：合并停在冲突上时提示交给 agent", async () => {
+  const actions = noActions();
+  ({ api } = await mount(
+    {
+      apps: [appView("news-board")],
+      sources: { "news-board": source() },
+      updates: { "news-board": updateInfo() },
+      updateResults: {
+        "news-board": { status: "conflict", files: ["app.js"] },
+      },
+    },
+    actions,
+  ));
+  await waitFor(() => screen.getByRole("button", { name: "更新…" }));
+  await press("更新…");
+  await press("更新", dialog());
+  await waitFor(() => expect(toastText()).toContain("停在冲突上"));
+});
+
+test("冲突中：「让 agent 处理」交给壳新建会话并带冲突草稿；放弃更新要点两下发 abort", async () => {
+  const actions = noActions();
+  ({ api } = await mount(
+    {
+      apps: [appView("news-board")],
+      sources: { "news-board": source() },
+      merging: { "news-board": true },
+      updates: {
+        "news-board": updateInfo({
+          merging: true,
+          upToDate: false,
+          conflicts: ["app.js"],
+        }),
+      },
+    },
+    actions,
+  ));
+  await waitFor(() =>
+    expect(detail("news-board").textContent).toContain(
+      "合并停在冲突上（app.js）",
+    ),
+  );
+  await press("让 agent 处理");
+  expect(actions.adjustApp).toHaveBeenCalledTimes(1);
+  const [, draft] = vi.mocked(actions.adjustApp).mock.calls[0] ?? [];
+  expect(draft).toContain("app_update");
+  expect(draft).toContain("finish");
+  await press("放弃更新");
+  expect(api.writes().some((c) => c.path.endsWith("/update/abort"))).toBe(
+    false,
+  );
+  await press("确认放弃");
+  await waitFor(() =>
+    expect(
+      api
+        .writes()
+        .some((c) => c.path === "/api/v1/apps/news-board/update/abort"),
+    ).toBe(true),
+  );
+});
+
+test("让 agent 更新：交给壳新建会话并带拉新草稿", async () => {
+  const actions = noActions();
+  ({ api } = await mount(
+    {
+      apps: [appView("news-board")],
+      sources: { "news-board": source() },
+      updates: { "news-board": updateInfo() },
+    },
+    actions,
+  ));
+  await waitFor(() => screen.getByRole("button", { name: "让 agent 更新" }));
+  await press("让 agent 更新");
+  const [, draft] = vi.mocked(actions.adjustApp).mock.calls[0] ?? [];
+  expect(draft).toContain('"news-board"');
+  expect(draft).toContain("app_update");
 });

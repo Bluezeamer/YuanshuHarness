@@ -12,6 +12,12 @@ interface MdNode {
 // 全角标点与符号（，。；：！？（）【】《》「」、）、弯引号、省略号、破折号
 const CJK_PUNCT = /[　-〿＀-￯‘-”…—]/;
 
+/** 网址文字里第一个中文标点的位置（没有就是整段长度）：自动链接在那里收尾（编辑器里的链接样式也用它） */
+export const cjkTrimEnd = (url: string): number => {
+  const cut = url.search(CJK_PUNCT);
+  return cut > 0 ? cut : url.length;
+};
+
 /** 自动识别的链接：文字就是地址本身（`[文字](地址)` 与 `<地址>` 不动）。 */
 const literalText = (link: MdNode, source: string): MdNode | null => {
   const [text] = link.children ?? [];

@@ -24,14 +24,18 @@ import { HtmlInBrowser } from "./HtmlInBrowser";
 import { HtmlView } from "./HtmlView";
 import { ImageView } from "./ImageView";
 import { baseName, FAIL, kindLabel } from "./kind";
-import { MarkdownView } from "./MarkdownView";
 import { isMarkdownPath, saveMdImages } from "./mdImages";
+import type { EditorPos } from "./mountEditor";
 import { PdfView } from "./PdfView";
 import { isRich, RichView } from "./renderers";
 import { SvgPreview } from "./SvgPreview";
 import { TextView } from "./TextView";
 import { type PreviewState, usePreview } from "./usePreview";
-import { type PreviewView, parsePreviewView } from "./viewState";
+import {
+  type PreviewMode,
+  type PreviewView,
+  parsePreviewView,
+} from "./viewState";
 import { canvasRootOf, resolveWikilink } from "./wikilinks";
 
 // 自己保存后这么久之内收到的变更认为是自己的写入，不弹「已被改动」
@@ -54,7 +58,7 @@ export function PreviewTab({ tab, pane, sessionId, patchTab }: TabRenderProps) {
   const env = environmentIdOf(host);
   const path = tab.path ?? "";
   const { state, retry, applySaved } = usePreview(env, path);
-  // 窗格切走会卸载：预览 / 编辑模式与编辑器的光标、滚动位置存浏览器本地，切回来还原（文件对得上才恢复）
+  // 窗格切走会卸载：显示方式与编辑器的光标、滚动位置存浏览器本地，切回来还原（文件对得上才恢复）
   const { initial: savedView, save: saveView } = useTabView(
     tab.id,
     parsePreviewView,
@@ -62,30 +66,30 @@ export function PreviewTab({ tab, pane, sessionId, patchTab }: TabRenderProps) {
   const view = useRef<PreviewView>(
     savedView?.at === path
       ? savedView
-      : { at: path, mode: "edit", caret: 0, top: 0 },
+      : { at: path, mode: null, caret: 0, anchor: 0, off: 0 },
   );
   const [restore] = useState(() =>
     savedView?.at === path
       ? {
           mode: savedView.mode,
-          view: { caret: savedView.caret, top: savedView.top },
+          view: {
+            caret: savedView.caret,
+            anchor: savedView.anchor,
+            off: savedView.off,
+          },
         }
       : null,
   );
   const onViewState = useCallback(
-    (
-      patch:
-        | { mode: "preview" | "edit" }
-        | { view: { caret: number; top: number } },
-    ) => {
+    (patch: { mode: PreviewMode } | { view: EditorPos }) => {
       const cur: PreviewView =
         view.current.at === path
           ? view.current
-          : { at: path, mode: "edit", caret: 0, top: 0 };
+          : { at: path, mode: null, caret: 0, anchor: 0, off: 0 };
       view.current =
         "mode" in patch
           ? { ...cur, mode: patch.mode }
-          : { ...cur, caret: patch.view.caret, top: patch.view.top };
+          : { ...cur, ...patch.view };
       saveView(view.current);
     },
     [path, saveView],
@@ -290,13 +294,11 @@ export function PreviewTab({ tab, pane, sessionId, patchTab }: TabRenderProps) {
               }}
               {...(state.kind === "markdown"
                 ? {
-                    rendered: (
-                      <MarkdownView
-                        text={state.text}
-                        imageBase={imageBase}
-                        {...(wiki ? { onWikilink } : {})}
-                      />
-                    ),
+                    markdown: {
+                      wikilinks: wiki !== null,
+                      imageBase,
+                      ...(wiki ? { onOpenWikilink: onWikilink } : {}),
+                    },
                   }
                 : state.kind === "svg"
                   ? { rendered: <SvgPreview text={state.text} /> }

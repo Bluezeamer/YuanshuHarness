@@ -10,6 +10,7 @@ import {
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { makeTmpDir } from "../../../test/support/tmp-registry.js";
+import { DualError } from "../../lib/dual-error.js";
 import { HttpError } from "../../lib/http-error.js";
 import type { PageDownload } from "../engine/types.js";
 import type { PendingDownloadView } from "../pages/types.js";
@@ -18,7 +19,13 @@ import { createPendingDownloads } from "./pending.js";
 /** 假下载：saveTo 把 bytes 写到 dest；可让它失败、慢下来，并记下调用次数与取消原因。 */
 function fakeDownload(
   name = "a.zip",
-  opts: { bytes?: Buffer; fail?: string; delayMs?: number } = {},
+  opts: {
+    bytes?: Buffer;
+    /** 失败时给模型看的那一句（英文）；不给就用 fail */
+    dual?: string;
+    fail?: string;
+    delayMs?: number;
+  } = {},
 ) {
   const bytes = opts.bytes ?? Buffer.from([0, 255, 10, 13]);
   const cancelled: string[] = [];
@@ -29,7 +36,10 @@ function fakeDownload(
     async saveTo(dest) {
       saved.push(dest);
       if (opts.delayMs) await new Promise((r) => setTimeout(r, opts.delayMs));
-      if (opts.fail) throw new Error(opts.fail);
+      if (opts.fail)
+        throw opts.dual === undefined
+          ? new Error(opts.fail)
+          : new DualError(opts.dual, opts.fail);
       await writeFile(dest, bytes);
       return bytes.length;
     },
@@ -141,8 +151,10 @@ describe("暂存", () => {
 
   test("暂存失败：这一项从清单消失，报 502 download_failed", async () => {
     const { pending } = setup();
+    // saveTo 抛的是 DualError：英文给模型、中文给界面，这里要的是中文那一句
     const { d, cancelled } = fakeDownload("huge.zip", {
       fail: "文件太大（2 GB，上限 100 MB）",
+      dual: "File too large (2 GB, limit 100 MB)",
     });
     pending.add("p1", d);
     const id = pending.list("p1")[0]?.id as string;
@@ -161,7 +173,7 @@ describe("暂存", () => {
     const { pending } = setup();
     pending.add("p1", fakeDownload().d);
     const id = pending.list("p1")[0]?.id as string;
-    await pending.settle("p1", id, "用户丢弃");
+    await pending.settle("p1", id, "the user discarded it");
     const err = await pending.stage("p1", id, 1024).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HttpError);
     expect((err as HttpError).code).toBe("not_found");
@@ -175,8 +187,8 @@ describe("结算", () => {
     const { d, cancelled } = fakeDownload();
     pending.add("p1", d);
     const id = pending.list("p1")[0]?.id as string;
-    expect(await pending.settle("p1", id, "用户丢弃")).toBe(true);
-    expect(cancelled).toEqual(["用户丢弃"]);
+    expect(await pending.settle("p1", id, "the user discarded it")).toBe(true);
+    expect(cancelled).toEqual(["the user discarded it"]);
     expect(pending.list("p1")).toEqual([]);
   });
 
@@ -199,9 +211,9 @@ describe("结算", () => {
     const { d, cancelled } = fakeDownload();
     pending.add("p1", d);
     const id = pending.list("p1")[0]?.id as string;
-    expect(await pending.settle("p1", id, "用户丢弃")).toBe(true);
-    expect(await pending.settle("p1", id, "用户丢弃")).toBe(false);
-    expect(cancelled).toEqual(["用户丢弃"]);
+    expect(await pending.settle("p1", id, "the user discarded it")).toBe(true);
+    expect(await pending.settle("p1", id, "the user discarded it")).toBe(false);
+    expect(cancelled).toEqual(["the user discarded it"]);
   });
 
   test("页面 id 对不上时当作不存在（别的页面的项不动）", async () => {
@@ -209,7 +221,7 @@ describe("结算", () => {
     const { d, cancelled } = fakeDownload();
     pending.add("p1", d);
     const id = pending.list("p1")[0]?.id as string;
-    expect(await pending.settle("p2", id, "用户丢弃")).toBe(false);
+    expect(await pending.settle("p2", id, "the user discarded it")).toBe(false);
     expect(cancelled).toEqual([]);
     expect(pending.list("p1")).toHaveLength(1);
   });
@@ -220,10 +232,10 @@ describe("结算", () => {
     pending.add("p1", d);
     const id = pending.list("p1")[0]?.id as string;
     await until(async () => cancelled.length === 1, "超时取消");
-    expect(cancelled[0]).toContain("已取消");
+    expect(cancelled[0]).toContain("nobody handled it");
     expect(pending.list("p1")).toEqual([]);
     expect(last("p1")).toEqual([]);
-    expect(await pending.settle("p1", id, "用户丢弃")).toBe(false);
+    expect(await pending.settle("p1", id, "the user discarded it")).toBe(false);
   });
 
   test("dropPage 只清这一页", async () => {
@@ -236,7 +248,7 @@ describe("结算", () => {
     await pending.dropPage("p1");
     expect(pending.list("p1")).toEqual([]);
     expect(pending.list("p2").map((i) => i.filename)).toEqual(["b.zip"]);
-    expect(a.cancelled).toEqual(["页面已关闭"]);
+    expect(a.cancelled).toEqual(["the page was closed"]);
     expect(b.cancelled).toEqual([]);
   });
 });

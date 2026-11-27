@@ -250,7 +250,7 @@ describe("browser_handoff：方向由页面操作者决定", () => {
     const h = makeToolHarness();
     expect(
       await error(h.run("browser_handoff", { pageId: "nope", reason: "x" })),
-    ).toContain("没有这个页面");
+    ).toContain("No such page");
     expect(h.asks).toEqual([]);
   });
 

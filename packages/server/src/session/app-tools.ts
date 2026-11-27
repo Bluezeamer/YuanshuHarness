@@ -1,4 +1,5 @@
-// app_register / app_create / app_delete / app_restart 在会话里的接线：从池的 ExtensionHost 取应用与任务服务、审批、审计与位置解析（apps/tools.ts 不认识池）。
+// app_register / app_create / app_delete / app_restart / app_install / app_update 在会话里的接线：
+// 从池的 ExtensionHost 取应用与任务服务、审批、审计与位置解析（apps/tools.ts 不认识池）。
 
 import type { AppToolsDeps } from "../apps/tools.js";
 import { appGrant } from "../env/ys-map.js";

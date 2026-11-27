@@ -185,7 +185,7 @@ export function grepScript(
   ].join("\n");
 }
 
-async function sshGrep(
+async function envGrep(
   env: ExecEnv,
   cwd: string,
   input: GrepToolInput,
@@ -365,7 +365,7 @@ function bashDeclaration(upstream: string) {
           minimum: 0,
           maximum: 86400,
           description:
-            "Seconds a blocking call may run before it returns and the command continues in the background (optional; the default comes from settings, 10 minutes unless changed). 0 = never return early.",
+            "Seconds a blocking call may run before it returns and the command continues in the background (optional; the default comes from settings, 10 minutes unless changed). 0 = never return early: the call waits until the command ends, so never use it for a server (start that with job_start).",
         },
       },
       required: ["command"],
@@ -418,6 +418,8 @@ export function routedToolsExtension(
       declare?: object | ((proto: AnyDef) => object),
       // 按 host + path 路由（六个文件工具）；bash 传 false，只按 host 取目录。
       byAddress = true,
+      // 本机也走 remote(env)：SDK 自带的本机实现依赖 fd / rg，没有就去下载，离线时没有回退（find）。
+      viaEnv = false,
     ) => {
       const proto = make(process.cwd()) as AnyDef;
       pi.registerTool({
@@ -447,7 +449,7 @@ export function routedToolsExtension(
           });
           const local = env.kind !== "ssh" && !virtualPaths(env);
           const sub = await prepare?.(params, target);
-          const base = local ? undefined : remote(env);
+          const base = local && !viaEnv ? undefined : remote(env);
           const ops = wrap?.(base, params, target) ?? base;
           const def = make(cwd, {
             ...(ops ? { operations: ops } : {}),
@@ -634,9 +636,11 @@ export function routedToolsExtension(
           proto,
           "Directory to search in (default: the base set by host)",
         ),
+      true,
+      true,
     );
 
-    // grep 的 SDK 实现固定本机起 rg，ssh 环境整体换成远程实现。
+    // grep 的 SDK 实现固定本机起 rg（没有就去下载），所有环境都换成走环境的实现：rg 没有时退回 grep。
     const grepProto = createGrepToolDefinition(process.cwd());
     pi.registerTool({
       ...grepProto,
@@ -645,27 +649,17 @@ export function routedToolsExtension(
         "Directory or file to search (default: the base set by host)",
       ),
       async execute(
-        id: string,
+        _id: string,
         params: GrepToolInput & { host?: string },
         signal: AbortSignal | undefined,
-        onUpdate: unknown,
-        ctx: object,
       ) {
         const t = await locate(params.host, params.path);
-        const { env, cwd } = t;
-        const p = { ...params, path: t.path } as GrepToolInput;
-        // 本机与路径是真实路径的虚拟主机（协作区）走 SDK 本地实现；ssh 与 ys 走环境原语。
-        if (env.kind !== "ssh" && !virtualPaths(env)) {
-          const c = Object.create(ctx ?? null, {
-            cwd: { value: cwd, enumerable: true },
-          });
-          return (
-            createGrepToolDefinition(cwd) as unknown as {
-              execute: (...a: unknown[]) => Promise<unknown>;
-            }
-          ).execute(id, p, signal, onUpdate, c) as never;
-        }
-        return sshGrep(env, cwd, p, signal);
+        return envGrep(
+          t.env,
+          t.cwd,
+          { ...params, path: t.path } as GrepToolInput,
+          signal,
+        );
       },
     } as never);
   };

@@ -56,13 +56,13 @@ Verified: 2026-11-19（对着代码核对：`session/{takeover,frozen,state-map,
 - **形状**：`call_tool({ name: string, arguments?: object })`，社区应用层实现一致用 `name + arguments`。**不另设 search / describe**（那是为几十上百个工具设计的）；一次新增很多时通知退化为「名字 + 一行描述」，**等遇到这个规模再定**。这是我们通知的设计，**不是 pi 的行为**：pi 的 MCP 扩展不按数量切换暴露方式；本项目 MCP 工具只有 `direct`（直接声明给模型）与 `hidden`（不可达）两种暴露方式，没有 codemode 通道：会话开头连上的进冻结声明；重载后才新增的、或首轮没等到连上的，走占位通道通知。
 - **实现**：pi 的 `model-only` 工具，`execute` 里调 `ctx.executeTool(name, args)`。pi 文档写明它走和模型直接调用**同样的校验、`tool_call` / `tool_result` 钩子与权限检查**，事件带 `parentToolCallId`，工具失败一律返回 `isError`；界面已有嵌套调用展示。已在冻结声明里的工具经占位调用也照常转发。
 - **解析器由我们自己接管**（核心，纯函数便于单测），按序，每步失败就返回错误，不猜：
-  1. 外层 `arguments` 声明为任意值，用 `prepareArguments` 预处理，校验交给我们（pi 的外层校验文案不带签名）；外层 JSON 本身畸形时 pi 在更早处抛错，拦不到，必要时用 `tool_result` 钩子补一句指引。
+  1. 外层 `arguments` 声明为任意值，用 `prepareArguments` 预处理，校验交给我们（pi 的外层校验文案不带签名，所以**外层 schema 不能写 `required`**：写了，缺 `name` 时 pi 先拦下、只回一句 `must have required properties name`，我们的三段式报错没机会运行，实测模型把同一个错调用重复了 13 次）；外层 JSON 本身畸形时 pi 在更早处抛错，拦不到，必要时用 `tool_result` 钩子补一句指引。
   2. **工具名**：去首尾空白与 `functions.` 之类前缀；大小写、`-` / `_` 差异在**唯一匹配**时接受；其余不近似接受，错误里给最接近的 1–3 个和当前全部可调用名。**不自动纠正模糊匹配**：工具有副作用，猜错比报错更糟。
   3. **arguments 归一**：省略 → `{}`；对象原样；字符串按 JSON 解析一次。失败只做两种确定性修复：去 markdown 围栏、去尾随逗号；**不用 json-repair 这类猜测式修复**（会静默改语义）。
   4. 顶层平铺（缺 `arguments` 但有别的键）→ 不自动搬，报错并给出改正后的完整调用。
   5. 按目标工具 schema 校验，复用 pi 导出的 `validateToolArguments`（保留其类型转换）；失败改写成三段式：哪里错（路径、期望、收到）→ 合法的是什么（签名、枚举）→ 怎么改（改正后的完整调用，字段拼错给 did-you-mean）。
   6. 执行；内层 `isError` 原样透传，不再包一层。
-- **错误回报**：英文，`isError` 结果，三段式；解析 / 校验阶段明确写 "The tool was NOT executed"。依据：Anthropic 官方「写指令性错误：说明哪里错和下一步」。措辞对重试成功率**没有公开对照数据**，只能自己测。
+- **错误回报**：英文，`isError` 结果，三段式；解析 / 校验阶段明确写 "The tool was NOT executed"。依据：Anthropic 官方「写指令性错误：说明哪里错和下一步」。措辞对重试成功率**没有公开对照数据**，只能自己测：2026-11-25 用 Qwen3.8-27B 诱发五类错误（工具名多个 s、不存在的工具名、`arguments` 缺括号、参数平铺在外层、`ops` 写成对象）各 10 次，改后 `low` 档报错后下一次就成功 46/47，`off` 档改前就是 49/49（场景 `late-err-*`，见 [`../work/prompt-tuning-log.md`](../work/prompt-tuning-log.md)）。
 - **权限与模式接线**：`call_tool` 自己权限放行、不出现在可勾选能力里（同 `ask_user` / `todo_write`，见 `permission/extension.ts` 的框架工具清单），审批发生在内层。`call_tool` 是框架工具（`prompt.md` E6），**不受任何模式拦截**。内层是否确实经过权限扩展的 `tool_call` 钩子，依据是 pi 文档，没有端到端验证（见 §7）。
 - **模式限制靠钩子拦，被拦的工具必须留在可执行集**（§5 P5）：从可执行集去掉，模型只收到通用的 `Tool X not found`；留着由 `tool_call` 钩子拦，才收到我们写的英文原因（形如 "You are currently in plan mode; per its settings the tool bash is unavailable. This is a blocking error, nothing was executed."）。**不要用可执行集表达模式限制。**
 
@@ -99,7 +99,7 @@ Verified: 2026-11-19（对着代码核对：`session/{takeover,frozen,state-map,
 
 - **会话能力存完整列表快照**（`session_configs.capabilities`，创建时从 Agent 预设拷贝）：`prompt.md` E2「会话只存相对基线的增减」、E3「Agent 定义被改，已有会话感知」的能力部分没做，见 `prompt.md` §8。
 - **`variables-notice`、`directory-notice`、`yuanshu.user_prompt` 没有并入状态映射**，仍是各自的尾注（变量清单靠内存签名去重）。它们已是英文、行为不变；并入留待需要时做。
-- **仍是中文的注入文本**：`todo_write` 的描述，以及权限层的部分拒绝原因（如审批超时 / 已取消）；其余工具描述可在 Studio「工具」页调。浏览器工具这一套（`browser/` 下工具的 `description`、参数说明、报错与工具结果文字）已英文化，守卫是 `src/browser/model-text.guard.test.ts`；与界面共用的几个串（`net/target.ts` 的 `TargetError`、`pages/registry.ts` 的 `PageError`、引擎启动问题等）暂时两边一致，留在守卫的豁免清单里。
+- **模型可见文字都是英文**（2026-11-25 核对：`todo_write` 的描述与权限层的拒绝原因早已译完；浏览器与非浏览器两块各有守卫 `src/browser/model-text.guard.test.ts`、`src/model-text.guard.test.ts`）。既给模型又给界面的报错（`TargetError`、`PageError`、上传合计超限、下载保存失败）抛 `lib/dual-error.ts` 的 `DualError`：`message` 是英文、工具原样回给模型，`userMessage` 是中文，界面出口（REST、地址栏、转发输入框、上传下载提示条）经 `userText(err)` 取它；守卫只看第一个参数。**页面控制台缓冲模型也读得到**（`browser_console`），下载被取消的原因这类写进去的文字也是英文。守卫抓不到的是「辅助函数拼出整句再交给报错 / 缓冲」的写法，新写时要自己留意。
 - **模式切换界面不展示限定了哪些工具**（`prompt.md` F5「模式影响单独一块」未做）。
-- **通知正文的措辞与 diff 格式是第一版**，待真实使用后调整；占位工具的自我纠错（错误回报后模型能否一次改对）与多个新工具并存、嵌套参数的场景，只用本地模型跑过最简单的一次，没做按错误类别各 10 次的验收。
+- **通知正文的措辞与 diff 格式是第一版**，待真实使用后调整；占位工具的自我纠错与多个新工具并存、嵌套参数的场景已按错误类别各 10 次量过（见上面「错误回报」），只用了一个比日常用的弱的模型。
 - **内层调用是否经过权限扩展的钩子**（§4）：依据是 pi 文档，没有端到端验证。

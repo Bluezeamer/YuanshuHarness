@@ -159,7 +159,7 @@ ys/
 - **MCP**：agent 读到说明里的 `mcpServers` 片段，合并进 `ys:/mcp.json`（`edit` 或 `write`，授权一次），读 `ys:/mcp.status.json` 看检测结果，`/reload` 生效。不需要专门的工具。
 - **技能**：来源要被跟踪（版本、更新检查、锁定），所以走一个工具：**`skill_install { source }`**，背后就是界面「粘贴地址」的同一套来源识别与取回（`skills/source.ts` 的 `detectSource`、`skills/fetch.ts`，镜像源同样适用），只装**全局**技能（项目级的安装仍在界面里）。**要人工批准**，卡片写明来源、解析出的版本、文件数与总大小、是否含可执行内容（含则写明「会在你的主机上被 agent 执行」）；「通过」档放行；无人值守拒绝。返回技能名、版本、含不含可执行内容。装完停在「待分发」，不自动推到远端（`skills.md` §2），agent 第一次在某台主机上用它时由「命令前同步」带过去（§4）。
 - **自己沉淀的技能**：直接写 `ys:/skills/<名>/`（§4）。
-- **工具归属**：`skill_install` 与 `app_register`、`app_create`、`app_delete`、`app_restart`、`task_*` 同属自动化组（`schedule.md` §6，能力单元 `unit:automation`，缺省开、无人值守的会话不提供），描述里写明它们是配置类工具；不为一个名字再改一轮文档。
+- **工具归属**：`skill_install` 与 `app_register`、`app_create`、`app_delete`、`app_restart`、`app_install`、`app_update`、`task_*` 同属自动化组（`schedule.md` §6，能力单元 `unit:automation`，缺省开、无人值守的会话不提供），描述里写明它们是配置类工具；不为一个名字再改一轮文档。
 
 ## 9. 未实现与未决
 

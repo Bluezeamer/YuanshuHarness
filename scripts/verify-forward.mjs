@@ -504,6 +504,7 @@ async function main() {
     await addInput.fill("nope:1");
     expectedBad = 1;
     await addInput.press("Enter");
+    // 行内提示是界面路径（api/forwards.ts 取 userMessage），所以断言的是中文那一句
     check(
       "写错目标：输入框下面有行内提示，输入保留",
       !!(await until(

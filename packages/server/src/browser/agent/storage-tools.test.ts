@@ -174,7 +174,7 @@ describe("browser_storage：get", () => {
         () => null,
         (e: Error) => e.message,
       );
-    expect(err).toContain("用户正在操作");
+    expect(err).toContain("The user is operating page");
   });
 
   test("超预算：全文遮罩后存成附件，末尾带 FULL LIST 行", async () => {

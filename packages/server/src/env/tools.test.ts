@@ -205,6 +205,20 @@ describe("本机环境的工具", () => {
     expect(s.calls).toEqual([]);
   });
 
+  // SDK 自带的本机 find / grep 依赖 fd / rg，没有就去网上下载、没有回退；走环境的后端才处处可用。
+  test("find 与 grep 本机也走环境原语（fd → find、rg → grep 的回退后端）", async () => {
+    writeFileSync(path.join(dir, "a.txt"), "needle");
+    const s = spy(new LocalEnv());
+    const call = await load(() => ({ env: s.env, cwd: dir }));
+    expect(await call("find", { pattern: "*.txt" })).toContain("a.txt");
+    expect(s.calls).toContain("exec");
+    s.calls.length = 0;
+    expect(await call("grep", { pattern: "needle" })).toContain(
+      "a.txt:1: needle",
+    );
+    expect(s.calls).toContain("exec");
+  });
+
   test("绝对路径：六个文件工具都按真实路径读写，不当成相对路径", async () => {
     const other = mkdtempSync(path.join(tmpdir(), "yuanshu-tools-other-"));
     try {

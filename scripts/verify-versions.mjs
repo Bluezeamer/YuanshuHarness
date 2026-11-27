@@ -228,9 +228,9 @@ async function main() {
       null,
       { timeout: 8000 },
     );
-    await page.locator(".cv-note-read").waitFor();
+    await page.locator(".cv-note-edit .cm-content").waitFor();
     await sleep(800);
-    const readText = await page.locator(".cv-note-read").innerText();
+    const readText = await page.locator(".cv-note-edit").innerText();
     check(
       "恢复：文件回到「第二版」，主区跟着重读，对话框关了",
       noteOnDisk() === "第二版\n" &&
@@ -371,7 +371,7 @@ async function main() {
     check(
       "确认撤销：文件回到 agent 改之前，主区重读，按钮消失，列表里多一条「撤销」",
       noteOnDisk() === before &&
-        (await page.locator(".cv-note-read").innerText()).includes("第二版") &&
+        (await page.locator(".cv-note-edit").innerText()).includes("第二版") &&
         (await page
           .getByRole("button", { name: "撤销 agent 的上一次修改" })
           .count()) === 0 &&

@@ -3,6 +3,7 @@
 // 语言包按需动态加载，不进主包。认不出来的扩展名就当纯文本。
 import type { LanguageDescription } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
+import type { ImageBase } from "../../../markdown/imageRef";
 
 /** 注册表没登记扩展名、但确实有对应语言的少数情况 */
 const BY_NAME: Record<string, string> = {
@@ -54,9 +55,17 @@ export async function langNameFor(path: string): Promise<string | null> {
 }
 
 /** 取高亮扩展：按需加载（首次用到某语言时才拉对应的解析器） */
-export async function languageExt(path: string): Promise<Extension[]> {
+export async function languageExt(
+  path: string,
+  opts: { wikilinks?: boolean } = {},
+): Promise<Extension[]> {
   const desc = await langDescFor(path);
   if (!desc) return [];
+  // Markdown 用自己的语言：与渲染端对齐的强调、公式、frontmatter（features/markdown/live），高亮里的范围才与渲染出来的一致
+  if (desc.name === "Markdown")
+    return [
+      (await import("../../../markdown/live/language")).liveMarkdown(opts),
+    ];
   if (desc.support) return [desc.support];
   return desc.load().then(
     (support): Extension[] => [support],
@@ -65,10 +74,15 @@ export async function languageExt(path: string): Promise<Extension[]> {
   );
 }
 
-/** 编辑器的光标与滚动位置：切走再切回、保存后重建编辑器时靠它还原 */
+/**
+ * 编辑器的光标与滚动位置：切走再切回、保存后重建编辑器时靠它还原。
+ * 滚动位置记成「视口顶端那一行在文档里的位置（anchor）+ 它的顶边相对视口顶的偏移（off，通常 ≤ 0）」而不是像素：
+ * 重建之后图片等内容的高度还没量出来，像素对不上，按行还原才落在同一处。
+ */
 export interface EditorPos {
   caret: number;
-  top: number;
+  anchor: number;
+  off: number;
 }
 
 export interface EditorHandle {
@@ -80,6 +94,8 @@ export interface EditorHandle {
   selection(): { text: string; from: number; to: number } | null;
   /** 聚焦并把光标放到末尾；reveal 时再把光标滚到可见 */
   focus(reveal?: boolean): void;
+  /** Markdown：在「渲染」与源码外观之间切换（不重建编辑器，光标、滚动、撤销栈都保留）；不是 Markdown 时什么都不做 */
+  setRendered(on: boolean): void;
   destroy(): void;
 }
 
@@ -93,8 +109,6 @@ export async function mountEditor(opts: {
   /** 用来推断语言的路径（文件名/扩展名） */
   path: string;
   readOnly: boolean;
-  /** 紧凑：没有行号与折叠栏，用正文的字体与字号（画布卡片里原地编辑用） */
-  compact?: boolean;
   onChange(dirty: boolean, text: string): void;
   onSave(): void;
   /** 建好后还原到这个光标与滚动位置 */
@@ -111,18 +125,36 @@ export async function mountEditor(opts: {
    * 粘贴时剪贴板里还带着文字（比如从表格复制）就不算文件粘贴，照常粘贴文字。
    */
   onFiles?(files: File[], via: "paste" | "drop"): Promise<string | null>;
+  /**
+   * Markdown 的渲染态（features/markdown/live，设计见 docs/model/wysiwyg.md）：给了就带上格式快捷键与渲染态外观。
+   * rendered 是起始状态，之后用 EditorHandle.setRendered 切换。
+   */
+  markdown?: {
+    rendered: boolean;
+    /** 默认 doc；card 是画布卡片（有公式，没有图片、mermaid、属性块） */
+    profile?: "doc" | "card";
+    /** `[[链接]]` 当作链接（笔记里才是） */
+    wikilinks?: boolean;
+    /** 文档里相对图片地址相对于谁（图片按它取回） */
+    imageBase?: ImageBase;
+    /** Ctrl+点击 `[[目标]]` */
+    onOpenWikilink?(target: string): void;
+  };
 }): Promise<EditorHandle> {
-  const [langExt, state, view, cmds, lang] = await Promise.all([
-    languageExt(opts.path),
+  const md = opts.markdown;
+  const [langExt, state, view, cmds, lang, live] = await Promise.all([
+    languageExt(opts.path, { wikilinks: md?.wikilinks === true }),
     import("@codemirror/state"),
     import("@codemirror/view"),
     import("@codemirror/commands"),
     import("@codemirror/language"),
+    md ? import("../../../markdown/live") : null,
   ]);
   const { EditorState, Compartment, Annotation } = state;
   // 程序内改文档（保存成功后对齐 / 放弃修改回滚）不算「用户编辑」，不能标脏
   const programmatic = Annotation.define<boolean>();
-  const { EditorView, lineNumbers, keymap, highlightActiveLine } = view;
+  const { EditorView, BlockType, lineNumbers, keymap, highlightActiveLine } =
+    view;
 
   // 只读性是独立 compartment：切换视图模式时不用重建整个编辑器
   const editable = new Compartment();
@@ -131,6 +163,38 @@ export async function mountEditor(opts: {
     EditorView.editable.of(false),
   ];
   const editableOf = () => [];
+
+  // 外观是独立 compartment：源码外观（行号、折叠栏、等宽字）与渲染态外观互换，编辑器不重建
+  const look = new Compartment();
+  const codeTheme = EditorView.theme({
+    // 字号跟代码档：这主题在预览态与编辑态共用同一份，引用变量所以切模式、改设置都即时生效
+    "&": {
+      height: "100%",
+      fontSize: "calc(var(--fs-code) * var(--tab-zoom, 1))",
+    },
+    ".cm-scroller": { fontFamily: "var(--font-mono)", overflow: "auto" },
+    ".cm-gutters": {
+      background: "transparent",
+      border: "none",
+      color: "var(--meta)",
+    },
+    "&.cm-focused": { outline: "none" },
+  });
+  const sourceLook = () => [
+    lineNumbers(),
+    lang.foldGutter(),
+    lang.syntaxHighlighting(lang.defaultHighlightStyle, { fallback: true }),
+    highlightActiveLine(),
+    codeTheme,
+  ];
+  const renderedLook = () =>
+    live && md
+      ? live.renderedLook({
+          profile: md.profile ?? "doc",
+          ...(md.imageBase ? { imageBase: md.imageBase } : {}),
+          ...(md.onOpenWikilink ? { onOpenWikilink: md.onOpenWikilink } : {}),
+        })
+      : [];
 
   const save = {
     key: "Mod-s",
@@ -169,13 +233,12 @@ export async function mountEditor(opts: {
     state: EditorState.create({
       doc: opts.doc,
       extensions: [
-        ...(opts.compact ? [] : [lineNumbers(), lang.foldGutter()]),
+        look.of(md?.rendered ? renderedLook() : sourceLook()),
         cmds.history(),
+        ...(live ? [keymap.of([...live.formatKeymap])] : []),
         keymap.of(cmds.defaultKeymap),
         keymap.of([save, cmds.indentWithTab]),
         langExt,
-        lang.syntaxHighlighting(lang.defaultHighlightStyle, { fallback: true }),
-        highlightActiveLine(),
         EditorView.lineWrapping,
         ...(opts.onDropText || opts.onFiles
           ? [
@@ -233,44 +296,36 @@ export async function mountEditor(opts: {
           if (u.transactions.some((t) => t.annotation(programmatic))) return;
           opts.onChange(true, u.state.doc.toString());
         }),
-        EditorView.theme({
-          // 字号跟代码档：这主题在预览态与编辑态共用同一份，引用变量所以切模式、改设置都即时生效
-          "&": {
-            height: "100%",
-            fontSize: opts.compact
-              ? "calc(var(--fs-read) * var(--tab-zoom, 1))"
-              : "calc(var(--fs-code) * var(--tab-zoom, 1))",
-          },
-          ".cm-scroller": {
-            fontFamily: opts.compact ? "var(--font-sans)" : "var(--font-mono)",
-            overflow: "auto",
-            ...(opts.compact ? { lineHeight: "1.72" } : {}),
-          },
-          ...(opts.compact ? { ".cm-line": { padding: "0" } } : {}),
-          ".cm-gutters": {
-            background: "transparent",
-            border: "none",
-            color: "var(--meta)",
-          },
-          "&.cm-focused": { outline: "none" },
-        }),
       ],
     }),
     parent: opts.parent,
   });
 
-  const viewOf = (): EditorPos => ({
-    caret: v.state.selection.main.head,
-    top: v.scrollDOM.scrollTop,
-  });
+  const viewOf = (): EditorPos => {
+    // 视口顶端对应的文档高度；锚点取第一行露出来的文字行（图片等块小部件不是锚点：它们的位置不是文字位置）
+    const at = v.scrollDOM.getBoundingClientRect().top - v.documentTop;
+    const block =
+      v.viewportLineBlocks.find(
+        (b) => b.type === BlockType.Text && b.bottom > at,
+      ) ?? v.lineBlockAtHeight(at);
+    return {
+      caret: v.state.selection.main.head,
+      anchor: block.from,
+      off: Math.round(block.top - at),
+    };
+  };
   reportView = () => opts.onViewChange?.(viewOf());
   v.scrollDOM.addEventListener("scroll", reportView, { passive: true });
   if (opts.initialView) {
-    const { caret, top } = opts.initialView;
-    v.dispatch({ selection: { anchor: Math.min(caret, v.state.doc.length) } });
-    // 编辑器刚建好、高度还没量完：下一帧再滚，否则会被夹回去
-    requestAnimationFrame(() => {
-      v.scrollDOM.scrollTop = top;
+    const { caret, anchor, off } = opts.initialView;
+    const end = v.state.doc.length;
+    v.dispatch({
+      selection: { anchor: Math.min(caret, end) },
+      // 滚动目标按位置给：之后量出的高度变了，编辑器会自己重新对准
+      effects: EditorView.scrollIntoView(Math.min(anchor, end), {
+        y: "start",
+        yMargin: off,
+      }),
     });
   }
 
@@ -292,6 +347,12 @@ export async function mountEditor(opts: {
         from: doc.lineAt(from).number,
         to: doc.lineAt(last).number,
       };
+    },
+    setRendered: (on: boolean) => {
+      if (!md) return;
+      v.dispatch({
+        effects: look.reconfigure(on ? renderedLook() : sourceLook()),
+      });
     },
     focus: (reveal = false) => {
       v.focus();

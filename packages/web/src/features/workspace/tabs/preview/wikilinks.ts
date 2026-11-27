@@ -2,9 +2,11 @@
 // 做法：交给 react-markdown 之前，把 `[[目标|别名]]` 换成普通 markdown 链接（`wikilink:<编码后的目标>`），
 // 围栏与行内代码里的不动；解析规则与服务端 canvas/wikilink.ts 一致（目标相对 `.canvas/`，缺扩展名先当笔记）。
 
+import { WIKILINK_SOURCE } from "../../../markdown/wikilink";
+
 export const WIKI_SCHEME = "wikilink:";
 
-const LINK_RE = /\[\[([^[\]\n|#]+)(?:#[^[\]\n|]*)?(?:\|([^[\]\n]*))?\]\]/g;
+const LINK_RE = new RegExp(WIKILINK_SOURCE, "g");
 const CODE_RE = /(```[\s\S]*?```|`[^`\n]*`)/;
 
 /** 目标的规范形：反斜杠换成 `/`，去掉开头的 `./`、`/` 与 `.canvas/` */

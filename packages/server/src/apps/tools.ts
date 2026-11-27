@@ -1,7 +1,8 @@
 // app_register / app_create / app_delete / app_restart（apps.md §3）：把一个草稿目录登记成长期存在的内部应用、新建一个空壳、删掉一个应用，
 // 或在 agent 改完代码后构建、重启并等它起来（同步给结论）。
-// 自动化组的框架工具：登记 / 新建 / 删除要用户批准（登记的批准就是转发所需要的那次「用户动作」，agent 自己仍然开不了任何转发）；
-// app_restart 不审批（只重跑创建时已经批准的命令），但要求本会话已有这个应用的写授权。
+// app_install / app_update（apps.md §8）：从一个 git 仓库安装，或从上游拉新（fetch + merge，冲突交给 agent 消）。
+// 自动化组的框架工具：登记 / 新建 / 删除 / 安装 / 拉新要用户批准（登记与安装的批准就是转发所需要的那次「用户动作」，agent 自己仍然开不了任何转发）；
+// app_restart 与 app_update 的 finish / abort 不审批（只重跑创建时已经批准的命令、只收尾已批准的那次合并），但要求本会话已有这个应用的写授权。
 // 无人值守的会话（定时运行、子代理）不提供。
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { HttpError } from "../lib/http-error.js";
@@ -12,6 +13,8 @@ import { hostProperty } from "../session/host-param.js";
 import type { PromptResult, PromptSpec } from "../session/prompts.js";
 import { isTaskFate, removeApp, type TaskFate } from "./remove.js";
 import type { AppDeclared, AppPeek, AppService, AppView } from "./service.js";
+import type { InstallPreview, UpdateInfo, UpdateResult } from "./share.js";
+import type { SourceRequest } from "./source.js";
 import type { DraftReport } from "./stage.js";
 import { APP_KINDS, type AppKind, type ApplyVerdict } from "./types.js";
 
@@ -19,10 +22,12 @@ export const APP_REGISTER = "app_register";
 export const APP_CREATE = "app_create";
 export const APP_DELETE = "app_delete";
 export const APP_RESTART = "app_restart";
+export const APP_INSTALL = "app_install";
+export const APP_UPDATE = "app_update";
 
 /** app_restart 等结论的预算：构建 + 启动 + 就绪，超了就回「还在进行」。 */
 export const RESTART_WAIT_MS = 120_000;
-/** app_register 等首次应用结论的预算（3b 的 register 已在后台触发 apply，这里只是 join）。 */
+/** app_register 等首次应用结论的预算（3b 的 register 已在后台触发 apply，这里只是 join）；app_install 同理。 */
 export const REGISTER_WAIT_MS = 90_000;
 
 /** 失败结论里附的日志位置：构建与启动有日志，清单 / 页面阶段没有。 */
@@ -48,6 +53,12 @@ export interface AppToolsDeps {
     | "remove"
     | "applyWithin"
     | "peek"
+    | "previewInstall"
+    | "installFromSource"
+    | "checkUpdate"
+    | "update"
+    | "finishUpdate"
+    | "abortUpdate"
   >;
   /** 删应用时处理挂着的任务。 */
   tasks: () => Pick<TaskService, "forApp" | "releaseApp">;
@@ -83,6 +94,16 @@ interface DeleteParams {
 
 interface RestartParams {
   name: string;
+}
+
+interface InstallParams {
+  source: string;
+  ref?: string;
+}
+
+interface UpdateParams {
+  name: string;
+  action?: "pull" | "finish" | "abort";
 }
 
 const text = (t: string) => ({
@@ -211,6 +232,100 @@ export function deleteCard(
       { id: "deny", label: "拒绝" },
     ],
     detail: { tool: APP_DELETE, summary: app.name },
+  };
+}
+
+/** 安装卡片（给用户看，中文）：确认的内容就是真正会执行的内容，并写明信任模型与变量从哪里来。 */
+export function installCard(preview: InstallPreview): PromptSpec {
+  const lines = [
+    `名称：${preview.name}`,
+    `描述：${preview.description}`,
+    `类型：${preview.type}`,
+    `来源：${preview.source.url}（${preview.source.ref ?? "默认分支"}）`,
+    `提交号：${preview.source.commit.slice(0, 7)}`,
+  ];
+  if (preview.build !== null) lines.push(`构建命令：${preview.build}`);
+  if (preview.start !== null)
+    lines.push(
+      `启动命令：${preview.start}${preview.cwd === null ? "" : `（目录 ${preview.cwd}）`}`,
+    );
+  // 只列名字与来源，明文的值不进卡片
+  if (preview.env.length > 0)
+    lines.push(
+      `需要的环境变量：${preview.env.map((e) => `${e.name}（${e.secret ? "密码库" : "明文"}）`).join("、")}`,
+      "密码库里没有的变量需要你自己补。",
+    );
+  if (preview.health !== null) lines.push(`健康检查：${preview.health}`);
+  lines.push(
+    `内容：${preview.files} 个文件，共 ${mb(preview.bytes)}`,
+    "构建与启动命令会以 Server 的用户身份在这台机器上执行，与 Server 本机的 bash 同级信任。",
+    "安装后会在转发端口上提供，任何能登录这台 Server 的人都能访问。",
+  );
+  return {
+    source: "approval",
+    input: "text",
+    title: "从这个仓库安装应用？",
+    body: lines.join("\n"),
+    options: [
+      { id: "allow", label: "安装" },
+      { id: "deny", label: "拒绝" },
+    ],
+    detail: {
+      tool: APP_INSTALL,
+      summary: `${preview.name} ← ${preview.source.url}`,
+    },
+  };
+}
+
+/** 更新卡片里最多列几条上游提交的标题；多出来的只写总数。 */
+const INCOMING_SHOWN = 10;
+
+/** 更新卡片（给用户看，中文）：上游来了什么、命令变没变、本机的修改会怎样。url 是应用仓库的 origin。 */
+export function updateCard(
+  name: string,
+  info: UpdateInfo,
+  url: string | null = null,
+): PromptSpec {
+  const lines: string[] = [];
+  if (url !== null) lines.push(`来源：${url}`);
+  if (info.incoming.length > 0)
+    lines.push(
+      `上游有 ${info.incoming.length} 个新提交：`,
+      ...info.incoming
+        .slice(0, INCOMING_SHOWN)
+        .map((c) => `- ${c.subject === "" ? "（无标题）" : c.subject}`),
+    );
+  if (info.incoming.length > INCOMING_SHOWN)
+    lines.push(`（还有 ${info.incoming.length - INCOMING_SHOWN} 个）`);
+  if (info.ahead > 0)
+    lines.push(
+      `这台机器上有 ${info.ahead} 个提交（你与 agent 的修改），会与上游合并。`,
+    );
+  lines.push(`改动文件：${info.files} 个`);
+  if (info.changes.length > 0)
+    for (const c of info.changes)
+      lines.push(
+        `命令变化 ${c.field}：${c.from ?? "（无）"} → ${c.to ?? "（无）"}`,
+      );
+  else lines.push("构建与启动命令没有变化。");
+  if (info.upstreamProblem !== null)
+    lines.push(`上游的声明文件有问题，合并后会被回退：${info.upstreamProblem}`);
+  lines.push(
+    "构建与启动命令会以 Server 的用户身份在这台机器上执行，与 Server 本机的 bash 同级信任。",
+  );
+  return {
+    source: "approval",
+    input: "text",
+    title: `更新应用「${name}」？`,
+    body: lines.join("\n"),
+    options: [
+      { id: "allow", label: "更新" },
+      { id: "deny", label: "拒绝" },
+    ],
+    detail: {
+      tool: APP_UPDATE,
+      summary: `${APP_UPDATE}: ${name}${info.to === null ? "" : ` → ${info.to.slice(0, 7)}`}`,
+    },
   };
 }
 
@@ -571,5 +686,289 @@ export function appToolsExtension(deps: AppToolsDeps): ExtensionFactory {
         );
       },
     });
+
+    pi.registerTool({
+      name: APP_INSTALL,
+      label: "安装应用",
+      description:
+        'Install an internal app from a git repository: the repository is cloned into host="ys", path="/apps/<name>/", so from then on it is an ordinary app whose history is the upstream history plus the changes made here (an install is more like a fork than a reference). Write the source the same way as for skill_install (https://host/owner/repo, owner/repo, host/owner/repo@branch-or-tag; https only, no user name or password, no subdirectory: the app is the root of its repository). Omit ref to follow the default branch; a branch can be updated later with app_update, a tag is pinned and has no updates. Before asking you get a preview of exactly what will run: the name, the type, the build and start commands, the names of the environment variables it needs and its size; the user approves it, and the commit shown in the preview is the one installed (if the repository moved in between, install nothing and preview again). Secrets from the user\'s secret store are not created here: variables that the store does not have must be added by the user. Never install a repository you have not looked at: its build and start commands run on the Server as its user, like bash on this machine.',
+      parameters: {
+        type: "object",
+        properties: {
+          source: {
+            type: "string",
+            minLength: 1,
+            maxLength: 2048,
+            description:
+              "Repository address: https://host/owner/repo, owner/repo, or host/owner/repo@branch-or-tag",
+          },
+          ref: {
+            type: "string",
+            minLength: 1,
+            maxLength: 255,
+            description:
+              "Branch or tag to install instead of the default branch. Do not pass it when the address already carries one",
+          },
+        },
+        required: ["source"],
+      } as never,
+      async execute(_id, params, signal) {
+        const p = params as InstallParams;
+        const req: SourceRequest = {
+          source: p.source,
+          ...(p.ref === undefined ? {} : { ref: p.ref }),
+        };
+        let preview: InstallPreview;
+        try {
+          preview = await deps.service().previewInstall(req);
+        } catch (e) {
+          return problem("preview the repository", e);
+        }
+        if (!deps.auto(APP_INSTALL)) {
+          const r = await deps.ask(installCard(preview), signal);
+          if (!(r.outcome === "answered" && r.optionId === "allow")) {
+            deps.audit({
+              op: APP_INSTALL,
+              summary: `deny ${APP_INSTALL}: ${preview.source.url}`,
+              ok: false,
+            });
+            return refusal(r, "nothing was installed");
+          }
+        }
+        let view: AppView;
+        try {
+          view = await deps
+            .service()
+            .installFromSource(req, preview.source.commit, {
+              by: "agent",
+              sessionId: deps.sessionId,
+            });
+        } catch (e) {
+          return problem("install the app", e);
+        }
+        deps.grant(view.name);
+        deps.audit({
+          op: APP_INSTALL,
+          summary: `${APP_INSTALL}: ${view.name} (${view.kind}) ← ${preview.source.url}`,
+          ok: true,
+        });
+        // 安装已在后台触发了首次 apply：这里只是 join，拿到结论给模型
+        const verdict = await deps
+          .service()
+          .applyWithin(view.name, REGISTER_WAIT_MS, { enable: true });
+        const peek = await deps
+          .service()
+          .peek(view.name)
+          .catch(() => null);
+        return text(
+          [
+            `Installed ${view.kind} app "${view.name}" from ${preview.source.url} at commit ${preview.source.commit.slice(0, 7)} (${preview.source.ref ?? "default branch"}), served on forward port ${view.localPort} of the Server.`,
+            `From now on edit the app under host="ys", path="/apps/${view.name}/" (this session is allowed to). Its history is the upstream history plus what is changed here.`,
+            // dynamic 应用靠用户补上密码库没有的变量才能真正起来
+            ...(preview.start === null
+              ? []
+              : [
+                  `The app runs on this machine as the Server's user; variables the secret store does not have must be added by the user before the app can start.`,
+                ]),
+            verdictText(view.name, verdict, peek, {
+              localPort: view.localPort,
+              waitMs: REGISTER_WAIT_MS,
+            }),
+            "To pull newer upstream commits later, call app_update (it asks the user first).",
+            "Record what the app is for and the decisions made so far in APP.md.",
+          ].join("\n"),
+        );
+      },
+    });
+
+    pi.registerTool({
+      name: APP_UPDATE,
+      label: "更新应用",
+      description:
+        'Pull newer commits from the repository an app was installed from (fetch + merge, not overwrite), or finish and abort a merge that stopped on conflicts. Without action it pulls: it fetches the upstream branch, returns how many commits are new and what changes, and asks the user; after the user approves it merges and runs the app again (build, restart and check), so it answers with the same verdict as app_restart. If the merge conflicts, the app keeps running and the merge waits: edit the listed files under host="ys", path="/apps/<name>/", keep what both sides meant and remove every <<<<<<<, ======= and >>>>>>> marker, and only in a later step call app_update with action="finish" (never in the same batch of parallel tool calls as the writes). action="abort" drops the merge and puts everything back. finish and abort do not ask the user, but this session must already be allowed to change the app. Apps created with app_create / app_register on this server, and apps pinned to a tag, have no upstream and cannot be updated.',
+      parameters: {
+        type: "object",
+        properties: {
+          name: {
+            type: "string",
+            minLength: 1,
+            maxLength: 64,
+            description: "Name of the app",
+          },
+          action: {
+            type: "string",
+            enum: ["pull", "finish", "abort"],
+            description:
+              '"pull" (default) fetches and merges upstream; "finish" commits a merge whose conflicts you resolved; "abort" drops the waiting merge',
+          },
+        },
+        required: ["name"],
+      } as never,
+      async execute(_id, params, signal) {
+        const p = params as UpdateParams;
+        const action = p.action ?? "pull";
+        let app: AppView;
+        try {
+          app = await deps.service().get(p.name);
+        } catch (e) {
+          return problem("update the app", e);
+        }
+        // finish 与 abort 只是收尾已批准的合并：不弹卡，但要有这个应用的写授权
+        const needsGrant = action !== "pull";
+        if (needsGrant && !deps.granted(p.name)) {
+          deps.audit({
+            op: APP_UPDATE,
+            summary: `deny ${APP_UPDATE}: ${p.name}`,
+            ok: false,
+          });
+          return text(
+            `This session has not been allowed to change app "${p.name}". Write one of its files under host="ys", path="/apps/${p.name}/" first (the user is asked once), or ask the user to update it in the Apps page.`,
+          );
+        }
+        if (action === "abort") {
+          try {
+            await deps.service().abortUpdate(p.name);
+          } catch (e) {
+            return problem("abort the update", e);
+          }
+          deps.audit({
+            op: APP_UPDATE,
+            summary: `${APP_UPDATE}: ${p.name} (abort)`,
+            ok: true,
+          });
+          return text(
+            `Dropped the waiting update of app "${p.name}": its files and history are back to before the merge.`,
+          );
+        }
+        if (action === "finish") {
+          let done: UpdateResult;
+          try {
+            done = await deps.service().finishUpdate(p.name, {
+              by: "agent",
+              sessionId: deps.sessionId,
+            });
+          } catch (e) {
+            return problem("finish the update", e);
+          }
+          if (done.status === "conflict") {
+            deps.audit({
+              op: APP_UPDATE,
+              summary: `${APP_UPDATE}: ${p.name} (conflict)`,
+              ok: false,
+            });
+            return text(conflictText(p.name, done.files));
+          }
+          deps.audit({
+            op: APP_UPDATE,
+            summary: `${APP_UPDATE}: ${p.name} (finish)`,
+            ok: true,
+          });
+          return text(
+            await updatedText(
+              deps,
+              p.name,
+              app.localPort,
+              `${APP_UPDATE} finish`,
+            ),
+          );
+        }
+        let info: UpdateInfo;
+        try {
+          info = await deps.service().checkUpdate(p.name);
+        } catch (e) {
+          return problem("check for updates", e);
+        }
+        // 已经有更新停在冲突上：先收尾或放弃，别再拉一次
+        if (info.merging) return text(conflictText(p.name, info.conflicts));
+        if (!info.updatable)
+          return text(
+            info.reason === "pinned"
+              ? `App "${p.name}" is pinned to a tag, so it has no updates. Install it again from a branch to follow upstream.`
+              : `App "${p.name}" was created on this server and has no upstream repository to pull from.`,
+          );
+        if (info.to === null || info.upToDate)
+          return text(`App "${p.name}" is up to date with its upstream.`);
+        if (!deps.auto(APP_UPDATE)) {
+          const r = await deps.ask(
+            updateCard(p.name, info, app.source?.url ?? null),
+            signal,
+          );
+          if (!(r.outcome === "answered" && r.optionId === "allow")) {
+            deps.audit({
+              op: APP_UPDATE,
+              summary: `deny ${APP_UPDATE}: ${p.name}`,
+              ok: false,
+            });
+            return refusal(r, "nothing was updated");
+          }
+        }
+        let done: UpdateResult;
+        try {
+          done = await deps.service().update(p.name, info.to, {
+            by: "agent",
+            sessionId: deps.sessionId,
+          });
+        } catch (e) {
+          return problem("update the app", e);
+        }
+        if (done.status === "up_to_date") {
+          deps.audit({
+            op: APP_UPDATE,
+            summary: `${APP_UPDATE}: ${p.name} (up to date)`,
+            ok: true,
+          });
+          return text(`App "${p.name}" is up to date with its upstream.`);
+        }
+        if (done.status === "conflict") {
+          deps.audit({
+            op: APP_UPDATE,
+            summary: `${APP_UPDATE}: ${p.name} (conflict)`,
+            ok: false,
+          });
+          return text(conflictText(p.name, done.files));
+        }
+        deps.audit({
+          op: APP_UPDATE,
+          summary: `${APP_UPDATE}: ${p.name} (updated)`,
+          ok: true,
+        });
+        return text(
+          await updatedText(deps, p.name, app.localPort, `${APP_UPDATE} pull`),
+        );
+      },
+    });
   };
+}
+
+/** 合并在冲突上停下来时给模型的话：列文件、怎么做、怎么放弃。 */
+function conflictText(name: string, files: string[]): string {
+  return [
+    `The update of app "${name}" stopped on conflicts in: ${files.join(", ")}.`,
+    `The app keeps running as it was. Edit those files under host="ys", path="/apps/${name}/": keep what both sides meant and remove every <<<<<<<, ======= and >>>>>>> marker.`,
+    'When they are gone, call app_update again in a later step with action="finish" (not in the same batch of parallel tool calls as the writes). To drop the update instead, call app_update with action="abort".',
+  ].join("\n");
+}
+
+/** 合并完成之后与 app_restart 一样等结论；apply 已在后台触发，这里只是 join。 */
+async function updatedText(
+  deps: AppToolsDeps,
+  name: string,
+  localPort: number,
+  what: string,
+): Promise<string> {
+  const verdict = await deps
+    .service()
+    .applyWithin(name, RESTART_WAIT_MS, { force: true });
+  const peek = await deps
+    .service()
+    .peek(name)
+    .catch(() => null);
+  return [
+    `The update of app "${name}" merged and was checked.`,
+    verdictText(name, verdict, peek, {
+      localPort,
+      waitMs: RESTART_WAIT_MS,
+    }),
+    `The history now holds the merge (${what}); the user can still roll back to any earlier commit in the Apps page.`,
+  ].join("\n");
 }

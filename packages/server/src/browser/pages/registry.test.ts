@@ -56,7 +56,7 @@ test("操作权：用户在操作时 act 被拒、observe 照常；交还后 epo
   h.registry.control(page.id, "user");
   const denied = await err(h.registry.use(page.id, "s1", "act"));
   expect(denied.code).toBe("user_controlling");
-  expect(denied.message).toContain("用户正在操作");
+  expect(denied.message).toContain("The user is operating page");
   // 只读不受限
   await expect(h.registry.use(page.id, "s9", "observe")).resolves.toBeDefined();
 
@@ -75,7 +75,7 @@ test("用户页交给 agent 后才能动手", async () => {
   const { page } = await open(h, null);
   const denied = await err(h.registry.use(page.id, "s1", "act"));
   expect(denied.code).toBe("user_controlling");
-  expect(denied.message).toContain("用户自己打开");
+  expect(denied.message).toContain("was opened by the user");
 
   h.registry.control(page.id, "agent");
   await expect(h.registry.use(page.id, "s1", "act")).resolves.toBeDefined();
@@ -161,14 +161,14 @@ test("agent 不能关用户页，也不是自己的页面不能关；用户能�
     .close(mine.page.id, { session: "s1" })
     .catch((e) => e);
   expect(denied.code).toBe("user_page");
-  expect(denied.message).toContain("只有用户能关闭");
+  expect(denied.message).toContain("only the user can close it");
 
   const other = await open(h, "s1");
   const notMine = await h.registry
     .close(other.page.id, { session: "s3" })
     .catch((e) => e);
   expect(notMine.code).toBe("user_page");
-  expect(notMine.message).toContain("不是你用过的页面");
+  expect(notMine.message).toContain("not one you used");
 
   await h.registry.close(mine.page.id, "user");
   expect(h.registry.get(mine.page.id)).toBeNull();
@@ -210,14 +210,37 @@ test("受保护的页面不被休眠：全受保护时抛 limit", async () => {
 
   const e = await err(open(h, "s1"));
   expect(e.code).toBe("limit");
-  expect(e.message).toContain("2 个页面");
-  expect(e.message).toContain("使用中");
+  // 模型看英文，界面看中文
+  expect(e.message).toContain("At most 2 pages can be active per workspace");
+  expect(e.message).toContain("in use");
+  expect(e.userMessage).toContain("2 个页面");
+  expect(e.userMessage).toContain("使用中");
 
   // 取消观看后就能休眠了
   off();
   const { page } = await open(h, "s1");
   expect(h.registry.get(b.page.id)?.state).toBe("sleeping");
   expect(page.state).toBe("active");
+});
+
+test("全局上限也全受保护时抛 limit：英文给模型、中文给界面，各自写的是全局那一句", async () => {
+  const h = makeRegistry({ limits: { global: 1 } });
+  const a = await h.registry.open({
+    workspaceKey: "w1",
+    actor: "s1",
+    url: "https://a.test/",
+  });
+  h.registry.control(a.page.id, "user");
+  const e = await err(
+    h.registry.open({
+      workspaceKey: "w2",
+      actor: "s1",
+      url: "https://b.test/",
+    }),
+  );
+  expect(e.code).toBe("limit");
+  expect(e.message).toContain("At most 1 pages can be active at once");
+  expect(e.userMessage).toContain("最多同时激活 1 个页面");
 });
 
 test("等接管答复的页面不被休眠", async () => {
@@ -432,7 +455,7 @@ test("唤醒途中浏览器崩溃：这次唤醒报错，不会拿到旧进程�
   release();
   const e = await err(waking);
   expect(e.code).toBe("context_failed");
-  expect(e.message).toContain("浏览器刚重启过");
+  expect(e.message).toContain("The browser just restarted");
   expect(h.registry.get(a.page.id)?.state).toBe("sleeping");
 });
 
@@ -553,10 +576,14 @@ test("user 操作中的页面不能休眠", async () => {
   // 有观众 / 等接管答复时同样不能
   h.registry.control(page.id, "agent");
   const off = h.registry.watch(page.id);
-  expect((await err(h.registry.sleep(page.id))).message).toContain("被查看");
+  expect((await err(h.registry.sleep(page.id))).message).toContain(
+    "is being viewed",
+  );
   off();
   const wait = h.registry.beginHandoff(page.id, "需要登录");
-  expect((await err(h.registry.sleep(page.id))).message).toContain("接管请求");
+  expect((await err(h.registry.sleep(page.id))).message).toContain(
+    "handoff request",
+  );
   wait.end();
 });
 
@@ -978,7 +1005,11 @@ test("对话框挂着：use 抛 dialog_pending，allowDialog 放行，守卫不�
 
   const denied = await err(h.registry.use(page.id, "s9", "act"));
   expect(denied.code).toBe("dialog_pending");
-  expect(denied.message).toBe(
+  // 模型看到英文；界面那一句仍是原来的中文
+  expect(denied.message).toContain(
+    'The page is waiting for you to answer a confirm dialog: "确定删除吗？"',
+  );
+  expect(denied.userMessage).toBe(
     "页面正在等你回答一个 confirm 对话框：「确定删除吗？」。先用 browser_dialog 回答（accept 为 true 是确定，false 是取消），其它操作要等它处理完；不回答的话 120 秒后会自动取消。",
   );
   // 抛在认领之前：别人的归属与 usedBy 都没变

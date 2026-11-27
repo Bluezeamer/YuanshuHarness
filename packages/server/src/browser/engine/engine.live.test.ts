@@ -1276,7 +1276,7 @@ describe.skipIf(!enabled)("引擎（真实 Chromium）", () => {
     expect(p.loading()).toBe(false);
   }, 30_000);
 
-  test("⑲ 没有订阅者：下载被取消，控制台缓冲里留一条「已取消下载」", async () => {
+  test("⑲ 没有订阅者：下载被取消，控制台缓冲里留一条「Download … cancelled」", async () => {
     const p = await page();
     // 没有订阅者时 goto 不会等下载，直接返回
     expect(await p.goto(`http://${SITE}/file/attachment`)).toEqual({
@@ -1285,14 +1285,16 @@ describe.skipIf(!enabled)("引擎（真实 Chromium）", () => {
     });
     expect(
       await waitFor(() =>
-        p.console().some((e) => e.text.startsWith("已取消下载 报告.zip")),
+        p
+          .console()
+          .some((e) => e.text.startsWith("Download 报告.zip cancelled")),
       ),
     ).toBe(true);
     const entry = p
       .console()
-      .find((e) => e.text.startsWith("已取消下载 报告.zip"));
+      .find((e) => e.text.startsWith("Download 报告.zip cancelled"));
     expect(entry?.level).toBe("warn");
-    expect(entry?.text).toContain("没有人处理下载");
+    expect(entry?.text).toContain("nobody was handling downloads");
   }, 30_000);
 
   test("⑳ 超过 maxBytes：丢弃并抛「文件太大」，订阅者拿不到字节", async () => {
@@ -1314,7 +1316,7 @@ describe.skipIf(!enabled)("引擎（真实 Chromium）", () => {
     const before = artifactFiles();
     await p.click(refOf(await p.snapshot(), "下载附件"));
     const d = await waiting;
-    await d.cancel("用户没有批准");
+    await d.cancel("the user did not approve it");
     expect(
       await waitFor(() => artifactFiles().every((f) => before.includes(f))),
     ).toBe(true);
@@ -1326,7 +1328,13 @@ describe.skipIf(!enabled)("引擎（真实 Chromium）", () => {
       .catch((e: unknown) => e)) as Error;
     expect(err.message).toContain("was cancelled");
     expect(
-      p.console().some((e) => e.text === "已取消下载 报告.zip：用户没有批准"),
+      p
+        .console()
+        .some(
+          (e) =>
+            e.text ===
+            "Download 报告.zip cancelled: the user did not approve it",
+        ),
     ).toBe(true);
   }, 30_000);
 

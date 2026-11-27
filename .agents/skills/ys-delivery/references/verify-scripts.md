@@ -20,22 +20,26 @@
 | 切标签保状态（对话流滚动位置：切走 / 刷新后回到原处、贴底的仍贴底；画布保活：缩放与位置、选中、编辑到一半的卡片，藏着时按删除键不误删；刷新后画布视口与笔记未保存正文还在；应用标签保活：iframe 里输入框的字与页面不重载；应用是假模型 `app_register` 建的，要 `PUT /defaults {permissionTier:"full"}`，画布窗格窄时树栏悬浮、新建走 `[aria-label="画布快捷栏"]`） | `tab-keep` |
 | 左轨会话的置顶与折叠（超过 5 个折叠、展开 / 收起、悬停置顶按钮、置顶不占名额、正在看的露出、搜索不折叠；手机列表同一条规则；手机要配对设备令牌，抄 `verify-mobile` 的前几步） | `rail-fold` |
 | 左轨按主机分组（第二台主机用直接写库造：登记环境、几个主目录在它上面的工作区与分组；主机头只在两台以上时出现、点主机头折叠且刷新后还在、右键菜单只列本主机的分组、远端工作区「新建分组并移入」建出的分组属于那台主机、拖到别的主机的分组头上无效、服务端拒绝跨主机入组、手机列表有主机小标题且叫法与桌面一致；连接一直没激活也显示登记的名字而不是 id、别处改名后页面回到前台就跟上） | `rail-host` |
-| 公式渲染（对话回复里 `$..$` / `$$..$$` / `\(..\)` / `\[..\]` 排版、KaTeX 字体真的加载、代码里的不动、写错的公式用 `--danger` 色、很宽的公式在块内横向滚动不撑破页面、选中整条回复复制仍是 Markdown 原文、用户气泡不渲染、文件预览里渲染；拦掉 KaTeX 块时回退成 TeX 原文且页面不出错，放开后下一条回复能排版；**拦资源的上下文要 `serviceWorkers: "block"`**，站点自己的 service worker 发的请求 Playwright 的 `route` 管不到） | `math` |
+| 公式渲染（对话回复里 `$..$` / `$$..$$` / `\(..\)` / `\[..\]` 排版、KaTeX 字体真的加载、代码里的不动、写错的公式用 `--danger` 色、很宽的公式在块内横向滚动不撑破页面、选中整条回复复制仍是 Markdown 原文、只选一截带公式的句子或只拖选公式的一部分复制出来也是公式原文、用户气泡不渲染、文件预览里渲染；拦掉 KaTeX 块时回退成 TeX 原文且页面不出错，放开后下一条回复能排版；**拦资源的上下文要 `serviceWorkers: "block"`**，站点自己的 service worker 发的请求 Playwright 的 `route` 管不到） | `math` |
 | 对话区 | `chat`、`chat-scroll`、`chat-copy`、`jobs`、`goal`、`schedule`（定时任务：REST、三类运行、唤醒卡片、删任务连带）、`input`、`md`、`math` |
 | 应用浮窗（定时任务页：左轨小点、浮窗不占满整屏与 Esc / 点遮罩 / 刷新、对齐与滚动、保存与离开保护、新建、运行与日志、打开运行会话、用会话调整、暂停与删除；`useAppsHost` 的接线只有它测得出） | `apps`（手机的任务页在 `mobile-layout` 里有两个场景） |
 | 内部应用（缺 `.gitignore` 的登记被拒、登记与 `.gitignore` 过滤、经 `ys` 改页面与历史、任务挂靠与 `APP_DATA`、应用页与 `app` 标签、dynamic 的构建 / 健康 / `app_restart` / 构建失败不停旧进程 / 状态文件、依赖由构建装而不是随登记带过去、`app_create`、换类型、删除的 409 与取消挂靠、agent 的 `app_delete`；**刷新 `/apps/*` 后样式层顺序**也在这里查；起 Server 要带 `--forward-ports` 随机段，免得撞上 7431 预览的转发段） | `app-lifecycle` |
+| 应用的分享与安装（界面安装的预览与确认、上游有新提交的检查与更新、本机改过后停在冲突上、放弃更新、agent 的 `app_update` pull / finish 与 `app_install`、固定在标签、预览之后上游又动了；上游是本机 git 仓库，经 `GIT_CONFIG_*` 的 `url.<…>.insteadOf` 改写，这同时验了文档里给受限网络的镜像办法） | `app-share` |
 | 虚拟主机 `ys`（读写授权、真实路径保护、附件寻址）、全局配置面（技能 / MCP 经 ys 写入、内置技能、`skill_install`） | `ys-host`（改了附件标记行还要跑 `browser-downloads`、`browser-assets`） |
 | 画布与版本历史 | `canvas`、`versions` |
-| 画布笔记工具条在窄窗格里（名字很长、有未保存改动是最挤的情况：「预览 / 编辑」各一行、控件都在条里、条不溢出；再窄时「添加到对话」收起；量法：Range 的 `getClientRects` 数行、`scrollWidth` 比 `clientWidth`；右侧画布窗格本来就只有三百多像素宽） | `note-bar` |
+| md 渲染态（所见即所得式编辑；文件预览、画布笔记、画布卡片编辑态：标记隐藏与显形、两种显示方式往返、输入法组词用 CDP、块级小部件、图片在六种位置时光标进出不动、过长降级、卡片编辑态与展示态对齐（含公式）、长文档切走再切回与刷新后滚动位置落在同一行） | `wysiwyg`（相关段落还在 `md`、`math`、`canvas`、`state`、`tab-keep`、`versions`、`note-bar` 里） |
+| 画布笔记工具条在窄窗格里（名字很长、有未保存改动是最挤的情况：两个分段各一行、控件都在条里、条不溢出；再窄时「添加到对话」收起；量法：Range 的 `getClientRects` 数行、`scrollWidth` 比 `clientWidth`；右侧画布窗格本来就只有三百多像素宽） | `note-bar` |
 | 终端、预览、插件 | `terminal`、`html-preview`、`plugins` |
 | agent 浏览器与服务转发 | `browser*`、`forward` |
 | 手机端、设备令牌、推送 | `mobile`、`mobile-browser`、`mobile-layout`、`devices`、`mobile-push`、`foreground`（写法见 `ys-mobile`） |
-| 真实模型的端到端 | `e2e-real-model`、`e2e-ui`（要 `tmp/model` 里的真实模型端点，不进 `check.sh`） |
+| 真实模型的端到端 | `e2e-real-model`（要 `tmp/model` 里的真实模型端点，不进 `check.sh`） |
+| 提示词与工具描述有没有把真实模型带到对的写法（附件、跨主机读写传、文件引用、后台等待、定时；改提示词前后各跑一遍对 `summary.md`；要真实端点与本机 sshd，不进 `check.sh`） | `prompt-scenarios`（过程与结论见 `docs/work/prompt-tuning-log.md`；写新场景的坑也在那里） |
 
 ## 写新脚本
 
 照最接近的现有脚本抄骨架：起 Server（临时数据目录、`HOME` 指到临时目录）→ 配假模型与供应商 → 起 Chromium → 逐项 `check(名称, 条件, 详情)` → 清理并以退出码报告。几条通用规则：
 
+- **让 Server 写画布（`.canvas/`）或应用的脚本，工作目录若在本仓库内（如 `tmp/` 下）会把本仓库提交掉**：画布每次写入都 `git -C .canvas add -A && commit`，`.canvas/.git` 不在时 git 一路向上找到本仓库，整个工作区（含没提交的改动）被提交进当前分支（2026-11-25 一次跑出 29 个提交）。给 Server 进程设 `GIT_CEILING_DIRECTORIES=<仓库根>`；清理只清内容、保留 `.canvas/.git`（Server 里的画布对象缓存了「仓库已就绪」，整个删掉不会重建）；跑完 `git log -1` 核对。
 - **给 Server 的 `HOME` 指向临时目录**：不然供应商注册失败时会悄悄用上真实 `~/.pi` 里的默认模型，现象是「假模型没被调用、回复来自别处」。
 - **探针里的 `POST` 没有 body 时要传 `{}`**：带 `content-type: application/json` 而没有 body，Fastify 回 400 `FST_ERR_CTP_EMPTY_JSON_BODY`（前端 `request()` 无 body 时不带该头，所以界面没事）。
 - **假模型**：剧本是数组，每个元素是一轮回答；`requests` 里带着每次请求体（`body.messages`、`body.tools`），可以断言系统消息、尾部通知、工具声明。建会话要用 `reasoning: true, levels: ["off", "low", "high"]` 的供应商载荷（`levels: ["off"]` 会被 400 `invalid_models`，没有默认模型时消息发不出去，模型一个请求都收不到）。`aux` 选项让不带工具的辅助调用回自定义内容，消息内容是分段数组，取文字要拼 `text` 字段；**设辅助模型要用 `POST /providers` 返回的供应商 id，不是 slug**。

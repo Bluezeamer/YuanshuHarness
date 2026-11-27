@@ -7,6 +7,7 @@ import {
 } from "../browser/net/target.js";
 import { SERVER_HOST_ID } from "../env/host-id.js";
 import type { ForwardService, ForwardView } from "../forward/service.js";
+import { userText } from "../lib/dual-error.js";
 import { HttpError } from "../lib/http-error.js";
 import { LOCAL_ENV_ID } from "../store/environments.js";
 import { bad, notFound, toHttp } from "./lib/reply.js";
@@ -58,7 +59,7 @@ export function forwardsApi(
       );
     } catch (err) {
       if (err instanceof TargetError)
-        return bad(reply, "bad_target", err.message);
+        return bad(reply, "bad_target", userText(err));
       if (err instanceof HttpError) return toHttp(reply, err);
       throw err;
     }

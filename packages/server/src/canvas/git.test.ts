@@ -204,6 +204,36 @@ describe("CanvasGit", () => {
     expect(bad.ok === false && bad.reason.length > 0).toBe(true);
   });
 
+  // .canvas/.git 不在时（被删、init 失败），git 会一路向上找到项目的仓库：提交与回滚都不能作用到它。
+  test("项目是仓库而 .canvas/ 里没有自己的仓库：commitAll 与 rollback 碰不到项目仓库", async () => {
+    const p = project();
+    sh(p, ["init", "-q"]);
+    writeFileSync(path.join(p, "tracked.txt"), "one\n");
+    sh(p, ["add", "tracked.txt"]);
+    sh(p, [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-qm",
+      "base",
+    ]);
+    const head = sh(p, ["rev-parse", "HEAD"]).trim();
+    writeFileSync(path.join(p, "tracked.txt"), "dirty\n");
+    writeFileSync(path.join(p, "untracked.txt"), "keep me\n");
+    writeFileSync(path.join(p, ".canvas", "a.md"), "x");
+    const g = git(p);
+    expect(await g.commitAll("user first")).toBeNull();
+    await g.rollback();
+    expect(sh(p, ["rev-parse", "HEAD"]).trim()).toBe(head);
+    expect(readFileSync(path.join(p, "tracked.txt"), "utf8")).toBe("dirty\n");
+    expect(readFileSync(path.join(p, "untracked.txt"), "utf8")).toBe(
+      "keep me\n",
+    );
+    expect(readFileSync(path.join(p, ".canvas", "a.md"), "utf8")).toBe("x");
+  });
+
   test("rollback 丢掉工作区的改动与未跟踪文件", async () => {
     const p = project();
     await git(p).ensure(p);

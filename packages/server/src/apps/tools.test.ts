@@ -3,17 +3,22 @@ import { describe, expect, test } from "vitest";
 import { HttpError } from "../lib/http-error.js";
 import type { PromptResult, PromptSpec } from "../session/prompts.js";
 import type { AppPeek } from "./service.js";
+import type { InstallPreview, UpdateInfo, UpdateResult } from "./share.js";
 import type { AppSpec } from "./spec.js";
 import type { DraftReport } from "./stage.js";
 import {
   APP_CREATE,
   APP_DELETE,
+  APP_INSTALL,
   APP_REGISTER,
   APP_RESTART,
+  APP_UPDATE,
   appToolsExtension,
   createCard,
   deleteCard,
+  installCard,
   registerCard,
+  updateCard,
   verdictText,
 } from "./tools.js";
 import type { ApplyVerdict } from "./types.js";
@@ -30,6 +35,38 @@ const REPORT: DraftReport = {
   bytes: 2048,
   excluded: [],
   skip: () => false,
+};
+
+const PREVIEW: InstallPreview = {
+  name: "news",
+  description: "新闻汇总",
+  type: "static",
+  build: null,
+  start: null,
+  cwd: null,
+  env: [],
+  health: null,
+  source: { url: "github.com/acme/news", ref: "main", commit: "a".repeat(40) },
+  files: 4,
+  bytes: 4096,
+};
+
+const UPSTREAM_HEAD = "b".repeat(40);
+
+const UPDATE_INFO: UpdateInfo = {
+  updatable: true,
+  reason: null,
+  upToDate: false,
+  to: UPSTREAM_HEAD,
+  incoming: [{ sha: UPSTREAM_HEAD, ts: 1, subject: "bigger title" }],
+  ahead: 1,
+  files: 2,
+  changes: [
+    { field: "build", from: "npm run build", to: "npm run build -- --minify" },
+  ],
+  upstreamProblem: null,
+  merging: false,
+  conflicts: [],
 };
 
 const DYNAMIC_SPEC: AppSpec = {
@@ -74,6 +111,29 @@ function setup(
     grantedApps?: string[];
     /** 取应用的详情；缺省返回一个 static 记录（要测不存在时让它抛 404） */
     get?: (name: string) => Promise<unknown>;
+    /** 安装预览的内容；缺省 PREVIEW */
+    preview?: InstallPreview;
+    /** 预览的实现（要测失败时用）；缺省按 preview 返回 */
+    previewInstall?: (req: unknown) => Promise<InstallPreview>;
+    /** installFromSource 的实现；缺省成功 */
+    installFromSource?: (
+      req: unknown,
+      commit: string,
+      origin: unknown,
+    ) => Promise<unknown>;
+    /** checkUpdate 的结果；缺省 UPDATE_INFO */
+    updateInfo?: UpdateInfo;
+    /** update / finishUpdate 的结果；缺省 updated */
+    updateResult?: UpdateResult;
+    /** 记下 update / finishUpdate / abortUpdate 的调用 */
+    updateCalls?: Array<{ call: string; name: string; to?: string }>;
+    /** 应用详情里的来源（更新卡片要写出来）；缺省没有 */
+    appSource?: {
+      url: string;
+      branch: string | null;
+      commit: string;
+      pinned: boolean;
+    };
   } = {},
 ) {
   const asked: PromptSpec[] = [];
@@ -86,6 +146,10 @@ function setup(
   let inspected: DraftReport = REPORT;
   const released: string[] = [];
   const removed: string[] = [];
+  const previews: unknown[] = [];
+  const installs: unknown[] = [];
+  const checks: string[] = [];
+  const updateCalls = o.updateCalls ?? [];
   const tools = new Map<string, (p: object) => Promise<string>>();
   appToolsExtension({
     service: () =>
@@ -97,6 +161,7 @@ function setup(
             description: "每天汇总科技资讯",
             kind: "static",
             localPort: 24100,
+            ...(o.appSource === undefined ? {} : { source: o.appSource }),
           })),
         remove:
           o.remove ??
@@ -146,6 +211,32 @@ function setup(
               localPort: 24101,
             };
           }),
+        previewInstall: async (req: unknown) => {
+          previews.push(req);
+          if (o.previewInstall) return o.previewInstall(req);
+          return o.preview ?? PREVIEW;
+        },
+        installFromSource:
+          o.installFromSource ??
+          (async (_req: unknown, commit: string, origin: unknown) => {
+            installs.push({ commit, origin });
+            return { name: "news", kind: "static", localPort: 24102 };
+          }),
+        checkUpdate: async (name: string) => {
+          checks.push(name);
+          return o.updateInfo ?? UPDATE_INFO;
+        },
+        update: async (name: string, to: string) => {
+          updateCalls.push({ call: "update", name, to });
+          return o.updateResult ?? { status: "updated" };
+        },
+        finishUpdate: async (name: string) => {
+          updateCalls.push({ call: "finish", name });
+          return o.updateResult ?? { status: "updated" };
+        },
+        abortUpdate: async (name: string) => {
+          updateCalls.push({ call: "abort", name });
+        },
       }) as never,
     tasks: () =>
       ({
@@ -196,6 +287,8 @@ function setup(
     make: tools.get(APP_CREATE) as (p: object) => Promise<string>,
     del: tools.get(APP_DELETE) as (p: object) => Promise<string>,
     restart: tools.get(APP_RESTART) as (p: object) => Promise<string>,
+    install: tools.get(APP_INSTALL) as (p: object) => Promise<string>,
+    update: tools.get(APP_UPDATE) as (p: object) => Promise<string>,
     asked,
     audits,
     granted,
@@ -203,6 +296,10 @@ function setup(
     created,
     released,
     removed,
+    previews,
+    installs,
+    checks,
+    updateCalls,
     applyCalls,
   };
 }
@@ -791,4 +888,320 @@ describe("app_restart", () => {
     expect(x.applyCalls).toEqual([]);
     expect(x.audits).toEqual([]);
   });
+});
+
+describe("app_install", () => {
+  const src = { source: "acme/news", ref: "main" };
+
+  test("先预览再问用户：卡片写明会执行的命令、变量、信任与对外提供；批准后按预览的提交号安装并授权", async () => {
+    const x = setup({
+      preview: {
+        ...PREVIEW,
+        type: "dynamic",
+        build: "npm ci",
+        start: "node server.js",
+        cwd: "src",
+        env: [
+          { name: "NEWS_API_KEY", secret: true },
+          { name: "LOG_LEVEL", secret: false },
+        ],
+        health: "/health",
+      },
+    });
+    const out = await x.install(src);
+    expect(x.previews).toEqual([src]);
+    const card = x.asked[0] as PromptSpec;
+    expect(card.title).toBe("从这个仓库安装应用？");
+    expect(card.body).toContain("名称：news");
+    expect(card.body).toContain("来源：github.com/acme/news（main）");
+    expect(card.body).toContain("提交号：aaaaaaa");
+    expect(card.body).toContain("构建命令：npm ci");
+    expect(card.body).toContain("启动命令：node server.js（目录 src）");
+    expect(card.body).toContain(
+      "需要的环境变量：NEWS_API_KEY（密码库）、LOG_LEVEL（明文）",
+    );
+    expect(card.body).toContain("密码库里没有的变量需要你自己补");
+    expect(card.body).toContain("健康检查：/health");
+    expect(card.body).toContain("4 个文件，共 4 KB");
+    expect(card.body).toContain("与 Server 本机的 bash 同级信任");
+    expect(card.body).toContain("任何能登录这台 Server 的人都能访问");
+    // 装的是预览里那个提交号
+    expect(x.installs).toEqual([
+      {
+        commit: PREVIEW.source.commit,
+        origin: { by: "agent", sessionId: "s1" },
+      },
+    ]);
+    expect(x.granted).toEqual(["news"]);
+    expect(x.applyCalls).toEqual([
+      { name: "news", ms: 90_000, opts: { enable: true } },
+    ]);
+    expect(out).toContain(
+      'Installed static app "news" from github.com/acme/news',
+    );
+    expect(out).toContain("aaaaaaa");
+    expect(out).toContain('path="/apps/news/"');
+    expect(out).toContain("app_update");
+    expect(x.audits).toEqual([
+      {
+        op: "app_install",
+        summary: "app_install: news (static) ← github.com/acme/news",
+        ok: true,
+      },
+    ]);
+  });
+
+  test("用户拒绝 / 超时：什么都没装，带上他写的话", async () => {
+    const x = setup({
+      answer: { outcome: "answered", optionId: "deny", text: "不要" },
+    });
+    expect(await x.install(src)).toContain("They wrote: 不要");
+    expect(x.installs).toEqual([]);
+    expect(x.granted).toEqual([]);
+    expect(x.audits[0]).toMatchObject({ op: "app_install", ok: false });
+    expect(
+      await setup({ answer: { outcome: "timeout" } }).install(src),
+    ).toContain("nothing was installed");
+  });
+
+  test("完全允许档或工具规则放行（auto）：不问", async () => {
+    const x = setup({ auto: true });
+    await x.install(src);
+    expect(x.asked).toHaveLength(0);
+    expect(x.installs).toHaveLength(1);
+  });
+
+  test("预览就失败（来源不合法、取不到仓库）：不问，把原因给模型", async () => {
+    const x = setup({
+      previewInstall: async () => {
+        throw new HttpError(
+          "source_not_found",
+          "No repository at github.com/acme/gone.",
+          404,
+        );
+      },
+    });
+    expect(await x.install({ source: "acme/gone" })).toBe(
+      "Could not preview the repository: No repository at github.com/acme/gone.",
+    );
+    expect(x.asked).toHaveLength(0);
+    expect(x.installs).toEqual([]);
+    expect(x.audits).toEqual([]);
+  });
+
+  test("批准后安装失败（如上游动了、名字被占用）：报错给模型，不授权、不记成功", async () => {
+    const x = setup({
+      installFromSource: async () => {
+        throw new HttpError(
+          "source_changed",
+          "The source changed since the preview; preview it again.",
+          409,
+        );
+      },
+    });
+    expect(await x.install(src)).toContain(
+      "Could not install the app: The source changed since the preview",
+    );
+    expect(x.granted).toEqual([]);
+    expect(x.audits).toEqual([]);
+  });
+});
+
+describe("app_update", () => {
+  test("pull：有新提交时先问用户，卡片写上游提交、本机领先数、改动文件与命令旧 → 新", async () => {
+    const x = setup();
+    const out = await x.update({ name: "tech" });
+    expect(x.checks).toEqual(["tech"]);
+    const card = x.asked[0] as PromptSpec;
+    expect(card.title).toBe("更新应用「tech」？");
+    // 应用详情带着来源：卡片写明上游仓库；测试里的详情没给 source，所以这里不提
+    expect(card.body).not.toContain("来源：");
+    expect(card.body).toContain("上游有 1 个新提交");
+    expect(card.body).toContain("- bigger title");
+    expect(card.body).toContain("这台机器上有 1 个提交");
+    expect(card.body).toContain("会与上游合并");
+    expect(card.body).toContain("改动文件：2 个");
+    expect(card.body).toContain(
+      "命令变化 build：npm run build → npm run build -- --minify",
+    );
+    expect(card.body).toContain("与 Server 本机的 bash 同级信任");
+    expect(x.updateCalls).toEqual([
+      { call: "update", name: "tech", to: UPSTREAM_HEAD },
+    ]);
+    // 与 app_restart 一样等结论（force），最后给模型的话里有入口结果
+    expect(x.applyCalls).toEqual([
+      { name: "tech", ms: 120_000, opts: { force: true } },
+    ]);
+    expect(out).toContain('The update of app "tech" merged and was checked.');
+    expect(out).toContain('App "tech" is ready.');
+    expect(x.audits).toEqual([
+      { op: "app_update", summary: "app_update: tech (updated)", ok: true },
+    ]);
+  });
+
+  test("pull：卡片写明来源（应用仓库的 origin）", async () => {
+    const x = setup({
+      appSource: {
+        url: "github.com/acme/news",
+        branch: "main",
+        commit: "a".repeat(7),
+        pinned: false,
+      },
+    });
+    await x.update({ name: "tech" });
+    expect((x.asked[0] as PromptSpec).body).toContain(
+      "来源：github.com/acme/news",
+    );
+  });
+
+  test("pull：命令没变时卡片写「没有变化」；上游清单有问题时写出来", async () => {
+    const x = setup({
+      updateInfo: {
+        ...UPDATE_INFO,
+        changes: [],
+        upstreamProblem: "app.yaml type is required",
+      },
+    });
+    await x.update({ name: "tech" });
+    const body = (x.asked[0] as PromptSpec).body;
+    expect(body).toContain("构建与启动命令没有变化。");
+    expect(body).toContain("上游的声明文件有问题");
+    expect(body).toContain("app.yaml type is required");
+  });
+
+  test("pull：不能更新、已经是最新时不弹卡，直接用英文说明", async () => {
+    const pinned = setup({
+      updateInfo: { ...UPDATE_INFO, updatable: false, reason: "pinned" },
+    });
+    expect(await pinned.update({ name: "tech" })).toContain("pinned to a tag");
+    expect(pinned.asked).toHaveLength(0);
+    const local = setup({
+      updateInfo: { ...UPDATE_INFO, updatable: false, reason: "no_source" },
+    });
+    expect(await local.update({ name: "tech" })).toContain("no upstream");
+    expect(local.asked).toHaveLength(0);
+    const latest = setup({
+      updateInfo: { ...UPDATE_INFO, upToDate: true, incoming: [] },
+    });
+    expect(await latest.update({ name: "tech" })).toContain("up to date");
+    expect(latest.asked).toHaveLength(0);
+    expect(latest.updateCalls).toEqual([]);
+  });
+
+  test("pull：已经有更新停在冲突上时不弹卡、不再拉，直接说怎么收尾", async () => {
+    const x = setup({
+      updateInfo: {
+        ...UPDATE_INFO,
+        to: null,
+        merging: true,
+        conflicts: ["app.yaml"],
+      },
+    });
+    const out = await x.update({ name: "tech" });
+    expect(out).toContain("stopped on conflicts in: app.yaml");
+    expect(out).toContain('action="finish"');
+    expect(x.asked).toHaveLength(0);
+    expect(x.updateCalls).toEqual([]);
+  });
+
+  test("pull：用户拒绝，什么都不合并", async () => {
+    const x = setup({
+      answer: { outcome: "answered", optionId: "deny", text: "以后" },
+    });
+    expect(await x.update({ name: "tech" })).toContain("They wrote: 以后");
+    expect(x.updateCalls).toEqual([]);
+    expect(x.audits[0]).toMatchObject({ op: "app_update", ok: false });
+  });
+
+  test("pull：冲突时给模型怎么做（文件、标记、下一步 finish、或用 abort）", async () => {
+    const x = setup({
+      grantedApps: ["tech"],
+      updateResult: {
+        status: "conflict",
+        files: ["app.yaml", "public/a.html"],
+      },
+    });
+    const out = await x.update({ name: "tech" });
+    expect(out).toContain("stopped on conflicts in: app.yaml, public/a.html");
+    expect(out).toContain('host="ys", path="/apps/tech/"');
+    expect(out).toContain("<<<<<<<");
+    expect(out).toContain("=======");
+    expect(out).toContain(">>>>>>>");
+    expect(out).toContain('action="finish"');
+    expect(out).toContain("same batch of parallel tool calls");
+    expect(out).toContain('action="abort"');
+    // 冲突时不 apply
+    expect(x.applyCalls).toEqual([]);
+    expect(x.audits[0]).toMatchObject({ op: "app_update", ok: false });
+  });
+
+  test("finish：要写授权（卡片不弹），标记还在回冲突，改好回 updated", async () => {
+    const denied = setup({ grantedApps: [] });
+    expect(await denied.update({ name: "tech", action: "finish" })).toContain(
+      "has not been allowed to change app",
+    );
+    expect(denied.asked).toHaveLength(0);
+    expect(denied.updateCalls).toEqual([]);
+    expect(denied.audits[0]).toMatchObject({ op: "app_update", ok: false });
+
+    const left = setup({
+      grantedApps: ["tech"],
+      updateResult: { status: "conflict", files: ["app.yaml"] },
+    });
+    expect(await left.update({ name: "tech", action: "finish" })).toContain(
+      "stopped on conflicts in: app.yaml",
+    );
+    expect(left.asked).toHaveLength(0);
+
+    const done = setup({ grantedApps: ["tech"] });
+    const out = await done.update({ name: "tech", action: "finish" });
+    expect(done.updateCalls).toEqual([{ call: "finish", name: "tech" }]);
+    expect(done.asked).toHaveLength(0);
+    expect(done.applyCalls).toEqual([
+      { name: "tech", ms: 120_000, opts: { force: true } },
+    ]);
+    expect(out).toContain('The update of app "tech" merged and was checked.');
+    expect(done.audits).toEqual([
+      { op: "app_update", summary: "app_update: tech (finish)", ok: true },
+    ]);
+  });
+
+  test("abort：要写授权，不弹卡，回一句话", async () => {
+    const denied = setup({ grantedApps: [] });
+    expect(await denied.update({ name: "tech", action: "abort" })).toContain(
+      "has not been allowed to change app",
+    );
+    expect(denied.updateCalls).toEqual([]);
+    const x = setup({ grantedApps: ["tech"] });
+    expect(await x.update({ name: "tech", action: "abort" })).toContain(
+      'Dropped the waiting update of app "tech"',
+    );
+    expect(x.updateCalls).toEqual([{ call: "abort", name: "tech" }]);
+    expect(x.asked).toHaveLength(0);
+    expect(x.audits).toEqual([
+      { op: "app_update", summary: "app_update: tech (abort)", ok: true },
+    ]);
+  });
+});
+
+test("installCard / updateCard 直接写卡片：只列变量名与来源，明文值不进卡片", () => {
+  const card = installCard(PREVIEW);
+  expect(card.title).toBe("从这个仓库安装应用？");
+  expect(card.body).toContain("类型：static");
+  expect(card.body).not.toContain("启动命令：");
+  expect(card.body).not.toContain("需要的环境变量");
+  // static 也照样写明命令会在这台机器上执行：卡片上那句说的是构建与启动
+  expect(card.body).toContain("同级信任");
+  const update = updateCard("tech", {
+    ...UPDATE_INFO,
+    incoming: Array.from({ length: 12 }, (_, i) => ({
+      sha: UPSTREAM_HEAD,
+      ts: 1,
+      subject: `commit ${i}`,
+    })),
+  });
+  expect(update.body).toContain("上游有 12 个新提交");
+  expect(update.body).toContain("- commit 9");
+  expect(update.body).not.toContain("- commit 10");
+  expect(update.body).toContain("（还有 2 个）");
 });

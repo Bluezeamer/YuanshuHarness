@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { userText } from "../../lib/dual-error.js";
 import { fileUrl, serviceHost } from "./hostnames.js";
 import { resolveTarget, TargetError, type TargetOptions } from "./target.js";
 
@@ -66,13 +67,13 @@ describe("虚拟主机名（服务）", () => {
 
   test("服务只支持 http", () => {
     expect(() => resolve("https://server.localhost:3000/")).toThrow(
-      /只支持 http/,
+      /only supports http/,
     );
   });
 });
 
 describe("裸回环地址", () => {
-  // 裸 localhost 说明不了是哪台主机：四种写法一律拒，原文钉住
+  // 裸 localhost 说明不了是哪台主机：四种写法一律拒，模型看到的那一句（英文）钉住
   test.each([
     "localhost:3000",
     "127.0.0.1:3000",
@@ -81,13 +82,13 @@ describe("裸回环地址", () => {
   ])("%s 被拒", (raw) => {
     expect(() => resolve(raw)).toThrow(TargetError);
     expect(() => resolve(raw)).toThrow(
-      "裸 localhost 没有说明是哪台主机：请写 local:<端口>，或 <主机名>:<端口>（主机名见 list_directories）",
+      "Bare localhost does not say which host: write local:<port>, or <host>:<port> (host names are listed by list_directories)",
     );
   });
 
   test("有默认环境也照样拒：默认只用于不写主机的绝对路径", () => {
     expect(() => resolve("http://localhost:5173/app?x=1")).toThrow(
-      /裸 localhost/,
+      /Bare localhost/,
     );
   });
 
@@ -107,14 +108,28 @@ describe("裸回环地址", () => {
       });
     expect(resolve("http://localhost/x", user)).toMatchObject({ port: 80 });
     expect(() => resolve("https://localhost:3000/", user)).toThrow(
-      /只支持 http/,
+      /only supports http/,
     );
   });
 
   test("loopbackEnvId 为 null（找不到主目录）时仍拒绝", () => {
     expect(() =>
       resolve("localhost:3000", { ...opts, loopbackEnvId: null }),
-    ).toThrow(/裸 localhost/);
+    ).toThrow(/Bare localhost/);
+  });
+
+  test("界面的那一句仍是中文（userMessage）", () => {
+    const err = (() => {
+      try {
+        resolve("localhost:3000");
+        return null;
+      } catch (e) {
+        return e as TargetError;
+      }
+    })();
+    expect(userText(err)).toBe(
+      "裸 localhost 没有说明是哪台主机：请写 local:<端口>，或 <主机名>:<端口>（主机名见 list_directories）",
+    );
   });
 });
 
@@ -134,13 +149,13 @@ describe("host:端口", () => {
   test("找不到主机时提示公网地址要带协议", () => {
     expect(() => resolve("example.com:8080")).toThrow(TargetError);
     expect(() => resolve("example.com:8080")).toThrow(
-      /找不到主机 example\.com.*http:\/\//,
+      /Host not found: example\.com.*http:\/\//,
     );
   });
 
   test("端口越界", () => {
-    expect(() => resolve("web1:0")).toThrow(/1–65535/);
-    expect(() => resolve("web1:70000")).toThrow(/1–65535/);
+    expect(() => resolve("web1:0")).toThrow(/1 and 65535/);
+    expect(() => resolve("web1:70000")).toThrow(/1 and 65535/);
   });
 });
 
@@ -156,7 +171,7 @@ describe("文件", () => {
 
   test("默认环境为 null 时拒绝", () => {
     expect(() => resolve("/w/a.html", { ...opts, defaultEnvId: null })).toThrow(
-      /没有默认目录/,
+      /No default directory/,
     );
   });
 
@@ -179,7 +194,7 @@ describe("文件", () => {
   });
 
   test("主机名不存在", () => {
-    expect(() => resolve("nope:/a.html")).toThrow(/找不到主机 nope/);
+    expect(() => resolve("nope:/a.html")).toThrow(/Host not found: nope/);
   });
 
   test("文件虚拟主机地址", () => {
@@ -211,13 +226,13 @@ describe("拒绝的输入", () => {
 
   test("超长地址", () => {
     expect(() => resolve(`https://example.com/${"a".repeat(4096)}`)).toThrow(
-      /过长/,
+      /too long/,
     );
   });
 
   test("不支持的协议给固定文案", () => {
     expect(() => resolve("data:text/html,x")).toThrow(
-      "只支持 http 与 https 地址、绝对文件路径、host:端口",
+      "Unsupported target: give an http(s) address, an absolute file path, or host:port",
     );
   });
 });

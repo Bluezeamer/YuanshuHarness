@@ -1,4 +1,4 @@
-// 画布标签的视图状态（设备相关，存浏览器本地，经 useTabView）：画布的视口（缩放与位置）、笔记的预览 / 编辑模式。
+// 画布标签的视图状态（设备相关，存浏览器本地，经 useTabView）：画布的视口（缩放与位置）、笔记的显示方式（渲染 / 源码）。
 // 窗格被重挂载（拆分窗格、切窗口、刷新）后据此回到原处；各自记着属于哪块画布 / 哪篇笔记，对不上不恢复。
 export interface BoardView {
   board: string;
@@ -9,7 +9,7 @@ export interface BoardView {
 
 export interface NoteMode {
   note: string;
-  mode: "preview" | "edit";
+  mode: "rendered" | "source";
 }
 
 export interface CanvasView {
@@ -38,7 +38,7 @@ export const parseCanvasView = (v: unknown): CanvasView | null => {
     note:
       n &&
       typeof n.note === "string" &&
-      (n.mode === "preview" || n.mode === "edit")
+      (n.mode === "rendered" || n.mode === "source")
         ? { note: n.note, mode: n.mode }
         : null,
   };

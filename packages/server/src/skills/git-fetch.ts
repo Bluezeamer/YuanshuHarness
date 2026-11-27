@@ -122,6 +122,34 @@ export class GitRunner {
       .filter((t): t is string => !!t && /^v?\d/.test(t));
   }
 
+  /**
+   * 克隆到 root（须是不存在或空的目录）。depth 非 null 为浅克隆；ref 是分支或标签，null 取默认分支。
+   * 返回 HEAD 的完整提交号。
+   */
+  async clone(
+    url: string,
+    ref: string | null,
+    root: string,
+    depth: number | null,
+  ): Promise<string> {
+    const args = ["clone", "--quiet"];
+    if (depth !== null) args.push("--depth", String(depth));
+    if (ref !== null) args.push("--branch", ref);
+    args.push("--", this.remote(url), root);
+    await this.run(args, this.fetchMs);
+    const sha = (
+      await this.run(["rev-parse", "HEAD"], this.queryMs, root)
+    ).trim();
+    if (!/^[0-9a-f]{40}$/.test(sha))
+      throw new GitError("failed", "取回后拿不到提交号");
+    return sha;
+  }
+
+  /** 在已有仓库里取回上游（git fetch --prune origin）；失败抛 GitError，分类同现有方法。 */
+  async refresh(root: string): Promise<void> {
+    await this.run(["fetch", "--prune", "origin"], this.fetchMs, root);
+  }
+
   /** 把 version（tag / 分支 / 提交号 / HEAD）取回到 root，返回实际提交号。 */
   async fetch(url: string, version: string, root: string): Promise<string> {
     await this.run(["init", "-q"], this.queryMs, root);

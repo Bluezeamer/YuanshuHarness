@@ -3489,6 +3489,13 @@ export class SessionPool {
     return !e.busy && !e.hasQueued && !waiting && !this.hasRunningInTree(id);
   }
 
+  /** 会话还在可唤醒：已装载的（含刚建好、还没有会话文件所以不在索引里的），或索引里有且未归档的。 */
+  isAlive(id: string): boolean {
+    const row = this.deps.store.get(id);
+    if (row?.lifecycle === "archived") return false;
+    return row !== undefined || this.entries.has(id);
+  }
+
   /** 定时任务唤醒会话：未加载的先加载；会话不存在或已归档返回 false。 */
   async wake(
     id: string,

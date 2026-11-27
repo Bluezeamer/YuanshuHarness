@@ -480,7 +480,7 @@ describe("browser_route 改地址的站点授权", () => {
           url: "https://web1.localhost:3000/x",
         }),
       ),
-    ).toContain("服务地址只支持 http");
+    ).toContain("only supports http");
   });
 
   test("相对地址报错", async () => {

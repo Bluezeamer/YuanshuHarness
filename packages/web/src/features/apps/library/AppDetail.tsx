@@ -146,7 +146,7 @@ export function AppDetail({ app, store, onDeleted }: AppDetailProps) {
         />
         <TabPanel idBase="ap" id="overview" value={view}>
           {state.phase === "ready" ? (
-            <OverviewPane app={state.app} />
+            <OverviewPane app={state.app} store={store} onChanged={reload} />
           ) : (
             <Pending state={state} />
           )}

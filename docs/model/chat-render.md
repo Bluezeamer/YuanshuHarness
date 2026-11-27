@@ -3,7 +3,7 @@
 Author: bluezeamer
 Status: 现行
 Date: 2026-11-04
-Verified: 2026-11-24（对着代码核对：`features/markdown/{imageRef,mermaidRuntime,mermaidTheme,codeHighlight,CodeBlock,MermaidBlock,DiagramCanvas,math,useMath,katexPlugin,remark}`、`features/chat/tab/Markdown.tsx`、服务端 `prompt/baseline.ts`）
+Verified: 2026-11-25（对着代码核对：`features/markdown/{imageRef,mermaidRuntime,mermaidTheme,codeHighlight,CodeBlock,MermaidBlock,DiagramCanvas,math,useMath,katexPlugin,remark,copySource}`、`features/chat/tab/Markdown.tsx`、服务端 `prompt/baseline.ts`）
 
 对话流里**模型输出**的渲染层：围栏代码块卡片化、mermaid、内嵌图片、LaTeX 公式。用户消息不参与块渲染：代码围栏保持原样 `<pre>`，图片只显示 `[图片：说明]` 占位，`$` 保持原样不排公式。代码在 `packages/web/src/features/markdown/`（共用模块）与 `features/chat/tab/Markdown.tsx`；预览页复用同一个 mermaid 组件。
 
@@ -36,12 +36,14 @@ Verified: 2026-11-24（对着代码核对：`features/markdown/{imageRef,mermaid
 
 ## 5. 公式（LaTeX）
 
-- **范围**：对话里模型的回复、文件预览 / 笔记里的 md；**不含**用户气泡（`plain`）与画布卡片（`light`，同 mermaid 的理由：同屏几十张）。这两处用 `REMARK_PLAIN`（不含 remark-math），`$` 保持原样；其余用 `REMARK_PLUGINS`（`markdown/remark.ts`）。
+- **公式是所有 md 渲染面共用的规则，不是对话的特例**：解析（`REMARK_PLUGINS`）、渲染（`useMath`）、复制（`copySource.ts` 的「原子」）各只有一份，对话、文件预览、画布笔记都从这三处取；以后出现新的显示环境，接上 `useMath(text, enabled, REHYPE_PLUGINS)` + 容器的 `onCopy`（`copyAsMarkdown` / `copyStreamAsMarkdown`）就自带全部行为，不要在环境里另写公式或复制的处理。看着是排版好的、复制出来是原文，是这条规则的一部分（见下面「复制」一条）。渲染态编辑器（CodeMirror，`wysiwyg.md`）的文档本身就是原文，复制天然是原文，只共用 `texRender.ts` 的单个公式排版。
+
+- **范围**：对话里模型的回复、文件预览 / 笔记里的 md；**不含**用户气泡（`plain`，用户写的 `$` 不是公式）：它用 `REMARK_PLAIN`（不含 remark-math），`$` 保持原样；其余（含画布卡片，只有含公式的卡片才会加载并排版 KaTeX）用 `REMARK_PLUGINS`（`markdown/remark.ts`）。
 - **写法**：`$..$`、`$$..$$`（remark-math 解析），以及模型常写的 `\(..\)`、`\[..\]`（remark-math 不认）。后两种由 `markdown/math.ts` 的 `texDelimiters` 在交给 react-markdown 之前改写成 `$ .. $` / `$$..$$`，**长度不变**（复制成 Markdown 靠原文偏移，见 `copySource.ts`，`sourceRef` 登记的仍是原文）；围栏与行内代码里的不动，没配对的、跨空行的、被转义的也不动。`hasMath` 先便宜地筛一遍，没有公式的文本不走这条路。```` ```math ```` 围栏 rehype-katex 也按块公式渲染。
 - **按需加载**：`useMath.ts` 的 `useMath(text, enabled, baseRehype, streaming)` 返回 remark / rehype 插件与改写后的原文；文本里有公式才动态 `import("./katexPlugin")`（KaTeX、rehype-katex 与样式，约 270KB 的懒加载块，不进入口包；字体由样式表引用，随构建产出 woff2 / woff / ttf 三份，浏览器只取 woff2），全进程只加载一次。加载好之前公式显示 TeX 原文（行内是行内代码，块是普通 `pre`——`Pre` 对 `language-math` 不套代码卡片）；加载失败（离线、被拦）就一直是原文，页面不受影响，下一次有公式的渲染会重试。
 - **流式期间只显示原文，定稿后排版一次**（同围栏代码块的规则）：半截公式不闪红字，也不用每个 token 重排所有公式；KaTeX 在流式期间就开始加载，定稿时已经就绪。
 - **出错的公式**不抛：不认识的命令用错误色排出来，`errorColor` 取 `var(--danger)`（令牌；`tokens.test.ts` 不许写死色值）；`strict: "ignore"`，中文字符不告警。
-- **复制成 Markdown 不能丢**：独占一块的公式原本是 `pre > code.math-display`，rehype-katex 会把整个 `pre` 换掉，`pre` 上的原文偏移标注就丢了，整条回复的复制会因此放弃接管；`katexPlugin.ts` 的 `rehypeMathBlock` 先把它改成 `div`（标注留着），rehype-katex 就只换里面的 `code`。
+- **复制的是原文，不是排出来的字**：公式是「原子」——渲染出来、整个替换了一段原文的东西，带 `data-md-atom` 与自己的起止偏移（`rehypeSourceRange` 登记：行内的 `code.math-inline` 外面包一层带偏移的 `span`，rehype-katex 只换里面的 `code`，包装留着；独占一块的 `pre > code.math-display` 直接带标记）。选区碰到它，不管是整块、半个段落、句子里一小截，还是只拖选了公式的一部分（端点落在公式里面时先扩到整个公式），复制出来的都是它在原文里的写法（`$a^2$`、`$$..$$`、`\(..\)`、`\[..\]` 照模型写的样子，因为 `texDelimiters` 的改写等长、偏移对得上）。**独占一块的公式**原本 rehype-katex 会把整个 `pre` 换掉、标注跟着丢，所以 `katexPlugin.ts` 的 `rehypeMathBlock` 先把它改成 `div`。以后再有这类渲染（行内的徽标、渲染成图的东西……）在 `rehypeSourceRange` 里登记成原子即可，各环境不用各自处理。
 - **样式**：`prose.css` 里独占一块的公式（`.katex-display`）只给外边距并让它自己横向滚动（`overflow: auto hidden`），很宽的公式不撑破版心；KaTeX 自己的样式不分层，别去改它的字号与对齐。构建产物守卫（`tokens.test.ts`）对 `.woff2` / `.woff` / `.ttf` 不做文本扫描。
 - **取舍**：带美元符号的普通文字（`$5 到 $6`）会被当成行内公式（remark-math 不按前后空白判断，与 GitHub 不同），要写货币符号让模型写成 `\$`；**没有**给提示词加「怎么写公式」的说明；验收 `scripts/verify-math.mjs`。
 

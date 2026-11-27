@@ -1,7 +1,7 @@
 # 内部应用
 
 Author: bluezeamer
-Status: 已实现（`static` 与 `dynamic`，清单化重做，2026-11-22）；与代码不符时以代码为准，并改本文
+Status: 已实现（`static` 与 `dynamic`，清单化重做，2026-11-22；§8 从 git 仓库安装与更新，2026-11-25）；与代码不符时以代码为准，并改本文
 Date: 2026-11-20
 Verified: 2026-11-22（对着代码核对：`packages/server/src/apps/`、`session/app-tools.ts`、`api/apps.ts`、`forward/listener.ts`、`env/ys-map.ts`、`permission/ys-gate.ts`、`schedule/{service,run-script,run-session}.ts`；前端 `features/apps/library/`、`features/workspace/tabs/app/`、`mobile/pages/AppsPage.tsx`；真机脚本 `scripts/verify-app-lifecycle.mjs`）
 
@@ -143,9 +143,9 @@ health:                       # 只在 type: dynamic 时允许，可选
 
 **应用页**（`features/apps/library/`）：
 
-- 左列表：名称、描述、一枚状态点；筛选搜索同其他列表；悬停卡片写类型、登记时间与来源；行菜单有「在新窗口打开」与「在工作区里打开」。**没有「新建」**：创建只经 agent 的 `app_register` / `app_create`。
+- 左列表：名称、描述、一枚状态点；筛选搜索同其他列表；悬停卡片写类型、登记时间与来源；行菜单有「在新窗口打开」与「在工作区里打开」。**没有「新建」**：创建只经 agent 的 `app_register` / `app_create`；列表底部（与空状态里）有「从仓库安装」（§8，`InstallDialog`：填地址与可选的分支 / 标签 → 检查 → 预览写明类型、来源提交、构建与启动命令、环境变量名、文件数与大小以及会以 Server 的用户身份执行的说明 → 安装；检查失败留在第一步，预览之后来源有了新提交就拒绝并要求重新检查）。
 - 右详情：头写类型与来源，右侧是状态、「在新窗口打开」、「在工作区里打开」和「⋯」菜单（回到创建它的对话——仅 agent 创建的、用会话调整、删除应用）。页签：
-  - **概览**：`APP.md` 的描述与正文（只读渲染；渲染器按需加载）；`APP.md` 或 `app.yaml` 读不了或与登记不一致时顶上写一条问题。
+  - **概览**：`APP.md` 的描述与正文（只读渲染；渲染器按需加载）；`APP.md` 或 `app.yaml` 读不了或与登记不一致时顶上写一条问题。**从仓库装来的应用最上面多一行「来源」**（`SourcePane`）：仓库、分支（固定在标签的写「固定版本」）、当前提交；打开时静默检查一次更新（Server 取回上游，5 分钟内沿用上次的结论），有新提交时给「更新…」（弹窗列出新提交、命令的变化与本机修改会被合并的说明，确认的是检查时看到的提交号）与「让 agent 更新」，没有就给「检查更新」；合并停在冲突上时给提示、「让 agent 处理」与「放弃更新」（要点两下）。两个「让 agent」都是新建会话、先领授权、再放进开场草稿，与「用会话调整」同一条路（`AppsActions.adjustApp(app, draft)`）。
   - **运行**（`dynamic`，或 `static` 带构建）：阶段与最近一次失败的原因、构建状态（时间、失败原因）、健康检查（路径、最近探测、失败原因）、日志（运行日志与构建日志切换，每 3 秒刷新）、启动 / 停止 / 重启（`static` 带构建的没有进程，只有「构建」按钮，它走重启接口触发重新构建：源码指纹没变就不真构建）。停止的应用 Server 重启后也不会自己拉起（`enabled` 落库）。
   - **任务**：挂在这个应用上的任务（点击跳到任务页签并选中它）。
   - **历史**：`git` 记录，可回退到某一版（二次确认）。
@@ -201,10 +201,33 @@ Server 把 `app.yaml` 里的命令当不透明的黑盒；进程层是 `apps/pro
 
 REST 的应用对象带 `status`；`GET /apps/:名/log?source=run|build` 读两份日志。agent 读 `ys:/apps/<名>/.status.json`（合成只读文件，`AppService.statusJson`）：`{ name, type, enabled, problem, phase, build, health, entry, pending, run, logs, updatedAt }`，`run` 是进程状态，`logs` 指两份日志的相对路径。工具 `app_restart` 的结论文字由 `verdictText` 生成，成功时再附一行冒烟信号（`AppService.peek`：static 读页面标题，dynamic 对 `/` 发一次 GET，只告诉 agent「有答复、标题是什么」，不替代它自己用浏览器看）。
 
-## 8. 未实现与未决
+## 8. 分享与安装（git 来源）
 
-- **分享与安装**（git 仓库、npm 包等来源）：**后续单独一批**。这一轮只保证清单可移植——`app.yaml` 里没有端口与路径之类的机器相关项，依赖与构建产物不跨机器，`.gitignore` 管住私密信息，`secret` 只写名字、`description` 说明变量用途。安装第三方应用时要让用户明白自己在做什么（构建与启动命令会在这台机器上执行），与 MCP 同一个信任模型；这里还没有安装入口。
-- **验收到什么程度**：server 与 web 的单测、集成测试（`apps/process-app.test.ts` 起真 node 进程经转发端口访问，覆盖构建、就绪、健康、重启）、真机脚本 `scripts/verify-app-lifecycle.mjs`（创建与登记、经 ys 改页面与历史、任务挂靠与 `APP_DATA`、应用页与应用标签、dynamic 的构建 / 启停 / 日志 / 健康、依赖目录不带过去而由构建装、换类型、删除的 409 与取消挂靠、agent 的 `app_delete`、`app_restart` 与状态文件），浮窗的版式与关闭行为在 `scripts/verify-apps.mjs`。**没有验过**：真实模型按 skill 创建应用、改完调 `app_restart` 的行为与质量；`app_create` / `app_restart` 的批准卡片只有单测；dynamic 应用的崩溃重启与放弃只有单测（假时钟）覆盖，没有在真机上长时间跑过；`app_stopped` 推送只验到载荷与发送调用，没在真实设备上收过；agent 浏览器看 static 应用的转发页受会话 Cookie 门限制，只有 `peek` 的冒烟信号；手机的 `/m/apps` 只有组件测试。
+状态：已实现（`apps/source.ts`、`apps/share.ts`、`AppService` 的 `previewInstall` / `installFromSource` / `checkUpdate` / `update` / `finishUpdate` / `abortUpdate`，工具 `app_install` / `app_update`，应用页的安装与更新）。用户 2026-11-25 定的：第一批只做 git、安装前确认构建与启动命令（与 MCP 同一信任模型）、更新用拉新而且冲突交给 agent、界面按钮与让 agent 更新两个渠道、安装入口只放应用页；「来源不加字段」与冲突期间的约束是我的建议，用户没否决前按此做。清单可移植是前提：`app.yaml` 里没有端口与路径之类的机器相关项，依赖与构建产物不跨机器，`.gitignore` 管住私密信息，`secret` 只写名字、`description` 说明变量用途。
+
+- **范围**：第一批只做 git 仓库的安装与更新。npm 包、私有仓库（带凭据或 ssh）、把自己的应用发布出去都不做。入口只有「应用」页的安装与 agent 的 `app_install`（agent 何时提议由它自己判断，工具本身要用户批准）；真有人外部分享了再看这条路好不好用。
+- **来源写法**与 `skill_install` 同一套识别（`skills/source.ts` 的 `detectSource`）：`https://host/owner/repo`、`owner/repo`（补成 github.com）、`host/owner/repo@分支或标签`，一律走 https，**不许带用户名口令**（地址会存进仓库配置并显示在界面上）。应用是仓库根，不支持子目录。`ref` 省略 = 默认分支并跟踪它；写分支同理；写标签 = 固定在这个版本，不提供更新；不支持提交号。
+- **安装 = clone**：应用目录就是这份克隆，`origin` 指向来源，历史是上游的历史加这台机器上的修改，所以安装更像 fork。克隆不拉子模块（上游的钩子 git 本来就不传）；之后的目录与登记过来的应用没有区别（同一个 `AppService.install` 核心：换位、端口、落库，不再 `init`）。
+- **来源怎么记：不加字段。** 来源就是应用仓库里 git 自己记着的 `origin` 远端与跟踪分支，界面与状态文件读它（`AppView.source = { url, branch, commit }`，本机创建的没有 `origin`，为 null）。不写进 `app.yaml`：它是随应用被分享的文件，写进去的来源一转手就是错的；不进库：库里的 `origin` 说的是「谁在这台 Server 上建的它」，与「从哪来」是两件事，混在一起两边都说不清，而且加列要动三处迁移，git 已经有这个概念。
+- **安装流程：预览 → 确认 → 安装**，确认的内容必须是真正会执行的内容：
+  1. **预览**（`previewInstall`）：浅克隆到 `apps/.staging-*`，跑登记同一套检查（`inspectDraft`：两个声明文件、`.gitignore`、static 页面、符号链接、条目数与大小），另外三条——被 git 跟踪的文件不许落在文件集的排除范围里（`data/`、`.env`、`node_modules/` 等：否则绕过大小限制，还会把别人的数据与密钥当成这台机器的）、名字没被占用、`origin` 是 https。返回名称、描述、类型、构建命令、启动命令与目录、环境变量名（明文 / 密码库）、健康检查、来源、提交号、文件数与大小。用完即删。
+  2. **确认**：界面弹窗与 agent 的批准卡片写同一份内容，并写明构建与启动命令会以 Server 的用户身份在这台机器上执行，与 MCP、dynamic 应用登记同一个信任模型；密码库引用的变量这台机器上不一定有，列名字，由用户自己补。
+  3. **安装**（`installFromSource`）：全量克隆，`HEAD` 必须等于用户看过的提交号（上游期间动了就 409 `source_changed`，重新预览），按预览同一套检查再过一遍，然后走 `install` 核心；安装后后台首次 apply，与 `app_register` 一样等首次结论。装它的会话（或界面）获得修改该应用的授权。
+- **更新 = 拉新（fetch + merge）**，而不是覆盖：
+  - **检查**（`checkUpdate`，界面打开详情时调一次，另有「检查更新」按钮）：先把没提交的改动记成提交，`git fetch origin`，给出上游新提交（最多 50 条）、本地领先的提交数（用户与 agent 的修改）、变动文件数、清单里变了的命令（`build` / `start` / `cwd` / `env` / `health` 逐项旧 → 新，没变的不列）、是否在合并中与仍有冲突的文件。固定在标签的与本机创建的应用没有更新。
+  - **更新**（`update`，带用户看过的上游提交号 `to`，与此刻上游尖端不符 409 `source_changed`）：`git merge`。无冲突：合并后把预览那套检查再过一遍（上游可能新加符号链接、改坏清单），不合格就回到合并前并报原因，合格则 apply（构建 + 重启）给结论；本地没有修改时就是快进。有冲突：合并停在半途，工作区里是带标记的文件。
+  - **合并中的约束**（`.git/MERGE_HEAD` 存在即是）：自动提交暂停（否则会把冲突标记提交进去），回退与 `apply` 拒绝（`apply` 回 `failed/manifest`，说明有更新在等解决），**正在运行的程序不动**，状态里带 `update.merging` 与冲突文件。
+  - **冲突交给 agent**：它经 `ys` 改文件消掉标记（它不自己跑 git），再调 `app_update` 的 `finish`：校验冲突文件里已无标记，提交合并，重过检查并 apply；或 `abort` 放弃，回到合并前，一切如旧。界面在合并中给出提示、「让 agent 处理」与「放弃更新」。
+  - **两个渠道，同一台状态机**：界面「更新」（弹窗展示检查结果，确认后更新；遇冲突转「让 agent 处理」）；「让 agent 更新」（新建会话、先领授权、草稿让它读状态文件并调 `app_update`）。agent 也可以自己提出更新，`pull` 要用户批准，卡片内容与弹窗一致。
+- **工具**（自动化组，无人值守不提供）：`app_install { source, ref? }`（批准）；`app_update { name, action: pull | finish | abort }`（`pull` 批准；`finish`、`abort` 只要求本会话已有该应用的写授权，不问）。
+- **接口**：`POST /apps/install/preview`、`POST /apps/install`、`POST /apps/:名/update/check`、`POST /apps/:名/update`、`POST /apps/:名/update/abort`。安装与更新的确认都带提交号，服务端不留预览状态。
+- **镜像与失败提示**：克隆与拉新都走本机的 git，所以镜像用 git 自己的 `url.<镜像>.insteadOf`（Server 用户的 gitconfig，或 `GIT_CONFIG_COUNT` 一组环境变量），不另设开关；失败时报出失败的地址、原因分类（连不上 / 不存在 / 超时），并写明这个办法。
+- **前提**：Server 所在的机器要有 `git`（装包部署的机器有；Docker 镜像的第一个 `apt-get install` 里已加，`scripts/smoke-image.sh` 断言镜像里有它）。没有 `git` 时克隆失败，错误原样报出，不退化。
+- **不做**：私有仓库、npm 来源、发布、子目录、更新的自动检查与推送、应用之间的依赖、更新时对新增 `secret` 变量的专门提示（预览里列名字而已）。
+
+## 9. 未实现与未决
+
+- **验收到什么程度**：server 与 web 的单测、集成测试（`apps/process-app.test.ts` 起真 node 进程经转发端口访问，覆盖构建、就绪、健康、重启）、真机脚本 `scripts/verify-app-lifecycle.mjs`（创建与登记、经 ys 改页面与历史、任务挂靠与 `APP_DATA`、应用页与应用标签、dynamic 的构建 / 启停 / 日志 / 健康、依赖目录不带过去而由构建装、换类型、删除的 409 与取消挂靠、agent 的 `app_delete`、`app_restart` 与状态文件），浮窗的版式与关闭行为在 `scripts/verify-apps.mjs`；**安装与更新**在 `scripts/verify-app-share.mjs`（20 项：界面安装的预览与确认、上游新提交的检查与更新、本机改过后停在冲突上与放弃、agent 的 `app_update` pull / finish 与 `app_install`、固定标签、预览之后上游又动了、同名 409；上游是本机 git 仓库，经 `GIT_CONFIG_*` 的 `url.<…>.insteadOf` 改写，所以镜像办法也验了）。**没有验过**：真实模型按 skill 创建应用、改完调 `app_restart` 的行为与质量，以及用 `app_install` / `app_update` 的行为（含冲突解决得好不好）；真实远端（https、慢网络与超时、托管站的 404 文案）与真实私有仓库（不支持）；安装与更新界面没有人手点过；`app_create` / `app_restart` 的批准卡片只有单测；dynamic 应用的崩溃重启与放弃只有单测（假时钟）覆盖，没有在真机上长时间跑过；`app_stopped` 推送只验到载荷与发送调用，没在真实设备上收过；agent 浏览器看 static 应用的转发页受会话 Cookie 门限制，只有 `peek` 的冒烟信号；手机的 `/m/apps` 只有组件测试。
 - `static` 不做单页应用回落：靠前端路由深链接再刷新会得到 404；需要时在 `app.yaml` 里加一项开关，现在不做。
 - 预览标签里 HTML 文件的「预览」态是 `srcdoc`（`files.md` §1），相对链接不可用，那是另一件事，不在本文范围。
 - `dynamic` 应用的保活参数（5 次、60 秒、10 秒）、同时运行上限（8）与构建超时（15 分钟）是默认值，按实测再调。

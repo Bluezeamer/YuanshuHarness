@@ -68,14 +68,14 @@ export function useAppsHost(): AppsActions {
         navigate("/");
       },
       // 应用不属于哪个工作区：在当前工作区里新建，会话领到授权后才放进开场草稿
-      adjustApp: async (app) => {
+      adjustApp: async (app, draft) => {
         const workspaceId = current.id;
         if (!workspaceId) return "先建一个工作区，再用会话调整应用";
         try {
           const token = loadToken();
           const { id } = await createSessionWithConfig(token, { workspaceId });
           await grantApp(token, app.name, id);
-          hub.setDraft(id, adjustAppDraft(app));
+          hub.setDraft(id, draft ?? adjustAppDraft(app));
           setPending({ workspaceId, sessionId: id });
           return null;
         } catch {
