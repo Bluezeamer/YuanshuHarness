@@ -2,7 +2,7 @@ import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { uuidv7 } from "../id.js";
 import type { Db } from "./db.js";
-import { ATTACHMENT_ENV_ID, LOCAL_ENV_ID } from "./environments.js";
+import { LOCAL_ENV_ID } from "./environments.js";
 
 export const NAME_MAX = 100;
 
@@ -55,14 +55,11 @@ export function cleanName(raw: unknown): string | null {
 export class DirectoryStore {
   constructor(private readonly db: Db) {}
 
-  // 用户可见的 directory：隐藏的 attachment directory 不出现在这里（由池按工作区追加给 agent）。
   list(): Directory[] {
     return (
       this.db
-        .prepare(
-          "SELECT * FROM directories WHERE environment_id != ? ORDER BY created_at, id",
-        )
-        .all(ATTACHMENT_ENV_ID) as Row[]
+        .prepare("SELECT * FROM directories ORDER BY created_at, id")
+        .all() as Row[]
     ).map(toDirectory);
   }
 
@@ -73,17 +70,15 @@ export class DirectoryStore {
     return r && toDirectory(r);
   }
 
-  // 最早登记的 directory；会话 directory_id 为空时读作它。附件 directory 不算默认。
+  // 最早登记的 directory；会话 directory_id 为空时读作它。
   getDefault(): Directory | undefined {
     const r = this.db
-      .prepare(
-        "SELECT * FROM directories WHERE environment_id != ? ORDER BY created_at, id LIMIT 1",
-      )
-      .get(ATTACHMENT_ENV_ID) as Row | undefined;
+      .prepare("SELECT * FROM directories ORDER BY created_at, id LIMIT 1")
+      .get() as Row | undefined;
     return r && toDirectory(r);
   }
 
-  // 同一主机上名字是否已被占用（`exceptId` 排除自己，改名时用）。附件区的行不参与（它们都叫 attachment）。
+  // 同一主机上名字是否已被占用（`exceptId` 排除自己，改名时用）。
   nameTaken(environmentId: string, name: string, exceptId?: string): boolean {
     const r = this.db
       .prepare(

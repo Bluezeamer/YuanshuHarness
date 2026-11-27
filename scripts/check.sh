@@ -97,7 +97,7 @@ ALL_STAGES=(core "${VERIFY_STAGES[@]}" image)
 verify_scripts() {
   case "$1" in
     ui-settings) echo "visual settings providers variables studio remote tools defaults review-prompt plugins" ;;
-    ui-chat) echo "chat chat-scroll chat-copy foreground input jobs goal md" ;;
+    ui-chat) echo "chat chat-scroll chat-copy foreground input jobs goal schedule apps app-lifecycle md ys-host" ;;
     ui-workspace) echo "shell workspace directories terminal state tab-zoom html-preview versions" ;;
     ui-canvas) echo "canvas" ;;
     ui-mobile) echo "mobile mobile-layout devices mobile-push" ;;

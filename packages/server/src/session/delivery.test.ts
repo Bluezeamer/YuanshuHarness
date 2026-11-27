@@ -174,6 +174,6 @@ test("switch_mode 被用户拒绝：模式不变，模型看到拒绝原因", as
   const { run } = await open();
   CALLS.push({ tool: "switch_mode", args: { mode: "ReadOnly" } });
   await run("switch please", "deny");
-  expect(lastToolResult()).toContain("用户拒绝了切换模式");
+  expect(lastToolResult()).toContain("The user denied the mode switch");
   expect(toolNames()).toContain("write");
 });

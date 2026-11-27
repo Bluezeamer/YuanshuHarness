@@ -12,6 +12,7 @@ import {
 } from "react";
 import { ApiError, type Failure } from "../../api/http";
 import { getWorkspaceLayout, putWorkspaceLayout } from "../../api/workspaces";
+import { labelHosts } from "./hostLabels";
 import { type Directory, hostToneOf } from "./model/l2";
 import {
   createLayoutStore,
@@ -84,6 +85,7 @@ export interface LayoutProviderProps {
   directories: readonly Directory[] | null;
   /** 当前工作区的会话（顶层）；null = 列表还没到，此时不收敛。同样要传稳定引用 */
   sessions: readonly SessionBrief[] | null;
+  /** 主机清单；name 是连接名，Provider 按工作区换成界面上的叫法（local / server / 连接名） */
   hosts: readonly HostInfo[];
   /** 工作区的目录（id 与名称），与 directories 同序；缺省为空。调用方要传稳定引用 */
   directoryChoices?: readonly DirectoryChoice[];
@@ -105,12 +107,18 @@ export function LayoutProvider({
   workspaceId,
   directories,
   sessions,
-  hosts,
+  hosts: rawHosts,
   directoryChoices = NO_CHOICES,
   titles = NO_TITLES,
   runStates = NO_STATES,
   children,
 }: LayoutProviderProps) {
+  // 主机的叫法随工作区变：主目录所在的主机叫 local（与模型侧一致，见 hostLabels.ts）
+  const primary = directories?.[0]?.host;
+  const hosts = useMemo(
+    () => labelHosts(rawHosts, primary),
+    [rawHosts, primary],
+  );
   const hostsRef = useRef(hosts);
   hostsRef.current = hosts;
   const hostName = useMemo(

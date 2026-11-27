@@ -8,9 +8,13 @@ test("列表、对话、设置：格式化后能原样解析回来", () => {
   expect(formatRoute({ name: "list" })).toBe("/m/");
   expect(formatRoute({ name: "chat", sid: "s1" })).toBe("/m/s/s1");
   expect(formatRoute({ name: "settings" })).toBe("/m/settings");
+  expect(formatRoute({ name: "tasks" })).toBe("/m/tasks");
+  expect(formatRoute({ name: "apps" })).toBe("/m/apps");
   for (const r of [
     { name: "list" },
     { name: "chat", sid: "s 1/x" },
+    { name: "tasks" },
+    { name: "apps" },
     { name: "settings" },
   ] satisfies Route[])
     expect(roundTrip(r)).toEqual(r);

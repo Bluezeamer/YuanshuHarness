@@ -106,7 +106,7 @@ describe("命中与执行", () => {
       { ...ctx, directoryId: ws2 },
       { tool_name: "bash" },
     );
-    expect(out2.blocked).toContain(`hook「${h.name}」`);
+    expect(out2.blocked).toContain(`Hook "${h.name}"`);
   });
 
   test("全局 hook 对所有 directory 生效", async () => {
@@ -120,7 +120,7 @@ describe("命中与执行", () => {
       directoryId: null,
     });
     const out = await runtime.fire("PreToolUse", ctx, { tool_name: "bash" });
-    expect(out.blocked).toContain(`hook「${h.name}」`);
+    expect(out.blocked).toContain(`Hook "${h.name}"`);
   });
 });
 
@@ -151,7 +151,7 @@ describe("退出码与输出解释", () => {
       directoryId: null,
     });
     const out = await runtime.fire("PreToolUse", ctx, { tool_name: "bash" });
-    expect(out.blocked).toContain(`hook「${h.name}」`);
+    expect(out.blocked).toContain(`Hook "${h.name}"`);
     expect(out.blocked).toContain("禁止该操作");
     expect(audit[0]?.detail).toMatchObject({ result: "blocked" });
   });
@@ -182,7 +182,7 @@ describe("退出码与输出解释", () => {
       directoryId: null,
     });
     const out = await runtime.fire("PreToolUse", ctx, { tool_name: "bash" });
-    expect(out.blocked).toContain(`hook「${h.name}」`);
+    expect(out.blocked).toContain(`Hook "${h.name}"`);
     expect(out.blocked).toContain("不允许");
   });
 

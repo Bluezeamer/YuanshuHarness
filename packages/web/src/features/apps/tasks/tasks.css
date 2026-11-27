@@ -1,0 +1,125 @@
+/* 定时任务页：版心沿用设置页的标准件（frame.css），这里只补任务专有的几处；类名前缀 tk-。 */
+@layer components {
+  .tk-tabs {
+    margin-top: 24px;
+  }
+
+  .tk-note {
+    margin: 12px 0 0;
+  }
+
+  .tk-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tk-num {
+    width: 96px;
+  }
+
+  /* ---------- 运行记录 ---------- */
+  .tk-tbl .tk-row {
+    cursor: pointer;
+  }
+
+  .tk-tbl .tk-row > td {
+    padding: 8px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+  }
+
+  .tk-tbl .tk-row[aria-expanded="true"] > td {
+    border-bottom-color: transparent;
+    background: var(--surface-2);
+  }
+
+  .tk-tbl .tk-row:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+
+  .tk-res {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tk-sum {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tk-chev {
+    flex: none;
+    margin-left: auto;
+    color: var(--icon);
+    transition: transform var(--dur-fast) var(--ease);
+  }
+
+  .tk-row[aria-expanded="true"] .tk-chev {
+    transform: rotate(90deg);
+  }
+
+  .tk-rd {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .tk-rd p {
+    margin: 0;
+  }
+
+  .tk-rd-facts {
+    color: var(--fg-3);
+  }
+
+  .tk-rd-sum {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .tk-rd-act {
+    display: flex;
+    gap: 8px;
+  }
+
+  .tk-denials {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tk-denial {
+    padding-left: 12px;
+    border-left: 2px solid var(--warn);
+  }
+
+  .tk-denial-h {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tk-denial-t {
+    overflow-wrap: anywhere;
+  }
+
+  .tk-log {
+    max-height: 240px;
+    margin: 0;
+    padding: 8px 12px;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

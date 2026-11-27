@@ -112,7 +112,10 @@ export async function substitute(
   const hits = findPlaceholders(command, new Set(values.keys()));
   if (hits.length === 0) return { command, env: {} };
   const tree = (await getParser()).parse(command);
-  if (!tree) throw new Error("命令解析失败，无法替换隐私变量");
+  if (!tree)
+    throw new Error(
+      "The command could not be parsed, so private variables cannot be substituted.",
+    );
   try {
     const env: Record<string, string> = {};
     let out = command;

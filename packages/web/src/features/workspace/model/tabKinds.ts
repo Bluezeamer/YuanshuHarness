@@ -63,6 +63,8 @@ export const TAB_KINDS = {
     zoom: true,
   },
   canvas: { label: "画布", host: "data", sid: false, creatable: true },
+  // 从「应用」页打开：没有哪个应用可选时，「+」里建出来的空标签没有意义
+  app: { label: "应用", host: "none", sid: false, creatable: false },
 } as const satisfies Record<string, TabKind>;
 
 export type TabType = keyof typeof TAB_KINDS;

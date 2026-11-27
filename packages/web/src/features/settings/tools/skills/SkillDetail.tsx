@@ -8,6 +8,7 @@ import {
 import {
   Button,
   Chip,
+  InlineNotice,
   Menu,
   type MenuItem,
   SettingRow,
@@ -21,16 +22,15 @@ import { notify } from "../../frame/notify";
 import { SaveBar } from "../../frame/SaveBar";
 import { useDraft } from "../../frame/useDraft";
 import { EnvRow } from "../common/parts";
-import { fill, toggleEnabled, update } from "./actions";
+import { fill, toggleEnabled } from "./actions";
 import {
   DIST_TEXT,
   type Hosts,
   hostLabel,
   inSyncCount,
-  isHome,
   isTracked,
   isUpdatable,
-  originText,
+  originOf,
   pushTargets,
   type StatusKey,
   scripts,
@@ -40,6 +40,7 @@ import type { SkillsStore } from "./store";
 
 export const TONE: Record<StatusKey, "live" | "warn" | "idle"> = {
   busy: "warn",
+  missing: "warn",
   off: "idle",
   locked: "live",
   update: "warn",
@@ -48,9 +49,8 @@ export const TONE: Record<StatusKey, "live" | "warn" | "idle"> = {
   ok: "live",
 };
 
-// 环境行的状态：原件所在的环境算一致；探测不到的环境单独标出原因。
+// 环境行的状态；探测不到的环境单独标出原因。
 function envState(s: SkillView, d: DistItem) {
-  if (isHome(s, d)) return { tone: "live", text: "原件所在" } as const;
   if (d.state === "missing" && d.error)
     return { tone: "danger", text: `探测不到：${d.error}` } as const;
   if (d.state === "behind")
@@ -72,6 +72,8 @@ export interface SkillDetailProps {
   onFiles: () => void;
   onVersions: () => void;
   onRemove: () => void;
+  /** 更新到最新版；内容被改过的由页面先确认，所以这里只管触发。 */
+  onUpdate: () => void;
 }
 
 export function SkillDetail({
@@ -82,16 +84,31 @@ export function SkillDetail({
   onFiles,
   onVersions,
   onRemove,
+  onUpdate,
 }: SkillDetailProps) {
   const st = statusOf(s, busy ?? null);
-  const o = originText(s.origin, hosts);
+  const o = originOf(s, hosts);
   const targets = pushTargets(s);
   const dist = s.dist ?? [];
   const [files, setFiles] = useState<SkillFile[] | null>(null);
-  const d = useDraft<boolean>(s.scope === "global", async (draft) => {
-    const r = await store.setScope(s.name, draft ? "global" : "project");
-    return r.ok ? null : r.message;
-  });
+  // 设置：是否全局、脚本是否自动放行（只保存改了的）
+  const d = useDraft(
+    { global: s.scope === "global", trust: s.scripts === "allow" },
+    async (draft) => {
+      const r = await store.saveSettings(s.name, {
+        ...(draft.global !== (s.scope === "global")
+          ? { scope: draft.global ? ("global" as const) : ("project" as const) }
+          : {}),
+        ...(draft.trust !== (s.scripts === "allow")
+          ? { scripts: draft.trust ? ("allow" as const) : ("ask" as const) }
+          : {}),
+      });
+      return r.ok ? null : r.message;
+    },
+  );
+  // 原地登记的技能内容在环境里不能是全局；内置技能固定是全局
+  const observed = s.origin?.kind === "observed";
+  const fixedScope = observed || s.builtin;
   useBindDirty({ dirty: d.dirty, save: d.save, discard: d.discard });
 
   // hash 变了说明内容换了（更新之后），要重取文件清单
@@ -134,15 +151,21 @@ export function SkillDetail({
       onSelect: () =>
         void run(toggleEnabled(store, s), s.enabled ? "已禁用" : "已启用"),
     },
-    { id: "remove", label: "卸载", tone: "danger", onSelect: onRemove },
+    // 内置技能随包发布，不能卸载
+    ...(s.builtin
+      ? []
+      : [
+          {
+            id: "remove",
+            label: "卸载",
+            tone: "danger" as const,
+            onSelect: onRemove,
+          },
+        ]),
   ];
 
   const primary = isUpdatable(s) ? (
-    <Button
-      variant="primary"
-      disabled={busy !== undefined}
-      onClick={() => void run(update(store, s), `已更新到 ${s.latestVersion}`)}
-    >
+    <Button variant="primary" disabled={busy !== undefined} onClick={onUpdate}>
       更新到 {s.latestVersion}
     </Button>
   ) : s.enabled && targets.length > 0 ? (
@@ -172,22 +195,53 @@ export function SkillDetail({
             }
           />
 
+          {s.missing && (
+            <InlineNotice tone="warn" role="alert">
+              SKILL.md 不见了，这个技能已经退出会话。把文件放回
+              <span className="t-mono"> /skills/{s.name}/</span>
+              （经 ys 或在这里的文件里），或者卸载它。
+            </InlineNotice>
+          )}
+          {s.modified && (
+            <InlineNotice tone="info">
+              内容与从来源安装 / 更新时不同了（可能是你或 agent
+              改过）。只是提醒，不影响使用；更新会用来源的内容覆盖这些改动。
+            </InlineNotice>
+          )}
+
           <section className="st-block" aria-label="生效范围">
             <header className="st-block-h t-group">生效范围</header>
             <SettingRow
               label="对所有会话生效"
               description={
-                d.draft
-                  ? "镜像到各主机的全局技能目录，每个会话都带上，不用再勾选。"
-                  : "只在勾选了它的工作区里生效（工作区设置 · 技能与 MCP），同步进该工作区目录的项目技能目录。"
+                s.builtin
+                  ? "内置技能随包发布，对所有会话生效；不想要可以禁用。"
+                  : observed
+                    ? "原地登记的技能内容在环境里，只能在勾选了它的工作区里生效。"
+                    : d.draft.global
+                      ? "每个会话都带上，不用再勾选。内容经 ys 读取，脚本在命令里用 $YS_SKILLS 引用。"
+                      : "只在勾选了它的工作区里生效（工作区设置 · 技能与 MCP），同步进该工作区目录的项目技能目录。"
               }
             >
               <Switch
                 aria-label={`${s.name} 全局`}
-                checked={d.draft}
-                onChange={d.setDraft}
+                checked={d.draft.global}
+                disabled={fixedScope}
+                onChange={(global) => d.setDraft({ ...d.draft, global })}
               />
             </SettingRow>
+            {s.hasScripts && d.draft.global && (
+              <SettingRow
+                label="脚本不再逐次询问"
+                description="技能自带的脚本（清单里的文件、内容与库里一致）运行时直接放行；关闭后按普通命令的规则处理。"
+              >
+                <Switch
+                  aria-label={`${s.name} 脚本放行`}
+                  checked={d.draft.trust}
+                  onChange={(trust) => d.setDraft({ ...d.draft, trust })}
+                />
+              </SettingRow>
+            )}
           </section>
 
           <section className="st-block" aria-label="来源与版本">
@@ -226,7 +280,7 @@ export function SkillDetail({
             </SettingRow>
           </section>
 
-          {s.scope === "global" ? (
+          {s.scope === "global" && dist.length > 0 ? (
             <section className="st-block" aria-label="分发">
               <header className="st-block-h t-group">
                 <span>分发</span>
@@ -235,8 +289,9 @@ export function SkillDetail({
                 </span>
               </header>
               <p className="tp-note t-aux">
-                技能存放在 Server
-                的库里。会话创建与切换目录时会把用到的技能补到所在环境，这里可以提前备好。
+                内容存放在 Server 的<span className="t-mono"> ys </span>
+                里，本机直接使用。带脚本的技能在 ssh
+                主机上留一份副本（~/.ys/skills）：会话创建与执行命令前会自动补齐，这里可以提前备好。
               </p>
               <ul className="tp-envs" aria-label="各环境的分发情况">
                 {dist.map((d) => {
@@ -273,7 +328,11 @@ export function SkillDetail({
             <section className="st-block" aria-label="分发">
               <header className="st-block-h t-group">分发</header>
               <p className="tp-note t-aux">
-                项目级技能不按环境分发：会话创建与切换目录时，同步进被勾选工作区的目录。打开上面的「对所有会话生效」后，才会镜像到各主机的全局技能目录。
+                {s.scope === "global"
+                  ? s.hasScripts
+                    ? "内容经 ys 读取，本机直接使用库里的脚本；没有 ssh 主机，所以没有副本要分发。"
+                    : "纯文档技能，内容经 ys 读取，不需要分发到主机。"
+                  : "项目级技能不按环境分发：会话创建与切换目录时，同步进被勾选工作区的目录。打开上面的「对所有会话生效」后，内容经 ys 读取，脚本放在 ssh 主机的 ~/.ys/skills。"}
               </p>
             </section>
           )}

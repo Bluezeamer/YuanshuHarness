@@ -1,6 +1,19 @@
 // 推送载荷：只有事件类型、会话 id 与标题——命令与输出绝不上通知。
 // 大小压在 2 KB 内（FCM 桥接给 Firefox 的上限约 2744 字节）。
-export type PushKind = "blocked" | "error" | "done" | "resolved" | "test";
+// task_* 是定时任务的运行结果（schedule.md §8）：title 是任务名，sid 是那次运行出来的会话（脚本任务没有，为空），
+// body 是会话任务的回复开头。
+// app_stopped 是 dynamic 应用反复失败、监督器放弃了（apps.md §7）：title 是应用名，body 是最近一次失败的原因。
+export type PushKind =
+  | "blocked"
+  | "error"
+  | "done"
+  | "resolved"
+  | "test"
+  | "task_done"
+  | "task_failed"
+  | "task_denied"
+  | "task_paused"
+  | "app_stopped";
 
 export interface PushPayload {
   v: 1;
@@ -9,6 +22,7 @@ export interface PushPayload {
   title: string;
   // 同一会话的通知共用一个 tag：新的替换旧的，不叠加。
   tag: string;
+  body?: string;
 }
 
 const TITLE_MAX = 60;
@@ -33,6 +47,34 @@ export function buildPayload(
     sid,
     title: trimTitle(title),
     tag: kind === "test" ? "test" : `s:${sid}`,
+  };
+}
+
+export function buildTaskPayload(
+  kind: Extract<PushKind, `task_${string}`>,
+  task: { id: string; name: string },
+  sid: string | null,
+  body: string,
+): PushPayload {
+  return {
+    v: 1,
+    kind,
+    sid: sid ?? "",
+    title: trimTitle(task.name),
+    // 同一个任务的通知共用一个 tag：新的替换旧的
+    tag: `t:${task.id}`,
+    ...(body ? { body } : {}),
+  };
+}
+
+export function buildAppPayload(name: string, body: string): PushPayload {
+  return {
+    v: 1,
+    kind: "app_stopped",
+    sid: "",
+    title: trimTitle(name),
+    tag: `a:${name}`,
+    ...(body ? { body } : {}),
   };
 }
 

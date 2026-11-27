@@ -146,6 +146,8 @@ function parseTab(
     if (type === "preview" && raw.temp === true) tab.temp = true;
     const page = str(raw.page);
     if (type === "web" && page) tab.page = page;
+    const app = str(raw.app);
+    if (type === "app" && app) tab.app = app;
     const termId = str(raw.termId);
     if (type === "term" && termId) {
       tab.termId = termId;

@@ -172,6 +172,11 @@ const srcOf = (conf: McpConf) => {
 
 export interface FakeState {
   servers: FakeMcp[];
+  /** mcp.json 的现状；缺省没问题。 */
+  file?: {
+    broken: string | null;
+    problems: { name: string; messages: string[] }[];
+  };
   /** 名称 → 引用它的位置（改名 409 用）。 */
   refs: Record<string, McpRef[]>;
   /** 名称 → 试装失败的原因（带三步）。 */
@@ -243,12 +248,13 @@ const checkOf = (m: FakeMcp): McpCheck => {
 
 export function mcpRoutes(
   initial: FakeMcp[] = seedMcp(),
-  extra: Partial<Pick<FakeState, "refs" | "pinFails">> = {},
+  extra: Partial<Pick<FakeState, "refs" | "pinFails" | "file">> = {},
 ) {
   const state: FakeState = {
     servers: structuredClone(initial),
     refs: extra.refs ?? {},
     pinFails: extra.pinFails ?? {},
+    ...(extra.file ? { file: extra.file } : {}),
   };
   const get = (n: string) => state.servers.find((s) => s.name === n);
   const norm = (n: string) => n.toLowerCase().replace(/-/g, "_");
@@ -303,7 +309,10 @@ export function mcpRoutes(
   const route: Route = (method, full, body) => {
     const path = full.split("?")[0] ?? "";
     if (method === "GET" && path === "/api/v1/mcp")
-      return reply(200, { servers: all() });
+      return reply(200, {
+        servers: all(),
+        file: state.file ?? { broken: null, problems: [] },
+      });
     if (method === "POST" && path === "/api/v1/mcp/validate") {
       const b = body as { json: string; editing?: string };
       const r = validate(b.json, conflictOf(b.editing));
@@ -466,7 +475,7 @@ export function mcpRoutes(
 /** 挂载整页并切到 MCP 页签。 */
 export async function mountMcp(
   initial?: FakeMcp[],
-  extra?: Partial<Pick<FakeState, "refs" | "pinFails">>,
+  extra?: Partial<Pick<FakeState, "refs" | "pinFails" | "file">>,
   opts?: { autoCheck?: boolean },
 ) {
   const api = mcpRoutes(initial, extra);

@@ -37,7 +37,7 @@ test("主机选择菜单：本窗格的主机排第一并标「本窗格」，�
     .getAllByRole("menuitem")
     .filter((i) => i.textContent !== "返回类型")
     .map((i) => i.textContent);
-  expect(names).toEqual(["GPU 机本窗格", "Server"]);
+  expect(names).toEqual(["GPU 机本窗格", "local"]);
   expect(screen.getByText(/一个窗格只装一台主机/)).toBeTruthy();
   // 选择前还没有新标签
   expect(tabsIn(paneByHost("gpu"))).toHaveLength(2);
@@ -50,7 +50,7 @@ test("宿主窗格加异主机标签：右侧新建该主机的窗格，原窗�
   expect(hostsOf()).toEqual(["", "server", "gpu"]);
 
   await pickType(gpu, /终端/);
-  await click(screen.getByRole("menuitem", { name: "Server" }));
+  await click(screen.getByRole("menuitem", { name: "local" }));
 
   // 新窗格紧挨在 gpu 窗格右边，属 server，只装这一个新标签
   expect(hostsOf()).toEqual(["", "server", "gpu", "server"]);

@@ -94,6 +94,7 @@ function build(
       }) as never,
     switchSkillNotice: async () => "",
     sessionTier: () => "rules",
+    modelRefOf: () => null,
     effectiveTier: () => "rules",
     toolDescriptionOverrides: () => undefined,
     liveRender: () => null,
@@ -268,6 +269,7 @@ describe("canvas_edit 的缺省目录", () => {
         }) as never,
       switchSkillNotice: async () => "",
       sessionTier: () => "rules",
+      modelRefOf: () => null,
       effectiveTier: () => "rules",
       toolDescriptionOverrides: () => undefined,
       liveRender: () => null,
@@ -365,6 +367,7 @@ describe("canvas_edit 的缺省目录", () => {
           }) as never,
         switchSkillNotice: async () => "",
         sessionTier: () => "rules",
+        modelRefOf: () => null,
         effectiveTier: () => "rules",
         toolDescriptionOverrides: () => undefined,
         liveRender: () => null,
@@ -433,7 +436,7 @@ describe("canvas_edit 的缺省目录", () => {
       ops: [{ op: "create_canvas", name: "b" }],
     });
     expect(missing.isError).toBe(true);
-    expect(missing.content[0]?.text).toContain("画布不可用");
+    expect(missing.content[0]?.text).toContain("The canvas is not available");
     expect(missing.content[0]?.text).toContain("local:主目录");
   });
 });

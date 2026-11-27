@@ -3,6 +3,7 @@ import {
   createMcpExtension,
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
+import { appToolsExtension } from "../apps/tools.js";
 import {
   answerVerdict,
   browserTools,
@@ -31,10 +32,13 @@ import {
 } from "../permission/extension.js";
 import { Masker } from "../permission/masking.js";
 import { maskingExtension } from "../permission/masking-extension.js";
-import { runReview } from "../permission/review.js";
+import { type ReviewerFactory, runReview } from "../permission/review.js";
 import { DEFAULT_CRITERIA } from "../permission/review-policy.js";
 import type { SudoProbe } from "../permission/sudo.js";
 import type { Tier } from "../permission/tier.js";
+import type { ModelRef } from "../prompt/items.js";
+import { taskToolsExtension } from "../schedule/tools.js";
+import { skillInstallExtension } from "../skills/install-tool.js";
 import { PI_IMAGE_COMPRESSION } from "../store/defaults.js";
 import type { Directory } from "../store/directories.js";
 import {
@@ -50,6 +54,7 @@ import { teamJobView } from "../team/view.js";
 import type { NamedWorkflows } from "../workflow/named.js";
 import { workflowJobView } from "../workflow/view.js";
 import type { AddressBook } from "./address.js";
+import { appToolsDeps } from "./app-tools.js";
 import { attachmentLine } from "./attachments.js";
 import { callCaptureExtension } from "./call-capture.js";
 import { callToolExtension } from "./call-tool.js";
@@ -66,9 +71,11 @@ import type { PoolDeps, SessionEntry, SubagentHooks } from "./pool.js";
 import { promptSectionsExtension } from "./prompt-apply.js";
 import type { RenderOutput } from "./prompt-source.js";
 import type { PromptResult, PromptSpec } from "./prompts.js";
+import { requestPermissionExtension } from "./request-permission.js";
 import { todoWriteExtension } from "./session-state.js";
 import { type ModeChoice, switchModeExtension } from "./switch-mode.js";
 import { takeoverExtension } from "./takeover.js";
+import { taskToolsDeps } from "./task-tools.js";
 import { askUserExtension } from "./tools.js";
 import { transferExtension } from "./transfer-tool.js";
 import { userPromptExtension } from "./user-prompt.js";
@@ -97,6 +104,8 @@ export interface ExtensionHost {
   addressBookOf(sessionId: string): AddressBook;
   switchSkillNotice(entry: SessionEntry): Promise<string>;
   sessionTier(id: string): Tier;
+  /** 会话此刻用的模型（配置里显式选的，否则全局默认）；都没有是 null。 */
+  modelRefOf(id: string): ModelRef | null;
   /** 会话生效档与子代理派发上限取较严的一档 */
   effectiveTier(id: string, spec: SubagentSpec | undefined): Tier;
   toolDescriptionOverrides(): Record<string, string> | undefined;
@@ -143,6 +152,8 @@ export function buildExtensions(
   mcp: McpSetup | null = null,
   // 子会话的派发约束；有它就是无人值守，档位与可切换的 directory 都被收窄。
   spec?: SubagentSpec,
+  // 定时任务运行出来的会话：无人值守的根会话，没有 ask_user、switch_mode、switch_directory 与自动化组。
+  scheduled = false,
 ): ExtensionFactory[] {
   const { directories, reviewerFactory, browser } = host.deps;
   const subagentHooks = host.subagentHooks();
@@ -152,8 +163,14 @@ export function buildExtensions(
     mcpTools,
     spec,
     mcp?.servers,
+    scheduled,
   );
   host.bindDelivery(id, delivery);
+  // 定时运行的账：用户发话（转正）之后没有，恢复弹窗（schedule.md §5）
+  const runLog = () =>
+    host.entries.get(id)?.taskId != null
+      ? host.deps.denials?.forSession(id)
+      : undefined;
   // 会话当前所在的 directory：切换会改条目上的 id，创建期间条目还没有就用起始值。
   const current = (): Directory =>
     directories.get(host.entries.get(id)?.directoryId ?? ws.id) ?? ws;
@@ -211,6 +228,10 @@ export function buildExtensions(
       );
     }
   };
+  // 命令里的 $YS_SKILLS（技能脚本的位置）；没有技能库就不带
+  const skillRuntime = host.deps.skills;
+  const skillShellEnv =
+    skillRuntime && ((env: ExecEnv) => skillRuntime.shellEnv(env));
   // 文件工具与上传用的适配：env + 绝对路径 + 归属目录的 cwd。
   const locateForTool = async (
     hostName: string | undefined,
@@ -246,7 +267,11 @@ export function buildExtensions(
   // 不跟着 current() 走）。主目录不在这个会话的可见目录里（子代理在别的目录）就是拿不到。
   const canvasService = host.deps.canvas;
   const resolveCanvas = (ref?: string) => {
-    if (!canvasService) throw new CanvasError("env_unavailable", "画布不可用");
+    if (!canvasService)
+      throw new CanvasError(
+        "env_unavailable",
+        "The canvas is not available in this session.",
+      );
     let hit: Directory;
     if (ref) {
       try {
@@ -264,7 +289,7 @@ export function buildExtensions(
       if (!seen)
         throw new CanvasError(
           "env_unavailable",
-          `画布不可用：主目录 ${book.refOf(primary)} 不在这个会话的目录清单里。`,
+          `The canvas is not available: the main directory ${book.refOf(primary)} is not in this session's directory list.`,
         );
       hit = primary;
     }
@@ -321,8 +346,17 @@ export function buildExtensions(
     deliveryExtension(delivery),
     // 占位工具：新增的工具不进冻结声明，经它调用。
     callToolExtension({ callable: delivery.callable }),
+    // 被拒调用的申诉：只在定时运行里装，档位为「模型」时才由送达层启用
+    ...(scheduled
+      ? [
+          requestPermissionExtension({
+            callable: delivery.callable,
+            run: runLog,
+          }),
+        ]
+      : []),
     // 模型自己切换模式；没有可切换的模式时不启用。
-    ...(spec
+    ...(spec || scheduled
       ? []
       : [
           switchModeExtension({
@@ -342,14 +376,48 @@ export function buildExtensions(
           }),
         ]
       : []),
-    // 子会话没有弹窗，也就没有可提问的人（ADR-0010）。
-    ...(spec ? [] : [askUserExtension(ask)]),
+    // 子会话与定时运行没有弹窗，也就没有可提问的人（ADR-0010）。
+    ...(spec || scheduled ? [] : [askUserExtension(ask)]),
+    // 安装技能：改的是全局配置，只在有人能批准的根会话里提供（unit:automation，缺省开）。
+    ...(spec || scheduled || !host.deps.skillInstall
+      ? []
+      : [
+          skillInstallExtension({
+            library: host.deps.skillInstall,
+            ask,
+            // 完全允许档或工具规则放行时不问；其余每次问
+            auto: () =>
+              host.sessionTier(id) === "full" ||
+              host.deps.toolRules?.effective("skill_install")?.inside ===
+                "allow",
+            audit: (rec) =>
+              host.deps.audit?.record({
+                kind: "tool",
+                actor: rec.installed ? "agent" : "user",
+                summary: rec.summary,
+                sessionId: id,
+                detail: {
+                  op: "skill_install",
+                  target: rec.summary,
+                  result: rec.installed ? "ok" : "denied",
+                },
+              }),
+          }),
+        ]),
+    // 任务工具：同在自动化组，只在有人能批准的根会话里提供。
+    ...(spec || scheduled || !host.deps.tasks
+      ? []
+      : [taskToolsExtension(taskToolsDeps(host, id, ask))]),
+    // 应用登记：同在自动化组，只在有人能批准的根会话里提供。
+    ...(spec || scheduled || !host.deps.apps
+      ? []
+      : [appToolsExtension(appToolsDeps(host, id, ask))]),
     // 目标：续跑由驱动在空闲时注入，工具只在根会话里有（子代理本来就是做完交付）。
     ...(spec ? [] : [goalToolsExtension(() => host.entries.get(id)?.goal)]),
     // 任务清单由模型写入、落到会话状态。
     todoWriteExtension((todos) => {
       const entry = host.entries.get(id);
-      if (!entry) throw new Error("会话尚未就绪");
+      if (!entry) throw new Error("The session is not ready yet.");
       entry.state.setTodos(todos);
     }),
     routedToolsExtension(
@@ -373,6 +441,7 @@ export function buildExtensions(
           }
         : undefined,
       locateForTool,
+      skillShellEnv,
     ),
     ...(host.deps.secrets
       ? [
@@ -457,7 +526,8 @@ export function buildExtensions(
               // 工具层拿到的截图与页面图片：先进会话附件区，再按同一套压缩参数交给模型。
               saveAsset: async ({ sessionId: sid, name, bytes }) => {
                 const dirs = host.deps.attachments;
-                if (!dirs) throw new Error("附件区不可用");
+                if (!dirs)
+                  throw new Error("The attachments area is not available.");
                 return {
                   marker: attachmentLine(await dirs.save(sid, name, bytes)),
                 };
@@ -484,7 +554,8 @@ export function buildExtensions(
               }),
               saveFile: async ({ sessionId: sid, name, write }) => {
                 const dirs = host.deps.attachments;
-                if (!dirs) throw new Error("附件区不可用");
+                if (!dirs)
+                  throw new Error("The attachments area is not available.");
                 const saved = await dirs.saveFrom(sid, name, write);
                 return {
                   marker: attachmentLine(saved),
@@ -605,7 +676,7 @@ export function buildExtensions(
     // 目录：子会话只在一个目录里工作，不装 switch_directory（没有切换的工具，也不可能切）。
     directoryExtension({
       list: () => host.directoryViews(id, current().id),
-      ...(spec
+      ...(spec || scheduled
         ? {}
         : { switchTo: (ref: string) => host.switchDirectory(id, ref) }),
       takeNotice: async () => {
@@ -650,7 +721,13 @@ export function buildExtensions(
         : {}),
       // 每次工具调用即时读取：改档位/删规则立刻生效；directory 被删时按最严的一档。
       tier: () => host.effectiveTier(id, spec),
-      unattended: spec !== undefined,
+      // 定时任务会话在用户发话（转正）之后恢复弹窗，所以每次读都现取
+      get unattended() {
+        return spec !== undefined || host.entries.get(id)?.taskId != null;
+      },
+      get run() {
+        return runLog();
+      },
       ...(host.deps.collab
         ? {
             // 协作区虚拟主机的读写判定：按会话所在的那棵树，子会话只能写自己那份
@@ -665,6 +742,31 @@ export function buildExtensions(
             },
           }
         : {}),
+      ...(host.deps.ysHome ? { ysHome: host.deps.ysHome } : {}),
+      ...(skillRuntime
+        ? {
+            skillScripts: {
+              dir: (env: ExecEnv) => skillRuntime.skillsDir(env),
+              trusts: (env: ExecEnv, abs: string, sha256: string) =>
+                skillRuntime.trustsScript(env, abs, sha256),
+            },
+          }
+        : {}),
+      // ys 主机的写授权记在会话条目上（本会话内、按子树）。
+      ys: {
+        granted: (g) => host.entries.get(id)?.ysGrants.has(g) ?? false,
+        grant: (g) => {
+          host.entries.get(id)?.ysGrants.add(g);
+        },
+        ...(host.deps.apps
+          ? {
+              appExists: (name: string) =>
+                host.deps.apps?.()?.has(name) ?? false,
+              appWritten: (name: string) =>
+                host.deps.apps?.()?.touched(name, id),
+            }
+          : {}),
+      },
       // 文件工具与传输的两端都按目标地址的归属目录判（档位、规则、环境与 cwd 都按那一端）。
       locate: locateCtx,
       ask,
@@ -723,6 +825,12 @@ export function buildExtensions(
       ...(reviewerFactory
         ? {
             review: (call) => {
+              // 定时运行没配审批模型时，审核方退回会话自己的模型（schedule.md §5）
+              const factory: ReviewerFactory = (o) =>
+                reviewerFactory({
+                  ...o,
+                  ...(runLog() ? { fallbackModel: host.modelRefOf(id) } : {}),
+                });
               const entry = host.entries.get(id);
               let history: ChatEntry[] = [];
               let toolOutputs: string[] = [];
@@ -736,7 +844,7 @@ export function buildExtensions(
                 // 取不到证据就只带空证据，仍由审核方或降级兜底
               }
               return runReview(
-                reviewerFactory,
+                factory,
                 host.deps.reviewCriteria?.(host.workspaceIdOf(id)) ??
                   DEFAULT_CRITERIA,
                 call,

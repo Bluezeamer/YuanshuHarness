@@ -30,6 +30,7 @@ description: 元枢 Harness 的收尾与验收：改完代码后跑哪些检查�
 ## 已踩的坑
 
 - **`store/baseline.ts` 改了表结构，已有的数据库不会跟着变**（建表只在全新库上执行）：接口会 500（`no such table`），而且「附属功能不能让动作失败」那类把异常吞掉的写法会让录制类功能悄悄一步都不存。处理就是删数据目录重建，不写迁移（原型期的约定，见 `AGENTS.md`）。验收脚本起的是全新数据目录，测不出这一点。
+- **内置技能让每个会话都有「已加载能力」**（`yuanshu`、`yuanshu-capabilities` 全局、缺省启用）：断言技能列表条数、状态面板的块数与顺序、状态抽屉为空的脚本都要把这两个算进去（`verify-tools`、`verify-chat`、`verify-mobile` 吃过亏）。
 - **脚本里写死的计数与默认值会随功能过期**：工具总数、新装技能的默认作用域、斜杠命令清单这类写进断言的数字，改了对应功能之后要把受影响的 `verify-*.mjs` 跑一遍。每个 `verify-*.mjs` 都要归进 `check.sh` 的某个阶段（`verify_scripts`），自检会拦住漏接的；缺 Chromium 时真机验收直接失败并打印装法。
 - **测试里要建临时目录，一律走 `test/support/tmp-registry.ts` 的 `makeTmpDir`**（细节见 `ys-server`）。`/tmp` 的 inode 被残留占满时，`mkdtemp` 报 `ENOSPC`、全量测试随机失败：先 `df -i /tmp`，`check.sh` 开头在用到 85% 时会直接报错；清存量用 `scripts/clean-test-tmp.sh`（默认只列，`--yes` 才删；靠扫 `/proc`，只在 Linux 上可用）。别把 `TMPDIR` 指到仓库 `tmp/` 下绕过：要起真 Server 的用例会大面积超时，临时目录在仓库里还会让 git 类测试向上找到仓库的 `.git`。
 - 在仓库根目录跑 `npx vitest` 会扫进 `node_modules` 里的第三方测试；一律在对应包里跑，或用 `pnpm --filter`。
@@ -37,3 +38,4 @@ description: 元枢 Harness 的收尾与验收：改完代码后跑哪些检查�
 - 写文件用绝对路径：相对路径会随 shell 的当前目录漂到别的包里，单目录跑测试看不出来。
 - **前端测试要在 `engines` 声明的最低 Node（现为 22.19.0）上也跑一遍**：CI 固定这个版本，本机常是更新的。jsdom 里全局 `Blob` 是 jsdom 的，`Response.blob()`、`new Response(blob)`、`URL.createObjectURL` 在不同 Node 版本表现不同，只在新版本上绿的测试会到 CI 才红。本机没有时：`npm install --prefix <临时目录> node@22.19.0`，再用 `<临时目录>/node_modules/node/bin/node node_modules/vitest/vitest.mjs run`（只能跑 web；server 的原生模块是按本机 Node 编译的）。
 - **测试别对本机的 shell 提示符、列目录顺序、吞吐量做假设**：CI 的登录 shell 提示符带几百字符的 OSC 转义序列，`readdir` 不保证字典序，共享 runner 比开发机慢几倍。断言不变量，等待用「看到标记」而不是「看末尾 N 个字符」。
+- **新增前端顶层路由要同步加进服务端的前端路由回退**：History 路由的页面刷新或直接打开时，服务端要回 `index.html`，列表在 `server.ts` 里（现有 `/settings`、`/apps`，手机另有 `/m`）；漏了就是刷新得到 404，单测与应用内跳转都看不出，真浏览器脚本里 `page.goto` 直达那个地址才暴露。加路由时同改 `server.test.ts` 里「前端路由刷新时返回 index.html」那组用例。

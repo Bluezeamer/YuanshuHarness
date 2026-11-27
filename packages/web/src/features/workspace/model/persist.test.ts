@@ -669,4 +669,26 @@ describe("parseWindowState", () => {
     expect(b && "page" in b).toBe(false);
     expect(c && "page" in c).toBe(false);
   });
+
+  it("app 标签保留应用名，其余标签忽略", () => {
+    const st = winState(
+      {
+        list: [
+          win(
+            pane("p1", [
+              tab("t1", "app", { app: "tech-digest" }),
+              tab("t2", "web", { app: "x" }),
+              tab("t3", "app", {}),
+            ]),
+          ),
+        ],
+      },
+      undefined,
+    );
+    const [p] = panesOf(st?.list[0] as never) as Pane[];
+    const [a, b, c] = p?.tabs ?? [];
+    expect(a?.app).toBe("tech-digest");
+    expect(b && "app" in b).toBe(false);
+    expect(c && "app" in c).toBe(false);
+  });
 });

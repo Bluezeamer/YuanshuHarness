@@ -10,6 +10,7 @@ import {
   type McpEntry,
   type McpOptions,
   type McpServerMeta,
+  nameKey,
   parseMcpConfig,
 } from "../store/mcp.js";
 
@@ -81,7 +82,7 @@ function toEntries(map: Record<string, string>): McpEntry[] {
 }
 
 /** 把登记的 env / headers 还原成 JSON 里的字符串表；密码库引用写成 ${secret:id}，不泄露值。 */
-function toMap(entries: McpEntry[]): Record<string, string> {
+export function toMap(entries: McpEntry[]): Record<string, string> {
   return Object.fromEntries(
     entries.map((e) => [
       e.key,
@@ -92,9 +93,8 @@ function toMap(entries: McpEntry[]): Record<string, string> {
   );
 }
 
-/** 登记条目 → mcpServers 里的那一条（启用与暴露状态取当前值，固定版本改的 args 已在其中）。 */
-export function toConf(meta: McpServerMeta): Record<string, unknown> {
-  const c = meta.config;
+/** 连接配置 → mcpServers 条目里与连接有关的那几个键。 */
+export function connectionConf(c: McpConfig): Record<string, unknown> {
   const e: Record<string, unknown> = {};
   if (c.transport === "stdio") {
     e.command = c.command;
@@ -105,6 +105,12 @@ export function toConf(meta: McpServerMeta): Record<string, unknown> {
     e.url = c.url;
     if (c.headers.length) e.headers = toMap(c.headers);
   }
+  return e;
+}
+
+/** 登记条目 → 界面编辑器里的那一条（连接配置加库里的选项；固定版本改的 args 已在其中）。 */
+export function toConf(meta: McpServerMeta): Record<string, unknown> {
+  const e = connectionConf(meta.config);
   if (meta.timeout !== null) e.timeout = meta.timeout;
   e.exposure = meta.exposure;
   if (!meta.enabled) e.enabled = false;
@@ -120,22 +126,26 @@ export interface McpJsonDeps {
   conflict: (name: string) => string | undefined;
 }
 
-export function parseMcpJson(input: unknown, deps: McpJsonDeps): McpJsonResult {
-  const diagnostics: McpDiagnostic[] = [];
-  const error = (code: string, message: string, field?: string) =>
-    diagnostics.push({
+const sink = (out: McpDiagnostic[]) => ({
+  error: (code: string, message: string, field?: string) =>
+    out.push({
       level: "error",
       code,
       message,
       ...(field ? { field } : {}),
-    });
-  const warn = (code: string, message: string, field?: string) =>
-    diagnostics.push({
+    }),
+  warn: (code: string, message: string, field?: string) =>
+    out.push({
       level: "warning",
       code,
       message,
       ...(field ? { field } : {}),
-    });
+    }),
+});
+
+export function parseMcpJson(input: unknown, deps: McpJsonDeps): McpJsonResult {
+  const diagnostics: McpDiagnostic[] = [];
+  const { error } = sink(diagnostics);
   const fail = (): McpJsonResult => ({ ok: false, diagnostics, draft: null });
 
   let doc: unknown = input;
@@ -198,6 +208,18 @@ export function parseMcpJson(input: unknown, deps: McpJsonDeps): McpJsonResult {
     return fail();
   }
 
+  const draft = entryDraft(name, e, deps.secretExists, diagnostics);
+  return draft ? { ok: true, diagnostics, draft } : fail();
+}
+
+/** 一条 mcpServers 条目 → 草稿；诊断追加进 out（名字由调用方另校验），out 里有 error 就返回 null。 */
+function entryDraft(
+  name: string,
+  e: Record<string, unknown>,
+  secretExists: (id: string) => boolean,
+  out: McpDiagnostic[],
+): McpDraft | null {
+  const { error, warn } = sink(out);
   if (e.type === "sse")
     error("sse", "不支持 sse · 用 streamable HTTP，通常路径是 /mcp", "type");
   else if (
@@ -236,7 +258,7 @@ export function parseMcpJson(input: unknown, deps: McpJsonDeps): McpJsonResult {
     }
     const list = toEntries(raw);
     for (const it of list) {
-      if (it.secretId !== undefined && !deps.secretExists(it.secretId))
+      if (it.secretId !== undefined && !secretExists(it.secretId))
         error(
           "unknown_secret",
           `${field}.${it.key}：密码库里没有 ${it.secretId}`,
@@ -327,8 +349,7 @@ export function parseMcpJson(input: unknown, deps: McpJsonDeps): McpJsonResult {
   for (const k of Object.keys(e))
     if (!KNOWN_KEYS.has(k)) warn("unknown_key", `未知键 ${k}，已忽略`, k);
 
-  if (diagnostics.some((d) => d.level === "error") || transport === null)
-    return fail();
+  if (out.some((d) => d.level === "error") || transport === null) return null;
 
   // 通过上面的规则后，再按登记库的长度上限等限制做一遍结构校验。
   const config = parseMcpConfig(
@@ -344,31 +365,122 @@ export function parseMcpJson(input: unknown, deps: McpJsonDeps): McpJsonResult {
   );
   if (typeof config === "string") {
     error("invalid_config", config);
-    return fail();
+    return null;
   }
   return {
-    ok: true,
-    diagnostics,
-    draft: {
+    name,
+    config,
+    options: {
+      enabled: e.enabled !== false,
+      exposure: (e.exposure as Exposure | undefined) ?? "direct",
+      toolExposure,
+      timeout: typeof e.timeout === "number" ? e.timeout : null,
+      oauth: e.oauth ?? null,
+    },
+    preview: {
       name,
-      config,
-      options: {
-        enabled: e.enabled !== false,
-        exposure: (e.exposure as Exposure | undefined) ?? "direct",
-        toolExposure,
-        timeout: typeof e.timeout === "number" ? e.timeout : null,
-        oauth: e.oauth ?? null,
-      },
-      preview: {
-        name,
-        transport,
-        target:
-          config.transport === "stdio"
-            ? [config.command, ...config.args].join(" ")
-            : config.url,
-        envCount: env.length,
-        headerCount: headers.length,
-      },
+      transport,
+      target:
+        config.transport === "stdio"
+          ? [config.command, ...config.args].join(" ")
+          : config.url,
+      envCount: env.length,
+      headerCount: headers.length,
     },
   };
+}
+
+// ---- mcp.json 整个文件（ys-home.md §5）：每条独立校验，一条坏了不连累其余 ----
+
+/** 这些选项存在库里（审批档、暴露方式、超时……），不写进 mcp.json；文件里出现只提示、不采用。 */
+const OPTION_KEYS = [
+  "timeout",
+  "enabled",
+  "exposure",
+  "toolExposure",
+  "oauth",
+] as const;
+
+export interface McpFileEntry {
+  name: string;
+  config: McpConfig;
+  /** 不影响加载的提示（未知键、被忽略的选项）。 */
+  warnings: string[];
+}
+
+export interface McpFileProblem {
+  name: string;
+  messages: string[];
+}
+
+export interface McpFileParsed {
+  /** 整个文件读不了（JSON 不合法、顶层形状不对）；此时 entries 与 problems 都是空的。 */
+  broken: string | null;
+  entries: McpFileEntry[];
+  problems: McpFileProblem[];
+}
+
+const BROKEN: McpFileParsed = { broken: null, entries: [], problems: [] };
+
+export function parseMcpFile(
+  text: string,
+  secretExists: (id: string) => boolean,
+): McpFileParsed {
+  // 空文件不当成「没有服务」：写到一半、被截断都会是这个样子，当成空配置会把登记与工作区分配清掉
+  if (text.trim() === "")
+    return {
+      ...BROKEN,
+      broken: 'The file is empty. To have no servers, write {"mcpServers": {}}',
+    };
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch (e) {
+    return {
+      ...BROKEN,
+      broken: `Not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
+    };
+  }
+  if (!isObject(doc) || !isObject(doc.mcpServers))
+    return {
+      ...BROKEN,
+      broken: 'The top level must be {"mcpServers": {"<name>": {…}}}',
+    };
+  const entries: McpFileEntry[] = [];
+  const problems: McpFileProblem[] = [];
+  const seen = new Map<string, string>();
+  for (const [name, e] of Object.entries(doc.mcpServers)) {
+    const out: McpDiagnostic[] = [];
+    const { error } = sink(out);
+    const twin = seen.get(nameKey(name));
+    if (!MCP_NAME_RE.test(name))
+      error("invalid_name", "名称只能用字母、数字、_ 和 -，1–32 位", "name");
+    else if (twin !== undefined)
+      error("name_exists", `与 ${twin} 重名（- 与 _ 视为相同，不分大小写）`);
+    else seen.set(nameKey(name), name);
+    let draft: McpDraft | null = null;
+    if (isObject(e)) draft = entryDraft(name, e, secretExists, out);
+    else error("entry_not_object", "条目要是对象");
+    if (draft === null || out.some((d) => d.level === "error")) {
+      problems.push({
+        name,
+        messages: out.filter((d) => d.level === "error").map((d) => d.message),
+      });
+      continue;
+    }
+    const ignored = OPTION_KEYS.filter(
+      (k) => (e as Record<string, unknown>)[k] !== undefined,
+    );
+    entries.push({
+      name,
+      config: draft.config,
+      warnings: [
+        ...out.map((d) => d.message),
+        ...(ignored.length
+          ? [`${ignored.join(" / ")} 存在库里，不写进 mcp.json，已忽略`]
+          : []),
+      ],
+    });
+  }
+  return { broken: null, entries, problems };
 }

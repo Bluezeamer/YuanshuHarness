@@ -10,7 +10,7 @@ import {
 } from "../../test/support/stub.js";
 import type { Goal } from "../store/session-state.js";
 import { SessionStateStore } from "../store/session-state.js";
-import { AttachmentDirectories } from "./attachments.js";
+import { AttachmentArea } from "./attachments.js";
 import type { SessionPool } from "./pool.js";
 
 // 合法的 1x1 PNG：模型要能真的把它序列化成图片输入。
@@ -284,8 +284,7 @@ test("注入后立即反复检查续跑，同一时刻只注入一条", async ()
 // 带附件的目标：第一轮把图片交给模型，之后只带标记行；换附件后下一轮再带一次图。
 test("目标带图片：第一轮请求里有图片，后续轮只有标记行；换附件后下一轮再带一次", async () => {
   const d = testData();
-  const attachments = new AttachmentDirectories(
-    d.directories,
+  const attachments = new AttachmentArea(
     d.dir,
     (sessionId) => pool?.workspaceIdOf(sessionId) ?? sessionId,
   );
@@ -316,7 +315,9 @@ test("目标带图片：第一轮请求里有图片，后续轮只有标记行�
     }[]
   ).at(-1);
   expect(JSON.stringify(last)).not.toContain("data:image/png;base64,");
-  expect(JSON.stringify(last)).toContain("[attach_file] attachment:");
+  expect(JSON.stringify(last)).toContain(
+    '[attach_file] host=\\"ys\\" path=\\"/attachments/',
+  );
 
   // 换附件：先暂停，免得自动续跑抢在改动前面；改完继续，下一轮再带一次图
   await entry.goal.pause();

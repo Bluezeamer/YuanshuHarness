@@ -133,7 +133,11 @@ export async function readEnvSkillDir(
         const st = await env.lstat(full);
         if (!st?.isFile) continue;
         if (st.size > FILE_MAX) throw new Error(`${r} 超过单文件大小上限`);
-        out.push({ path: r, content: await env.readFile(full) });
+        out.push({
+          path: r,
+          content: await env.readFile(full),
+          mode: st.mode & 0o777,
+        });
         const big = sizeProblem(out);
         if (big) throw new Error(big);
       }

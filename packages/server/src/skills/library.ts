@@ -4,11 +4,12 @@
 import { statSync } from "node:fs";
 import type { EnvHub } from "../env/hub.js";
 import type { ExecEnv } from "../env/types.js";
+import { BUILTIN_SKILL_PREFIX, isBuiltinSkill } from "../env/ys-map.js";
 import { pathOf } from "../permission/paths.js";
 import type { CapabilityStore } from "../store/capabilities.js";
 import type { DirectoryStore } from "../store/directories.js";
 import type { Environment, EnvironmentStore } from "../store/environments.js";
-import type { SkillRecord, SkillStore } from "../store/skills.js";
+import type { SkillRecord, SkillScope, SkillStore } from "../store/skills.js";
 import type { WorkspaceDirectoryStore } from "../store/workspace-directories.js";
 import {
   type DistItem,
@@ -25,9 +26,12 @@ import {
   type SkillFetcher,
 } from "./fetch.js";
 import {
+  type DirSource,
+  type GitSource,
   isSafeRef,
   isTracked,
   NPM_VERSION_RE,
+  type NpmSource,
   type ParsedInstall,
   parseInstallSource,
   SKILL_NAME_RE,
@@ -41,7 +45,14 @@ import {
   type SkillFile,
   safeRelPath,
 } from "./spec.js";
-import { readManifest, type SyncInput, syncSkills, targetDir } from "./sync.js";
+import {
+  hostSkillsDir,
+  needsCopy,
+  readManifest,
+  type SyncInput,
+  syncGlobalCopies,
+  targetDir,
+} from "./sync.js";
 import {
   type BatchAction,
   type BatchItem,
@@ -52,6 +63,14 @@ import {
   SkillError,
   type UninstallResult,
 } from "./view.js";
+
+/** 已取回、校验过名字、还没入库的技能。 */
+export interface PreparedInstall {
+  name: string;
+  version: string | null;
+  files: FoundSkill["files"];
+  origin: NpmSource | GitSource | DirSource;
+}
 
 export interface LibraryDeps {
   skills: SkillStore;
@@ -84,27 +103,53 @@ export class SkillLibrary {
 
   // ---- 安装 ----
 
+  // 界面安装：新装默认项目级（要不要全局由用户在详情页定）。
   async install(raw: unknown): Promise<SkillRecord> {
+    const p = this.parse(raw);
+    if (p.source.kind === "observed") return this.installObserved(p);
+    return this.commit(await this.prepareFrom(p), "project");
+  }
+
+  private parse(raw: unknown): ParsedInstall {
     const parsed = parseInstallSource(raw);
     if (!parsed.ok) throw new SkillError("invalid_source", parsed.message);
-    const p = parsed.value;
-    if (p.source.kind === "observed") return this.installObserved(p);
+    return parsed.value;
+  }
+
+  /** 取回并校验名字，但还没入库：skill_install 要先把内容给用户看，批准了才 commit。原地登记不走这里。 */
+  async prepare(raw: unknown): Promise<PreparedInstall> {
+    const p = this.parse(raw);
+    if (p.source.kind === "observed")
+      throw new SkillError("invalid_source", "原地登记的技能只能在设置里安装");
+    return await this.prepareFrom(p);
+  }
+
+  private async prepareFrom(p: ParsedInstall): Promise<PreparedInstall> {
+    if (p.source.kind === "observed") throw new Error("unreachable");
     const { found, version } = await this.obtain(p);
     this.assertName(found.name);
-    const { skills } = this.deps;
-    const origin = p.source;
-    const r = skills.create(
-      found.name,
-      "project",
-      sourceLabel(origin),
-      found.files,
-      { version, origin },
+    return { name: found.name, version, files: found.files, origin: p.source };
+  }
+
+  /** 取回的内容入库。 */
+  commit(prep: PreparedInstall, scope: SkillScope): SkillRecord {
+    const r = this.deps.skills.create(
+      prep.name,
+      scope,
+      sourceLabel(prep.origin),
+      prep.files,
+      { version: prep.version, origin: prep.origin },
     );
     if (!r.ok) throw new SkillError("invalid_skill", r.error);
     return r.value;
   }
 
   private assertName(name: string): void {
+    if (isBuiltinSkill(name))
+      throw new SkillError(
+        "reserved_name",
+        `技能名称「${name}」以 ${BUILTIN_SKILL_PREFIX} 开头，这个前缀保留给内置技能`,
+      );
     if (!SKILL_NAME_RE.test(name))
       throw new SkillError(
         "invalid_name",
@@ -390,7 +435,7 @@ export class SkillLibrary {
     return out;
   }
 
-  // 该技能在某台环境上应有副本的目录：全局技能在用户目录，项目级在被分配工作区的目录里。
+  // 该技能在某台环境上应有副本的目录：全局技能在 ssh 主机的 ~/.ys/skills，项目级在被分配工作区的目录里。
   private dirsOn(
     rec: SkillRecord,
     e: ExecEnv,
@@ -399,21 +444,22 @@ export class SkillLibrary {
     assigned: Map<string, string[]>,
   ): string[] {
     if (rec.scope === "global")
-      return [targetDir(e, home, home, "global", rec.name)];
+      return [pathOf(e).join(hostSkillsDir(e, home), rec.name)];
     const ids = new Set(assigned.get(rec.name) ?? []);
     return this.deps.directories
       .list()
       .filter((w) => w.environmentId === hostId && ids.has(w.id))
-      .map((w) => targetDir(e, home, w.path, "project", rec.name));
+      .map((w) => targetDir(e, w.path, rec.name));
   }
 
   // 各技能在各环境上的副本状态；环境之间并行，单台探测不到时该环境标 missing 并带原因。
-  // 项目级技能随会话同步进被勾选工作区的目录，不按环境分发，所以不探测、状态为空。
+  // 只有带脚本 / 资源的全局技能在 ssh 主机上有副本；纯文档的全局技能经 ys 读、本机直接用 ysHome，
+  // 项目级技能随会话同步进被勾选工作区的目录，都不按环境分发，所以不探测、状态为空。
   async distribution(all: SkillRecord[]): Promise<Map<string, DistItem[]>> {
     const out = new Map<string, DistItem[]>(all.map((r) => [r.name, []]));
-    const recs = all.filter((r) => r.scope === "global");
+    const recs = all.filter((r) => r.scope === "global" && needsCopy(r.files));
     if (recs.length === 0) return out;
-    const hosts = this.deps.environments.list();
+    const hosts = this.deps.environments.list().filter((h) => h.kind === "ssh");
     const assigned = this.assignments();
     const probed = await Promise.all(
       hosts.map(async (h): Promise<DistItem[] | string> => {
@@ -494,16 +540,19 @@ export class SkillLibrary {
     const input = await this.loadInput(rec);
     return Promise.all(
       [...new Set(hostIds)].map(async (hostId): Promise<PushResult> => {
-        if (rec.origin?.kind === "observed" && rec.origin.hostId === hostId)
-          return {
-            hostId,
-            status: "unchanged",
-            message: "原件所在环境，无需分发",
-          };
         try {
           const env = this.envOf(hostId);
+          if (env.kind !== "ssh" || !needsCopy(input.files))
+            return {
+              hostId,
+              status: "unchanged",
+              message:
+                env.kind !== "ssh"
+                  ? "本机直接使用 ys 里的技能，无需分发"
+                  : "纯文档技能经 ys 读取，无需分发",
+            };
           const [item] = await timed(
-            syncSkills(env, null, [input]),
+            syncGlobalCopies(env, [input]),
             this.pushMs,
             "分发",
           );
@@ -565,6 +614,12 @@ export class SkillLibrary {
   // 卸载：清理库分发到各环境的副本，再从库移除；observed 的原件不动。
   async uninstall(name: string): Promise<UninstallResult> {
     const rec = this.must(name);
+    if (rec.source === "builtin")
+      throw new SkillError(
+        "builtin",
+        "内置技能随包发布，不能卸载；可以在设置里禁用",
+        409,
+      );
     const assigned = this.assignments();
     const cleaned: string[] = [];
     const failed: { hostId: string; message: string }[] = [];

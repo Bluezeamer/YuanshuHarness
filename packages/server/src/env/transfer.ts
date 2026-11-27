@@ -64,20 +64,29 @@ export async function transfer(
     overwrite?: boolean;
     signal?: AbortSignal;
     onProgress?: (p: TransferProgress) => void;
+    /** 复制目录时整个不遍历、不计数、不拷贝的条目：rel 是相对源根的 posix 路径。 */
+    skip?: (rel: string, isDirectory: boolean) => boolean;
   } = {},
 ): Promise<TransferResult> {
   const sp = pathOf(src.env);
   const dp = pathOf(dst.env);
   // lstat：顶层源与目标根不跟随链接，否则会读/写到链接指向的别处
   const st = await src.env.lstat(src.path);
-  if (!st) throw new TransferError("src_missing", `源不存在：${src.path}`);
+  if (!st)
+    throw new TransferError(
+      "src_missing",
+      `Source does not exist: ${src.path}`,
+    );
   if (st.isSymlink)
-    throw new TransferError("bad_request", `源是符号链接，不复制：${src.path}`);
+    throw new TransferError(
+      "bad_request",
+      `Source is a symbolic link, not copied: ${src.path}`,
+    );
   const dstStat = await dst.env.lstat(dst.path);
   if (dstStat?.isSymlink)
     throw new TransferError(
       "conflict",
-      `目标是符号链接，拒绝写入：${dst.path}`,
+      `Destination is a symbolic link, refusing to write: ${dst.path}`,
     );
 
   const items: Item[] = [];
@@ -93,10 +102,20 @@ export async function transfer(
     dirs.set(dp.dirname(to), undefined);
   } else if (st.isDirectory) {
     if (dstStat && !dstStat.isDirectory)
-      throw new TransferError("conflict", `目标已存在且不是目录：${dst.path}`);
+      throw new TransferError(
+        "conflict",
+        `Destination already exists and is not a directory: ${dst.path}`,
+      );
     dirs.set(dst.path, st.mode);
-    const walk = async (from: string, to: string): Promise<void> => {
+    const walk = async (
+      from: string,
+      to: string,
+      rel: string,
+    ): Promise<void> => {
       for (const e of await src.env.readdir(from)) {
+        const here = rel === "" ? e.name : `${rel}/${e.name}`;
+        // 先问过滤：被排除的条目整个不碰，符号链接也不算问题
+        if (opts.skip?.(here, e.isDirectory)) continue;
         if (e.isSymlink) {
           skippedLinks++;
           continue;
@@ -110,31 +129,37 @@ export async function transfer(
         }
         if (e.isDirectory) {
           dirs.set(t, es.mode);
-          await walk(f, t);
+          await walk(f, t, here);
         } else items.push({ from: f, to: t, mode: es.mode });
         if (items.length + dirs.size > TRANSFER_MAX_ENTRIES)
           throw new TransferError(
             "bad_request",
-            `条目超过 ${TRANSFER_MAX_ENTRIES}，请拆分后传输`,
+            `More than ${TRANSFER_MAX_ENTRIES} entries; split the transfer into several calls`,
           );
       }
     };
-    await walk(src.path, dst.path);
+    await walk(src.path, dst.path, "");
   } else {
-    throw new TransferError("bad_request", `不支持的源类型：${src.path}`);
+    throw new TransferError(
+      "bad_request",
+      `Unsupported source type: ${src.path}`,
+    );
   }
 
   const clash: string[] = [];
   for (const it of items) {
     const ex = await dst.env.lstat(it.to);
     if (ex?.isSymlink)
-      throw new TransferError("conflict", `目标是符号链接，拒绝写入：${it.to}`);
+      throw new TransferError(
+        "conflict",
+        `Destination is a symbolic link, refusing to write: ${it.to}`,
+      );
     if (ex && !opts.overwrite) clash.push(it.to);
   }
   if (clash.length > 0)
     throw new TransferError(
       "conflict",
-      `目标已存在 ${clash.length} 个文件：${clash.slice(0, CONFLICT_SHOW).join("、")}${clash.length > CONFLICT_SHOW ? " 等" : ""}`,
+      `${clash.length} files already exist at the destination: ${clash.slice(0, CONFLICT_SHOW).join(", ")}${clash.length > CONFLICT_SHOW ? " and more" : ""}`,
     );
 
   for (const [d, mode] of dirs)
@@ -194,10 +219,10 @@ export async function transfer(
     } catch (err) {
       if (opts.signal?.aborted) throw err;
       const n = completed.length;
-      const shown = completed.slice(0, CONFLICT_SHOW).join("、");
+      const shown = completed.slice(0, CONFLICT_SHOW).join(", ");
       throw new TransferError(
         "copy_failed",
-        `复制失败：${it.from} → ${it.to}（${err instanceof Error ? err.message : String(err)}）。已完成 ${n} 个文件，未回滚${n > 0 ? `：${shown}${n > CONFLICT_SHOW ? " 等" : ""}` : ""}`,
+        `Copy failed: ${it.from} -> ${it.to} (${err instanceof Error ? err.message : String(err)}). ${n} files were already copied and were not rolled back${n > 0 ? `: ${shown}${n > CONFLICT_SHOW ? " and more" : ""}` : ""}`,
         completed,
       );
     }

@@ -136,18 +136,20 @@ export function watchNetwork(page: Page, max = 500): NetworkWatch {
     if (entry.failure !== null)
       return {
         ok: false,
-        reason: `请求失败了（${entry.failure}），没有响应体`,
+        reason: `The request failed (${entry.failure}), there is no response body`,
       };
     if (entry.status === null)
-      return { ok: false, reason: "请求还没有响应（pending）" };
+      return { ok: false, reason: "The request has no response yet (pending)" };
     // 必须早于 response.body()：没结束的响应（流式 / SSE）上它会一直等到结束。
     if (entry.ms === null)
       return {
         ok: false,
-        reason: "响应还没传完（可能是流式连接），等它结束后再取",
+        reason:
+          "The response has not finished arriving (possibly a streaming connection); fetch it after it ends",
       };
     const res = await req.response().catch(() => null);
-    if (res === null) return { ok: false, reason: "请求还没有响应（pending）" };
+    if (res === null)
+      return { ok: false, reason: "The request has no response yet (pending)" };
     try {
       return {
         ok: true,
@@ -158,7 +160,7 @@ export function watchNetwork(page: Page, max = 500): NetworkWatch {
       // 重定向的响应、导航后被浏览器回收的资源都会在这里抛：如实给出原因。
       const line =
         err instanceof Error ? err.message.split("\n")[0] : String(err);
-      return { ok: false, reason: line || "取不到响应体" };
+      return { ok: false, reason: line || "Cannot get the response body" };
     }
   };
 
@@ -197,10 +199,14 @@ export function watchNetwork(page: Page, max = 500): NetworkWatch {
       if (!entry) return null;
       const req = live.get(id);
       if (req === undefined)
-        return { ok: false, reason: "WebSocket 没有可读的请求体与响应体" };
+        return {
+          ok: false,
+          reason: "A WebSocket has no readable request or response body",
+        };
       if (which === "request") {
         const bytes = req.postDataBuffer();
-        if (bytes === null) return { ok: false, reason: "这个请求没有请求体" };
+        if (bytes === null)
+          return { ok: false, reason: "This request has no request body" };
         const headers = await headersOf(req, entry.status !== null);
         return { ok: true, mime: mimeOf(headers), bytes };
       }

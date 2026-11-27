@@ -28,7 +28,7 @@ test("首次载入按工作区目录生成默认窗口：每台主机一个窗�
 test("窗格头显示主机展示名，窗格 aria-label 带主机名", async () => {
   await mount();
   expect(screen.getByRole("region", { name: "窗格 · GPU 机" })).toBeTruthy();
-  expect(screen.getByRole("region", { name: "窗格 · Server" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "窗格 · local" })).toBeTruthy();
 });
 
 const selectedIndex = (pane: HTMLElement) =>

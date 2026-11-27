@@ -4,6 +4,7 @@ export type Route =
   | { name: "workspace" }
   | { name: "capabilities" }
   | { name: "settings"; page?: string }
+  | { name: "apps"; page?: string }
   | { name: "preview" }
   | { name: "session"; id: string }
   | { name: "notfound" };
@@ -18,6 +19,11 @@ export function parseRoute(pathname: string): Route {
     return s[1]
       ? { name: "settings", page: decodeURIComponent(s[1]) }
       : { name: "settings" };
+  const a = /^\/apps(?:\/([^/]+))?$/.exec(p);
+  if (a)
+    return a[1]
+      ? { name: "apps", page: decodeURIComponent(a[1]) }
+      : { name: "apps" };
   if (p === "/preview") return { name: "preview" };
   const m = /^\/sessions\/([^/]+)$/.exec(p);
   if (m) return { name: "session", id: decodeURIComponent(m[1] as string) };

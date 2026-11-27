@@ -13,6 +13,7 @@ import Fastify, {
 } from "fastify";
 import { agentSettingsApi } from "./api/agent-settings.js";
 import { agentsMdApi } from "./api/agents-md.js";
+import { appsApi } from "./api/apps.js";
 import { attachmentsApi } from "./api/attachments.js";
 import { auditApi } from "./api/audit.js";
 import { browserApi } from "./api/browser.js";
@@ -46,6 +47,7 @@ import { sessionDirectoriesApi } from "./api/session-directories.js";
 import { DEFAULTS, sessionsApi } from "./api/sessions.js";
 import { skillsApi } from "./api/skills.js";
 import { studioApi } from "./api/studio.js";
+import { tasksApi } from "./api/tasks.js";
 import { teamApi } from "./api/team.js";
 import { terminalsApi } from "./api/terminals.js";
 import { toolsApi } from "./api/tools.js";
@@ -55,6 +57,10 @@ import { variablesApi } from "./api/variables.js";
 import { registerWorkspaceCapabilityRoutes } from "./api/workspace-capabilities.js";
 import { workspaceGroupsApi } from "./api/workspace-groups.js";
 import { workspacesApi } from "./api/workspaces.js";
+import { appLaunch } from "./apps/launch.js";
+import { freeLoopbackPort, ProcessSupervisor } from "./apps/process.js";
+import { AppService } from "./apps/service.js";
+import { ysAppHooks } from "./apps/ys-hooks.js";
 import {
   authOf,
   clearCookie,
@@ -83,8 +89,11 @@ import { prepareDataDir } from "./data-dir.js";
 import { DeviceConnections } from "./devices/connections.js";
 import { PairingCodes } from "./devices/pairing.js";
 import { EnvHub } from "./env/hub.js";
+import type { ExecEnv } from "./env/types.js";
+import { mergeYsHooks, YsEnv } from "./env/ys-env.js";
 import { createForwardAuthorizer } from "./forward/authorize.js";
 import { createForwardHandler } from "./forward/handler.js";
+import { createListen } from "./forward/listener.js";
 import {
   createForwardService,
   type ForwardService,
@@ -92,10 +101,14 @@ import {
 import { GitStatusService } from "./git/status.js";
 import { HookRuntime } from "./hooks/runtime.js";
 import { JobManager } from "./job/manager.js";
+import { McpFile } from "./mcp/file.js";
 import { McpRuntime } from "./mcp/runtime.js";
+import { renderMcpStatus } from "./mcp/status-file.js";
+import { ysMcpHooks } from "./mcp/ys-sync.js";
 import { Masker } from "./permission/masking.js";
 import type { ReviewerFactory } from "./permission/review.js";
 import { resolveCriteria } from "./permission/review-policy.js";
+import { DenialLog } from "./permission/scheduled.js";
 import { PluginRuntime } from "./plugins/runtime.js";
 import { ensureBuiltinAgents } from "./prompt/builtin-agents.js";
 import { Catalog } from "./provider/catalog.js";
@@ -105,10 +118,16 @@ import { ModelResolver } from "./provider/resolve.js";
 import { PushNotifier } from "./push/notifier.js";
 import { createSender, type PushSender } from "./push/sender.js";
 import { loadVapid } from "./push/vapid.js";
+import { Retention } from "./schedule/retention.js";
+import { scriptRunner } from "./schedule/run-script.js";
+import { SessionRunner } from "./schedule/run-session.js";
+import { wakeRunner } from "./schedule/run-wake.js";
+import { TaskScheduler } from "./schedule/scheduler.js";
+import { TaskService } from "./schedule/service.js";
 import { AgentSettingsFile } from "./session/agent-settings.js";
 import { readAgentsFiles } from "./session/agents-md.js";
 import { GlobalAgentsMdFile } from "./session/agents-md-presets.js";
-import { AttachmentDirectories } from "./session/attachments.js";
+import { AttachmentArea } from "./session/attachments.js";
 import { createAuxRunner } from "./session/aux.js";
 import { DirectoryResolver } from "./session/directory-resolver.js";
 import type { ImageResize } from "./session/image-compression.js";
@@ -123,6 +142,8 @@ import { WorkspaceService } from "./session/workspaces.js";
 import { PiSkillFetcher, type SkillFetcher } from "./skills/fetch.js";
 import { SkillLibrary } from "./skills/library.js";
 import { SkillRuntime } from "./skills/runtime.js";
+import { ysSkillHooks } from "./skills/ys-sync.js";
+import { AppStore } from "./store/apps.js";
 import { AuditLog } from "./store/audit.js";
 import { CallStore } from "./store/calls.js";
 import { CapabilityStore } from "./store/capabilities.js";
@@ -131,7 +152,7 @@ import { type Db, openDatabase } from "./store/db.js";
 import { DefaultsStore, type ImageCompression } from "./store/defaults.js";
 import { DeviceStore } from "./store/devices.js";
 import { DirectoryStore } from "./store/directories.js";
-import { EnvironmentStore } from "./store/environments.js";
+import { EnvironmentStore, LOCAL_ENV_ID } from "./store/environments.js";
 import { ForwardStore } from "./store/forwards.js";
 import { HookStore } from "./store/hooks.js";
 import { JobStore } from "./store/jobs.js";
@@ -151,6 +172,7 @@ import { SessionStateStore } from "./store/session-state.js";
 import { SessionStore } from "./store/sessions.js";
 import { SkillStore } from "./store/skills.js";
 import { SubagentStore } from "./store/subagents.js";
+import { TaskStore } from "./store/tasks.js";
 import { TeamStore } from "./store/teams.js";
 import { ToolDescriptionStore } from "./store/tool-descriptions.js";
 import { ToolRuleStore } from "./store/tool-rules.js";
@@ -347,6 +369,10 @@ export function createServer(
   let boundPort: number | null = null;
   let loginManager: LoginManager | null = null;
   let pushNotifierRef: PushNotifier | null = null;
+  let schedulerRef: TaskScheduler | null = null;
+  let retentionRef: Retention | null = null;
+  let taskServiceRef: TaskService | null = null;
+  let appsRef: AppService | null = null;
   app.register(fastifyWebsocket, {
     options: {
       maxPayload: DEFAULTS.maxPayloadBytes,
@@ -375,8 +401,8 @@ export function createServer(
     // @fastify/static 会跟随符号链接；web 目录内指向目录外的链接要拒绝。
     allowedPath: (pathName) => isInsideWebRoot(webRoot, pathName),
   });
-  // 前端用 History 路由，设置页是 /settings/<页>：刷新或直接打开这些地址时回 index.html，其余未知路径仍是 404。
-  for (const route of ["/settings", "/settings/*"])
+  // 前端用 History 路由，设置页是 /settings/<页>、应用页是 /apps/<页>：刷新或直接打开这些地址时回 index.html，其余未知路径仍是 404。
+  for (const route of ["/settings", "/settings/*", "/apps", "/apps/*"])
     app.get(route, async (_req, reply) => reply.sendFile("index.html"));
   // 手机版同理：/m/ 下有的文件照发，没有的回 m/index.html（它不存在时与普通静态一样是 404）。
   for (const route of ["/m", "/m/*"])
@@ -409,13 +435,76 @@ export function createServer(
         const directories = new DirectoryStore(db);
         // 全局默认值（目录起点、图片压缩参数），设置接口与会话都读同一份。
         const defaults = new DefaultsStore(db as Db);
-        // 每个工作区一块隐藏的 attachment directory（首次上传时创建）与虚拟附件环境。
+        // 全局资源目录 ysHome（命名流程、全局 AGENTS.md、设置等）：Server 本机。
+        const ysHome = config.ysHome ?? path.join(os.homedir(), ".ys");
+        // 附件区：每个工作区一块（首次上传时创建），对 agent 是 ys 主机的 /attachments。
         // 属主要问池，而池在下面才建：惰性闭包，别改创建顺序。
         let poolRef: SessionPool | null = null;
-        const attachments = new AttachmentDirectories(
-          directories,
+        const attachments = new AttachmentArea(
           config.dataDir,
           (sessionId) => poolRef?.workspaceIdOf(sessionId) ?? sessionId,
+        );
+        // 随包的 ys/（README、文档、内置技能），经虚拟主机 ys 叠进视图
+        const ysPackageDir = fileURLToPath(new URL("ys", PACKAGE_ROOT));
+        // 技能库：内容在 <ysHome>/skills/<名字>/，元数据与文件清单在库里（ADR-0055）；
+        // 内置技能的内容在包里，库里只有启用开关。
+        const skills = new SkillStore(
+          db as Db,
+          path.join(ysHome, "skills"),
+          path.join(ysPackageDir, "skills"),
+        );
+        skills.ensureBuiltin();
+        // 启动时对账：库目录在 Server 停着的时候被改过的（编辑、删除）按哈希发现，SKILL.md 没了的点名
+        for (const r of skills.reconcileAll(true))
+          if (r.missing)
+            app.log.warn(
+              { skill: r.name },
+              "技能的 SKILL.md 不存在，已退出会话",
+            );
+        // MCP 登记：连接配置在 <ysHome>/mcp.json（真源），库里是各服务的选项与状态
+        const mcpStore = new McpStore(
+          db as Db,
+          new McpFile(path.join(ysHome, "mcp.json")),
+        );
+        const mcpFile = mcpStore.fileState();
+        if (mcpFile.broken !== null)
+          app.log.warn(
+            { reason: mcpFile.broken },
+            "mcp.json 读不了，沿用空登记",
+          );
+        for (const p of mcpFile.problems)
+          app.log.warn(
+            { server: p.name, errors: p.messages },
+            "mcp.json 的条目读不了，已跳过",
+          );
+        // agent 经 ys 删掉整个技能目录 = 卸载；库在下面才建，同样惰性取
+        let skillLibraryRef: SkillLibrary | null = null;
+        // 虚拟的 ys 主机：随包的 ys/、ysHome 与附件区挂成一棵树（docs/model/ys-home.md）。
+        const ysEnv = new YsEnv(
+          {
+            packageDir: ysPackageDir,
+            home: ysHome,
+            attachmentsDir: attachments.root,
+          },
+          mergeYsHooks(
+            ysSkillHooks(skills, (name) => {
+              void skillLibraryRef
+                ?.uninstall(name)
+                .catch((e) => app.log.warn(e, "卸载技能失败：%s", name));
+            }),
+            ysAppHooks(() => appsRef),
+            // 运行时、密码库在下面才建，都惰性取
+            ysMcpHooks({
+              store: mcpStore,
+              secretExists: (id) => secrets.get(id) !== undefined,
+              status: () => renderMcpStatus(mcpStore, mcpRuntime),
+              synced: (r) => {
+                void mcpRuntime
+                  ?.applySync(r)
+                  .catch((e) => app.log.warn(e, "mcp.json 改动后的检测失败"));
+              },
+            }),
+          ),
         );
         const rules = new RuleStore(db);
         const toolRules = new ToolRuleStore(db as Db);
@@ -441,7 +530,7 @@ export function createServer(
           secrets,
           connections,
           audit,
-          attachments.env,
+          ysEnv,
           collab.env,
           config.dataDir,
         );
@@ -502,10 +591,6 @@ export function createServer(
         const toolDescriptions = new ToolDescriptionStore(db as Db);
         // 内置卡片与内置预设（默认行为构建、页面阅读 agent）按代码里的定义覆盖，不需要别的种子
         ensureBuiltinAgents({ cards: promptCards, presets: promptPresets });
-        const skills = new SkillStore(
-          db as Db,
-          path.join(config.dataDir, "skills"),
-        );
         const capabilities = new CapabilityStore(db as Db);
         const workspaceDirectories = new WorkspaceDirectoryStore(db as Db);
         // 技能库：来源安装（npm / git 经 pi 的包管理器，装在专用目录）、版本与分发。
@@ -522,13 +607,13 @@ export function createServer(
               dir: path.join(config.dataDir, "skill-fetch"),
             }),
         });
+        skillLibraryRef = skillLibrary;
         const skillRuntime = new SkillRuntime({
           skills,
           capabilities,
           audit,
           load: (meta) => skillLibrary.loadInput(meta),
         });
-        const mcpStore = new McpStore(db as Db);
         secrets.addReferrer((id) => models.referencesSecret(id));
         secrets.addReferrer((id) => providers.referencesSecret(id));
         secrets.addReferrer((id) => mcpStore.referencesSecret(id));
@@ -657,13 +742,20 @@ export function createServer(
         });
         browserService = browser;
         // 服务转发：每个转发一个独立端口，用户在自己的浏览器里用环境里的服务（docs/model/forward.md）。
+        // 内部应用（docs/model/apps.md）与转发共用同一段端口：各记各的端口，分配时互相避开。
+        const forwardStore = new ForwardStore(db as Db);
+        const appStore = new AppStore(db as Db);
+        const forwardAuthorize = createForwardAuthorizer(config.token);
+        const forwardHandler = createForwardHandler({
+          env: (envId) => hub.get(envId),
+          authorize: forwardAuthorize,
+        });
+        const forwardRange = config.forwardPorts ?? DEFAULT_FORWARD_PORTS;
         const forwards = createForwardService({
-          store: new ForwardStore(db as Db),
-          handler: createForwardHandler({
-            env: (envId) => hub.get(envId),
-            authorize: createForwardAuthorizer(config.token),
-          }),
-          range: config.forwardPorts ?? DEFAULT_FORWARD_PORTS,
+          store: forwardStore,
+          handler: forwardHandler,
+          range: forwardRange,
+          reserved: () => appStore.ports(),
           host: config.host,
           allowCidrs: config.allowCidrs,
           allow: (workspaceKey, envId, port) =>
@@ -674,6 +766,33 @@ export function createServer(
           serverPort: () => boundPort,
         });
         forwardService = forwards;
+        const apps = new AppService({
+          store: appStore,
+          home: ysHome,
+          local: hub.get(LOCAL_ENV_ID) as ExecEnv,
+          listen: createListen({
+            host: config.host,
+            allowCidrs: config.allowCidrs,
+          }),
+          range: forwardRange,
+          reserved: () => forwardStore.all().map((row) => row.localPort),
+          serverPort: () => boundPort,
+          authorize: forwardAuthorize,
+          proxy: forwardHandler,
+          // dynamic 应用：日志放在它自己的 data/（随应用一起删）；放弃时推一条通知（推送器在后面才建好）
+          processes: new ProcessSupervisor({
+            launch: appLaunch({
+              home: ysHome,
+              reveal: (id) => secrets.reveal(id),
+            }),
+            pickPort: freeLoopbackPort,
+            logFile: (name) =>
+              path.join(ysHome, "apps", name, "data", ".run.log"),
+            onGiveUp: (name, status) =>
+              pushNotifierRef?.appStopped(name, status.error),
+          }),
+        });
+        appsRef = apps;
         // 用户在地址栏输入的目标：local 与绝对路径都取该工作区主目录所在的环境（找不到主目录就是 null）。
         const browserTargets = (workspaceKey: string) => {
           const primaryEnvId =
@@ -714,19 +833,29 @@ export function createServer(
           resolver,
           defaults,
         });
-        // 全局资源目录（命名流程与全局 AGENTS.md）：Server 本机。
-        const ysHome = config.ysHome ?? path.join(os.homedir(), ".ys");
         // 元枢自己的压缩 / 重试设置：与会话工厂共用同一个实例（文件按 mtime 缓存）。
         const agentSettings = new AgentSettingsFile(
           path.join(ysHome, "settings.json"),
         );
         // 全局 AGENTS.md 的文件与「是不是我们写的」的记账，激活 / 保存版本时用。
         const agentsMdFile = new GlobalAgentsMdFile({ ysHome, db: db as Db });
+        // 定时任务：表、被拒动作的账；调度器在监听之后才启动
+        const taskStore = new TaskStore(db as Db);
+        const denialLog = new DenialLog();
         const pool = new SessionPool({
+          tasks: () => taskServiceRef,
+          apps: () => appsRef,
+          denials: denialLog,
+          taskMaxMinutes: (taskId) => {
+            const t = taskStore.get(taskId);
+            return t?.kind === "session" ? t.spec.maxMinutes : null;
+          },
           audit,
           changes: turnChanges,
           tracker,
           attachments,
+          ys: ysEnv,
+          ysHome,
           imageCompression: () => defaults.imageCompression(),
           uploadMaxBytes: () =>
             defaults.canvasMedia().uploadMaxMB * 1024 * 1024,
@@ -756,6 +885,7 @@ export function createServer(
           workspaceVariables,
           references,
           skills: skillRuntime,
+          skillInstall: skillLibrary,
           mcp,
           toolRules,
           toolDescriptions,
@@ -861,6 +991,55 @@ export function createServer(
             (id) => workflowExtension(workflowRuntime, named, id),
           ),
         );
+        secrets.addReferrer((id) => taskStore.referencesSecret(id));
+        const sessionRunner = new SessionRunner({
+          pool,
+          denials: denialLog,
+          workspaceExists: (id) => workspaceStore.get(id) !== undefined,
+          grantApp: (sessionId, name) => pool.grantApp(sessionId, name),
+        });
+        pool.attachTasks(sessionRunner);
+        const retention = new Retention({
+          tasks: taskStore,
+          removeSession: (id) => pool.remove(id),
+          taskIdOf: (id) => pool.taskIdOf(id),
+          warn: (message, err) => app.log.warn({ err }, message),
+        });
+        retentionRef = retention;
+        const scheduler = new TaskScheduler({
+          tasks: taskStore,
+          runners: {
+            script: scriptRunner({
+              env: (id) => hub.get(id),
+              reveal: (id) => secrets.reveal(id),
+              dataDir: config.dataDir,
+              appDir: (name) => (apps.has(name) ? apps.dirOf(name) : null),
+            }),
+            session: (ctx) => sessionRunner.run(ctx),
+            wake: wakeRunner({
+              wake: (id, text, notice) => pool.wake(id, text, notice),
+            }),
+          },
+          onRun: (task, run) => {
+            pushNotifierRef?.taskRan(task, run);
+            retention.afterRun(task.id);
+          },
+          warn: (message, err) => app.log.warn({ err }, message),
+        });
+        schedulerRef = scheduler;
+        const taskService = new TaskService({
+          tasks: taskStore,
+          scheduler,
+          retention,
+          hostExists: (id) => environments.get(id) !== null,
+          workspaceExists: (id) => workspaceStore.get(id) !== undefined,
+          sessionAlive: (id) => {
+            const row = store.get(id);
+            return row !== undefined && row.lifecycle !== "archived";
+          },
+          appExists: (name) => apps.has(name),
+        });
+        taskServiceRef = taskService;
         const devices = new DeviceStore(db as Db);
         const pairing = new PairingCodes();
         const deviceConnections = new DeviceConnections();
@@ -917,7 +1096,7 @@ export function createServer(
             list: () => sessionLibrary.list(),
             view: (id) => sessionLibrary.get(id),
             topOf: (id) => subagentStore.rootOf(id),
-            isListed: (id) => !pool.isChild(id),
+            isListed: (id) => pool.isListed(id),
             clearMarks: (id) => pool.store.clearMarks(id),
           });
           pool.attachFeed(sessionFeed);
@@ -1025,6 +1204,7 @@ export function createServer(
             subagents: subagentStore,
           });
           scope.register(jobsApi, { jobs, pool, audit });
+          scope.register(tasksApi, { tasks: taskService });
           scope.register(topologyApi, { pool, subagents: subagentStore });
           scope.register(flowsApi, {
             pool,
@@ -1155,6 +1335,11 @@ export function createServer(
             forwards,
             targetOptions: browserTargets,
           });
+          scope.register(appsApi, {
+            apps,
+            tasks: taskService,
+            grantApp: (sessionId, name) => pool.grantApp(sessionId, name),
+          });
           scope.register(browserLoginsApi, { login: browser.login });
           scope.register(browserStreamApi, {
             hub: streamHub,
@@ -1211,11 +1396,19 @@ export function createServer(
       }
       const bound = app.server.address() as net.AddressInfo;
       boundPort = bound.port;
+      // 监听之后立刻启动：调度器停着时，REST 触发的立即运行结果会被丢弃
+      schedulerRef?.start();
+      retentionRef?.start();
       // 要等 Server 自己的端口确定了才恢复：分配与恢复都要避开它
       await forwardService?.restore();
+      await appsRef?.restore();
       return { host: bound.address, port: bound.port };
     },
     async stop() {
+      schedulerRef?.stop();
+      schedulerRef = null;
+      taskServiceRef = null;
+      retentionRef?.stop();
       jobsRef?.shutdown();
       jobsRef = null;
       pushNotifierRef?.stop();
@@ -1229,6 +1422,8 @@ export function createServer(
       browserStreams = null;
       await forwardService?.stop();
       forwardService = null;
+      await appsRef?.stop();
+      appsRef = null;
       await app.close();
       await browserService?.close();
       browserService = null;
@@ -1236,6 +1431,8 @@ export function createServer(
       mcpRuntime = null;
       await canvasRef?.close();
       canvasRef = null;
+      await retentionRef?.whenIdle();
+      retentionRef = null;
       envHub?.close();
       envHub = null;
       db?.close();

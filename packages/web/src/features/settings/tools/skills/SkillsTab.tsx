@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
-import { shortVersion } from "../../../../api/skillLibrary";
-import { Button, Dot, Empty, Loading, PeekCard } from "../../../../ui";
+import { type SkillView, shortVersion } from "../../../../api/skillLibrary";
+import {
+  Button,
+  ConfirmDialog,
+  Dot,
+  Empty,
+  Loading,
+  PeekCard,
+} from "../../../../ui";
 import { PlusIcon } from "../../../../ui/icons";
 import { FormColumn, SplitPane } from "../../frame/layout";
 import { notify } from "../../frame/notify";
@@ -12,7 +19,7 @@ import {
   inSyncCount,
   isUpdatable,
   matchesSkill,
-  originText,
+  originOf,
   statusOf,
 } from "./model";
 import { SkillDetail, TONE } from "./SkillDetail";
@@ -24,7 +31,7 @@ import type { SkillsStore } from "./store";
 
 type Dialog =
   | { kind: "install" }
-  | { kind: "files" | "versions" | "remove"; name: string };
+  | { kind: "files" | "versions" | "remove" | "update"; name: string };
 
 // 技能页签：左列表 + 右详情。分发到各环境是详情里的一节，不在列表里摊成列。
 export function SkillsTab({ store }: { store: SkillsStore }) {
@@ -61,6 +68,14 @@ export function SkillsTab({ store }: { store: SkillsStore }) {
       ? skills.find((s) => s.name === dialog.name)
       : undefined;
 
+  // 内容被改过的技能，更新会把这些改动覆盖掉：先确认；没改过的直接更新
+  const requestUpdate = (s: SkillView) => {
+    if (s.modified) setDialog({ kind: "update", name: s.name });
+    else void runUpdate(s);
+  };
+  const runUpdate = (s: SkillView) =>
+    update(store, s).then((p) => notify(p, `已更新到 ${s.latestVersion}`));
+
   const check = async () => {
     setChecking(true);
     const r = await store.checkUpdates();
@@ -79,12 +94,12 @@ export function SkillsTab({ store }: { store: SkillsStore }) {
     .filter((s) => matchesSkill(s, query, hosts))
     .map((s) => {
       const st = statusOf(s, busy[s.name] ?? null);
-      const o = originText(s.origin, hosts);
+      const o = originOf(s, hosts);
       const total = s.dist?.length ?? 0;
       return {
         id: s.name,
         label: s.name,
-        sub: `${s.scope === "global" ? "全局 · " : ""}${o.kind} · ${s.version === null ? "不跟踪版本" : shortVersion(s.version)}`,
+        sub: `${s.scope === "global" ? "全局 · " : ""}${o.kind} · ${s.version === null ? "不跟踪版本" : shortVersion(s.version)}${s.modified ? " · 已修改" : ""}`,
         trail: (
           <span className="tp-trail">
             {total > 0 && (
@@ -109,6 +124,7 @@ export function SkillsTab({ store }: { store: SkillsStore }) {
               ...(total > 0
                 ? [["分发", `${inSyncCount(s)}/${total} 个环境一致`] as const]
                 : []),
+              ...(s.modified ? [["改动", "与安装 / 更新时不同"] as const] : []),
               ["状态", st.text],
             ]}
           />
@@ -119,10 +135,7 @@ export function SkillsTab({ store }: { store: SkillsStore }) {
                 {
                   id: "update",
                   label: `更新到 ${s.latestVersion}`,
-                  onSelect: () =>
-                    void update(store, s).then((p) =>
-                      notify(p, `已更新到 ${s.latestVersion}`),
-                    ),
+                  onSelect: () => requestUpdate(s),
                 },
               ]
             : []),
@@ -134,13 +147,18 @@ export function SkillsTab({ store }: { store: SkillsStore }) {
                 notify(p, s.enabled ? "已禁用" : "已启用"),
               ),
           },
-          {
-            id: "remove",
-            label: "卸载",
-            tone: "danger" as const,
-            separatorBefore: true,
-            onSelect: () => setDialog({ kind: "remove", name: s.name }),
-          },
+          // 内置技能随包发布，不能卸载
+          ...(s.builtin
+            ? []
+            : [
+                {
+                  id: "remove",
+                  label: "卸载",
+                  tone: "danger" as const,
+                  separatorBefore: true,
+                  onSelect: () => setDialog({ kind: "remove", name: s.name }),
+                },
+              ]),
         ],
       };
     });
@@ -184,6 +202,7 @@ export function SkillsTab({ store }: { store: SkillsStore }) {
               setDialog({ kind: "versions", name: selected.name })
             }
             onRemove={() => setDialog({ kind: "remove", name: selected.name })}
+            onUpdate={() => requestUpdate(selected)}
           />
         ) : (
           <FormColumn>
@@ -223,6 +242,22 @@ export function SkillsTab({ store }: { store: SkillsStore }) {
           store={store}
           onClose={close}
         />
+      )}
+      {dialog?.kind === "update" && target && (
+        <ConfirmDialog
+          open
+          title={`更新 ${target.name}？`}
+          tone="primary"
+          confirmLabel={`更新到 ${target.latestVersion}`}
+          onClose={close}
+          onConfirm={() => {
+            close();
+            void runUpdate(target);
+          }}
+        >
+          这个技能的内容已经和安装 / 更新时不一样了（可能是你或 agent
+          改过）。更新会用来源的内容覆盖这些改动，改过的文件不会保留。
+        </ConfirmDialog>
       )}
       {dialog?.kind === "versions" && target && (
         <SkillVersionsDialog skill={target} store={store} onClose={close} />

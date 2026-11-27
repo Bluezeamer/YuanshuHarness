@@ -1,13 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { McpFile } from "../mcp/file.js";
 import { McpRuntime } from "../mcp/runtime.js";
 import { CapabilityStore } from "../store/capabilities.js";
 import { type Db, openDatabase } from "../store/db.js";
-import { DirectoryStore } from "../store/directories.js";
 import { type McpConfig, McpStore } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { WorkspaceStore } from "../store/workspaces.js";
@@ -32,7 +32,7 @@ let secrets: SecretStore;
 beforeEach(async () => {
   dir = mkdtempSync(path.join(tmpdir(), "yuanshu-mcp-api-"));
   db = openDatabase(dir);
-  mcp = new McpStore(db);
+  mcp = new McpStore(db, new McpFile(path.join(dir, "mcp.json")));
   secrets = new SecretStore(db, loadMasterKey(dir));
   const capabilities = new CapabilityStore(db);
   const workspaces = new WorkspaceStore(db);
@@ -207,5 +207,84 @@ describe("secretId 引用检查", () => {
     expect(mcp.referencesSecret(id)).toBe(true);
     mcp.remove("hdr-user");
     expect(mcp.referencesSecret(id)).toBe(false);
+  });
+});
+
+describe("mcp.json 是连接配置的真源", () => {
+  const file = () => path.join(dir, "mcp.json");
+  const onDisk = () => JSON.parse(readFileSync(file(), "utf8"));
+  const json = (name: string, command = "x") =>
+    JSON.stringify({ mcpServers: { [name]: { command } } });
+
+  test("界面的新增、改名、删除改的是同一个文件", async () => {
+    let r = await post("/api/v1/mcp", { json: json("a") });
+    expect(r.statusCode).toBe(201);
+    expect(onDisk().mcpServers.a).toEqual({ command: "x" });
+    r = await put("/api/v1/mcp/a", { json: json("a", "y") });
+    expect(onDisk().mcpServers.a.command).toBe("y");
+    r = await put("/api/v1/mcp/a", { json: json("b", "y") });
+    expect(Object.keys(onDisk().mcpServers)).toEqual(["b"]);
+    r = await del("/api/v1/mcp/b");
+    expect(r.statusCode).toBe(204);
+    expect(onDisk()).toEqual({ mcpServers: {} });
+  });
+
+  test("库里的选项（暴露方式、超时）不写进文件，编辑器里仍回显", async () => {
+    const r = await post("/api/v1/mcp", {
+      json: JSON.stringify({
+        mcpServers: { a: { command: "x", exposure: "hidden", timeout: 9 } },
+      }),
+    });
+    expect(onDisk().mcpServers.a).toEqual({ command: "x" });
+    expect(r.json()).toMatchObject({ exposure: "hidden", timeout: 9 });
+    expect(r.json().conf).toMatchObject({ exposure: "hidden", timeout: 9 });
+  });
+
+  test("文件被手改后列表跟着变；读不了的条目与整个文件的问题在 file 里", async () => {
+    await post("/api/v1/mcp", { json: json("a") });
+    writeFileSync(
+      file(),
+      JSON.stringify({
+        mcpServers: {
+          a: { command: "x" },
+          b: { command: "y" },
+          bad: { command: "a b" },
+        },
+      }),
+    );
+    mcp.sync(true);
+    let r = (await get("/api/v1/mcp")).json();
+    expect(r.servers.map((s: { name: string }) => s.name)).toEqual(["a", "b"]);
+    expect(r.file.problems).toEqual([
+      { name: "bad", messages: [expect.stringMatching(/command/)] },
+    ]);
+    writeFileSync(file(), "{ nope");
+    mcp.sync(true);
+    r = (await get("/api/v1/mcp")).json();
+    expect(r.servers).toHaveLength(2);
+    expect(r.file.broken).toMatch(/JSON/);
+  });
+
+  test("文件读不了时拒绝写（409 mcp_file_invalid），不覆盖它", async () => {
+    await post("/api/v1/mcp", { json: json("a") });
+    writeFileSync(file(), "{ nope");
+    mcp.sync(true);
+    for (const r of [
+      await post("/api/v1/mcp", { json: json("b") }),
+      await put("/api/v1/mcp/a", { json: json("a", "z") }),
+      await del("/api/v1/mcp/a"),
+    ]) {
+      expect(r.statusCode).toBe(409);
+      expect(r.json().error).toBe("mcp_file_invalid");
+    }
+    const batch = await post("/api/v1/mcp/batch", {
+      action: "uninstall",
+      names: ["a"],
+    });
+    expect(batch.json().results[0]).toMatchObject({
+      ok: false,
+      error: "mcp_file_invalid",
+    });
+    expect(readFileSync(file(), "utf8")).toBe("{ nope");
   });
 });

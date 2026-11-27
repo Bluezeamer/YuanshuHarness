@@ -60,7 +60,7 @@ test("目录清单现取：改了之后下一次判定就按新的", async () =>
   expect(reach.allowService("gpu1", 1)).toBe(false);
 });
 
-test("findEnv：local 是主目录所在的主机，server 是本机，其余按 id 或名称（不分大小写）；附件区不是主机", () => {
+test("findEnv：local 是主目录所在的主机，server 是本机，其余按 id 或名称（不分大小写）；ys 不是主机", () => {
   const opts = targetOptions(
     () => [
       { id: "local", name: "本机" },
@@ -80,17 +80,17 @@ test("findEnv：local 是主目录所在的主机，server 是本机，其余按
   expect(opts.findEnv("0190-abc")).toBe("0190-abc");
   expect(opts.findEnv("本机")).toBe("local");
   expect(opts.findEnv("nope")).toBeNull();
-  // 浏览器到不了附件区：哪怕有环境（连接）就叫 attachment
-  expect(opts.findEnv("attachment")).toBeNull();
+  // 浏览器到不了 ys：哪怕有环境（连接）就叫 ys
+  expect(opts.findEnv("ys")).toBeNull();
   const named = targetOptions(
     () => [
       { id: "local", name: "本机" },
-      { id: "x1", name: "attachment" },
+      { id: "x1", name: "ys" },
     ],
     "local",
     "local",
   );
-  expect(named.findEnv("attachment")).toBeNull();
+  expect(named.findEnv("ys")).toBeNull();
   expect(opts.defaultEnvId).toBe("local");
 
   // 主目录就在本机：local 与 server 都落在本机

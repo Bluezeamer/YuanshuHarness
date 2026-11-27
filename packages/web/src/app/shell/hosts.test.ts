@@ -30,5 +30,5 @@ test("主机清单：Server 本机恒在，只列已激活的连接", () => {
     { id: "server", name: "构建机" },
     { id: "a", name: "连接 a" },
   ]);
-  expect(hostsOf(null)).toEqual([{ id: "server", name: "Server" }]);
+  expect(hostsOf(null)).toEqual([{ id: "server", name: "server" }]);
 });

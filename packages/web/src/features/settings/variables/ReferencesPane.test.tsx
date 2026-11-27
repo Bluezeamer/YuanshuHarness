@@ -49,9 +49,9 @@ test("列：时间 / 变量 / 目录 · 环境 / 命令（占位符原文） / �
   ]);
   expect(ids()).toEqual(["5", "4", "3", "2", "1"]);
   expect(rows()[4]?.textContent).toContain("{{@github_token}}");
-  // 目录显示名 + 执行环境（环境 id → 连接名，本机环境显示服务端给的名字）
+  // 目录显示名 + 执行环境（环境 id → 连接名，Server 环境显示服务端给的名字）
   expect(rows()[4]?.textContent).toContain("harness-core");
-  expect(rows()[4]?.textContent).toContain("本机");
+  expect(rows()[4]?.textContent).toContain("server");
   expect(rows()[3]?.textContent).toContain("llm-finetune");
   expect(rows()[3]?.textContent).toContain("GPU 训练机");
   expect(screen.getByText(/5 条记录/)).toBeTruthy();

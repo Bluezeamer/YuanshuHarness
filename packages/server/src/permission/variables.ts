@@ -107,11 +107,11 @@ export async function variableUses(
     if (meta.scopeKind === "domain" && meta.scopeTarget) {
       const hits = findPlaceholders(line, new Set([name]));
       if (!(await eachCommandMentions(line, hits, meta.scopeTarget)))
-        problem = `只能用于访问 ${meta.scopeTarget}，用到它的那条命令里没有出现该域名`;
+        problem = `it may only be used to access ${meta.scopeTarget}, and that domain does not appear in the command that uses it`;
     } else if (meta.scopeKind === "sudo") {
       if (!(await feedsSudoStdin(line, name)))
         problem =
-          "只能写成 printf '%s\\n' {{@名称}} | sudo -S … 的形式喂给 sudo";
+          "it may only be fed to sudo as printf '%s\\n' {{@name}} | sudo -S …";
     }
     uses.push({ meta, problem });
   }

@@ -242,6 +242,38 @@ describe("推送通知", () => {
     });
   });
 
+  test("定时任务的结果：标题是结果类型，正文是任务名加摘要，tag 按任务；脚本任务没有会话", async () => {
+    const sw = boot();
+    await push(sw, {
+      v: 1,
+      kind: "task_done",
+      sid: "s9",
+      title: "每日构建",
+      tag: "t:t1",
+      body: "干完了",
+    });
+    await push(sw, {
+      v: 1,
+      kind: "task_failed",
+      sid: "",
+      title: "每日构建",
+      tag: "t:t1",
+    });
+    expect(sw.shown.map((n) => n.title)).toEqual([
+      "定时任务完成",
+      "定时任务失败",
+    ]);
+    expect(sw.shown[0]?.options).toMatchObject({
+      body: "每日构建：干完了",
+      tag: "t:t1",
+      data: { sid: "s9" },
+    });
+    expect(sw.shown[1]?.options).toMatchObject({
+      body: "每日构建",
+      data: { sid: "" },
+    });
+  });
+
   test("测试通知", async () => {
     const sw = boot();
     await push(sw, { v: 1, kind: "test", sid: "", title: "", tag: "test" });

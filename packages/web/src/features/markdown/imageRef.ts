@@ -3,11 +3,14 @@ import { listEnvironments } from "../../api/environments";
 import { loadToken } from "../../api/http";
 
 // 对话里的图片引用：`file:<主机>:<绝对路径>`（也接受 file:// 形式），主机名规则与服务端 session/address.ts 一致：
-// local = 会话主目录所在的主机，server = Server 本机，attachment = 附件区（路径以附件区根为 `/`），其余是连接名或 id。
+// local = 会话主目录所在的主机，server = Server 本机，ys 的 `/attachments/…` = 附件区（解析成 attachment 环境，路径以附件区根为 `/`），其余是连接名或 id。
 // 绝对路径必须带主机；裸相对路径按会话的主目录解析 —— 模型直接写 ![](chart.png) 也能显示。
 // 解析不了就抛 RefError，message 是给用户看的原因。
 
 const LOCAL_ENV = "local";
+const YS_HOST = "ys";
+const ATTACHMENTS_DIR = "/attachments";
+/** 附件区在前端的环境名（只用于区分取内容的接口，不是服务端的主机名）。 */
 export const ATTACHMENT_ENV = "attachment";
 
 /** 引用解析失败：message 直接显示给用户 */
@@ -123,7 +126,6 @@ async function envOfHost(
   sessionId: string | undefined,
 ): Promise<string> {
   const name = host.toLowerCase();
-  if (name === ATTACHMENT_ENV) return ATTACHMENT_ENV;
   if (name === "server") return LOCAL_ENV;
   if (name === "local") {
     // 没有会话（独立预览）时无从知道主目录，按 Server 本机
@@ -154,7 +156,7 @@ export function canvasRelOf(raw: string, note: string): string | null {
   return out.join("/");
 }
 
-/** 把引用解析成「环境 + 绝对路径」；解析不了抛 RefError。attachment 环境的路径以附件区根为 `/`。 */
+/** 把引用解析成「环境 + 绝对路径」；解析不了抛 RefError。attachment 环境的路径以附件区根为 `/`（来自 ys 的 /attachments）。 */
 export async function resolveImageTarget(
   raw: string,
   sessionId: string | undefined,
@@ -176,5 +178,14 @@ export async function resolveImageTarget(
     throw new RefError("绝对路径缺少主机名，应写成 file:主机:/绝对路径");
   if (!parsed.path.startsWith("/"))
     throw new RefError("主机名后面要跟以 / 开头的绝对路径");
+  if (parsed.host.toLowerCase() === YS_HOST) {
+    // ys 里只有附件区在对话里能引用；其余是元枢自己的文件，不在任何主机的文件树里
+    if (!parsed.path.startsWith(`${ATTACHMENTS_DIR}/`))
+      throw new RefError("ys 主机里只有 /attachments 下的附件可以在对话里引用");
+    return {
+      env: ATTACHMENT_ENV,
+      path: parsed.path.slice(ATTACHMENTS_DIR.length),
+    };
+  }
   return { env: await envOfHost(parsed.host, sessionId), path: parsed.path };
 }

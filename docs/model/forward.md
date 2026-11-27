@@ -17,7 +17,7 @@ agent 在环境（Server 本机、容器、ssh 远端）里起了一个服务，
 
 ## 3. 端口模式
 
-- **一个转发 = 一个独立端口**（不用路径前缀：路径前缀与 Server 同源，页面脚本能直接带 Cookie 打 API，Origin 校验也拦不住）。端口段 `YUANSHU_FORWARD_PORTS`（默认 `24100-24199`，100 个；选在少见的位置，低于 k8s NodePort 与 Linux 临时端口段，免得侵占本机常用服务的端口）；懒监听，没人转发时不占端口。
+- **一个转发 = 一个独立端口**（不用路径前缀：路径前缀与 Server 同源，页面脚本能直接带 Cookie 打 API，Origin 校验也拦不住）。端口段 `YUANSHU_FORWARD_PORTS`（默认 `24100-24199`，100 个；选在少见的位置，低于 k8s NodePort 与 Linux 临时端口段，免得侵占本机常用服务的端口）；懒监听，没人转发时不占端口。监听件与端口分配在 `forward/listener.ts`（`createListen`、`listenFree`），内部应用（[`apps.md`](apps.md) §5）共用同一段端口：转发与应用各记各的端口、分配时把对方的也算进已占用，真正占着端口的是监听本身，所以两边同时分配也不会撞；应用登记后就占着端口，不是懒监听。
 - **HTTP 层反代，不是裸 TCP 管道**：只转 HTTP 与 WebSocket；转交上游前把 `Host` / `Origin` / `Referer` 改成上游自己的 `localhost:端口`（Vite 一类会检查 Host 与 WS 的 Origin），响应里指回上游 localhost 的 `Location` 改回转发出口，`Set-Cookie` 去掉 `Domain` 属性。
 - **鉴权**：只校验 Server 的会话 Cookie（同主机各端口都会带），不看 `Authorization` 与 WebSocket 子协议（那是应用自己的凭据，当 Server 令牌判会把用 JWT 的应用拦掉）；在交给上游前**摘掉它**，免得令牌漏给 agent 写的服务；应用回的同名 `Set-Cookie` 丢掉（Cookie 不分端口，会顶掉用户的登录）。Server 没配令牌（只允许回环监听）时不校验。转发监听同样受 `allowCidrs` 限制。没带有效 Cookie 时出口回一个 401「需要登录」页，提示先在 Server 的页面里登录再刷新。
 - **拨号**：经环境的 `openTcp`（本机直连，ssh 走 direct-tcpip；`proxy.ssh.test.ts` 用回环真 sshd 测过）。端口没服务、sshd 禁止转发会在页面上给人话原因。
@@ -54,5 +54,5 @@ agent 在环境（Server 本机、容器、ssh 远端）里起了一个服务，
 - 不同转发出来的应用在同一主机名下，Cookie 不分端口，互相能看到对方的 Cookie（同一用户的同机应用）；子域名模式没有这个问题。
 - 转发出口没有失败限流（Server 自己的接口有）：令牌至少 32 位随机字符，猜不出来；不为此加机制。
 - 转发出来的应用之间互相能发请求（A 的页面脚本能向 B 的出口发请求，读不到响应，除非 B 开了 CORS）：前后端分别转发的常见用法（5173 调 8000）靠它，不拦。
-- 不做 iframe 内嵌（很多应用的 `X-Frame-Options` / CSP 会挡，且回到同站点）。
+- 转发出来的页面不在控制台里内嵌（很多应用的 `X-Frame-Options` / CSP 会挡）。**例外是内部应用的 `app` 标签页**（`apps.md` §6）：应用页面在自己的独立端口与根路径下、与控制台跨源，嵌入时不改它的响应头也不设 `sandbox`；`static` 应用自己只发限定为访问 Server 用的同一个主机名的 `frame-ancestors`。
 - Host 白名单（防 DNS 重绑定）不做：合法主机名无从预知。

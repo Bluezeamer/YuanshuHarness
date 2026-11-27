@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import type { McpView } from "../../../../api/mcpLibrary";
 import {
   cmpVersion,
+  fileIssues,
   isUpdatable,
   matchesServer,
   statusOf,
@@ -142,4 +143,16 @@ test("模板：stdio 带 env，http 带 headers，名称取自键", () => {
   expect(Object.keys(http)).toEqual(["docs"]);
   expect(http.docs.headers).toBeTruthy();
   expect(http.docs.url).toMatch(/^https:\/\//);
+});
+
+test("mcp.json 的问题：整个文件读不了与读不了的条目各一句，没有问题是空的", () => {
+  expect(fileIssues({ broken: null, problems: [] })).toEqual([]);
+  const issues = fileIssues({
+    broken: "Not valid JSON",
+    problems: [
+      { name: "bad", messages: ["command 是一个可执行文件", "args 要是数组"] },
+    ],
+  });
+  expect(issues[0]).toMatch(/Not valid JSON/);
+  expect(issues[1]).toMatch(/bad：command 是一个可执行文件；args 要是数组/);
 });

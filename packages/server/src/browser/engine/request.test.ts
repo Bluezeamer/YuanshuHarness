@@ -213,7 +213,10 @@ describe("RequestJars.fetch", () => {
       method: "GET",
       headers: {},
     });
-    expect(out).toEqual({ ok: false, reason: "读取响应内容失败" });
+    expect(out).toEqual({
+      ok: false,
+      reason: "Failed to read the response body",
+    });
     expect(res.dispose).toHaveBeenCalled();
   });
 
@@ -268,7 +271,7 @@ describe("RequestJars.fetch", () => {
         headers: {},
         identity: "i9",
       }),
-    ).rejects.toThrow("最多 8 个命名身份");
+    ).rejects.toThrow("At most 8 named identities");
     expect(newContexts.made).toHaveLength(8);
   });
 

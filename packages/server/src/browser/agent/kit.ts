@@ -211,7 +211,10 @@ export function createKit(deps: BrowserToolsDeps, sessionId: string): Kit {
     });
     return verdict.allowed
       ? null
-      : withNote(`用户没有批准访问 ${decision.origin}`, verdict.note);
+      : withNote(
+          `The user did not approve access to ${decision.origin}`,
+          verdict.note,
+        );
   };
 
   /** 动手前的逐动作确认：只在高敏感站点的页面上问；摘要里不放输入的文字。 */
@@ -235,7 +238,7 @@ export function createKit(deps: BrowserToolsDeps, sessionId: string): Kit {
     if (verdict.allowed) return;
     throw new Error(
       withNote(
-        `用户没有批准在 ${host} 上执行「${summary}」：邮箱、云控制台、支付、代码托管这类站点的每个动作都要用户确认。`,
+        `The user did not approve "${summary}" on ${host}: every action on sites such as webmail, cloud consoles, payments and code hosting needs the user's confirmation.`,
         verdict.note,
       ),
     );

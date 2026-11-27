@@ -1,8 +1,16 @@
+import type { TaskRecord, TaskRun } from "../schedule/types.js";
 import type { SessionStatus, SessionView } from "../session/library.js";
 import type { SessionFeed } from "../session/session-feed.js";
 import type { PushStore } from "../store/push.js";
-import { buildPayload, type PushKind } from "./payload.js";
+import {
+  buildAppPayload,
+  buildPayload,
+  buildTaskPayload,
+  type PushKind,
+  type PushPayload,
+} from "./payload.js";
 import type { PushSender, SendResult } from "./sender.js";
+import { taskPushBody, taskPushKind } from "./task.js";
 
 // 通知的触发与策略都在这里：feed 只报告「这个会话可能变了」，池只报告「一轮结束了」，
 // 发不发、什么时候发、要不要补一条 resolved 由本类决定。状态全在私有成员里。
@@ -58,6 +66,34 @@ export class PushNotifier {
   /** 池里一轮结束（非子代理、非用户中止）时调；error=true 是出错结束。 */
   turnEnded(sid: string, title: string, error: boolean): void {
     this.trigger(sid, error ? "error" : "done", title);
+  }
+
+  /**
+   * 定时任务的一次运行结束（schedule.md §8）：开不开由任务自己的 notify 定，发给所有订阅的设备，
+   * 不走设备的会话偏好与延迟；点开落到那次运行出来的会话（脚本任务没有会话，落到首页）。
+   */
+  taskRan(task: TaskRecord, run: TaskRun): void {
+    const kind = taskPushKind(task, run);
+    if (kind === null) return;
+    const payload = buildTaskPayload(
+      kind,
+      task,
+      run.sessionId,
+      taskPushBody(task, run),
+    );
+    for (const row of this.deps.store.list())
+      void this.sendTo(row.deviceId, payload);
+  }
+
+  /**
+   * dynamic 应用反复失败、监督器放弃了（apps.md §7）：发给所有订阅的设备，不看会话偏好。
+   * 正文只放最近一次失败的原因的第一行（命令输出的其余部分不上通知）。
+   */
+  appStopped(name: string, error: string | null): void {
+    const first = (error ?? "").split("\n")[0] ?? "";
+    const payload = buildAppPayload(name, first.slice(0, 100));
+    for (const row of this.deps.store.list())
+      void this.sendTo(row.deviceId, payload);
   }
 
   /** 给这台设备发一条 kind=test 的通知；没订阅返回 null。 */
@@ -155,24 +191,34 @@ export class PushNotifier {
     sid: string,
     title: string,
   ): Promise<void> {
-    const row = this.deps.store.get(deviceId);
-    if (!row) return;
-    let result: SendResult;
-    try {
-      result = await this.deps.send(
-        { endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth },
-        buildPayload(kind, sid, title),
-      );
-    } catch (err) {
-      this.deps.log?.(`推送失败（设备 ${deviceId}）`, err);
-      return;
-    }
+    const result = await this.sendTo(deviceId, buildPayload(kind, sid, title));
+    if (!result) return;
     if (result.ok && isEventKind(kind)) {
       const entries = this.delivered.get(sid) ?? new Map<string, EventKind>();
       entries.set(deviceId, kind);
       this.delivered.set(sid, entries);
     }
-    this.settle(deviceId, kind, result);
+  }
+
+  /** 发一条载荷并让结果落地；设备没订阅或发送抛错返回 null（已记一笔）。 */
+  private async sendTo(
+    deviceId: string,
+    payload: PushPayload,
+  ): Promise<SendResult | null> {
+    const row = this.deps.store.get(deviceId);
+    if (!row) return null;
+    let result: SendResult;
+    try {
+      result = await this.deps.send(
+        { endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth },
+        payload,
+      );
+    } catch (err) {
+      this.deps.log?.(`推送失败（设备 ${deviceId}）`, err);
+      return null;
+    }
+    this.settle(deviceId, payload.kind, result);
+    return result;
   }
 
   /** 发送结果落地：端点没了就删订阅，其它失败只记一笔，不重试。 */

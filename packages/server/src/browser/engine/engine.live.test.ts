@@ -630,7 +630,7 @@ describe.skipIf(!enabled)("引擎（真实 Chromium）", () => {
     const t = Date.now();
     const err = (await p.click(inc).catch((e) => e)) as Error;
     const ms = Date.now() - t;
-    expect(err.message).toContain("编号已失效");
+    expect(err.message).toContain("This element id is stale");
     expect(ms).toBeLessThan(2000);
   }, 15_000);
 
@@ -1039,7 +1039,7 @@ describe.skipIf(!enabled)("引擎（真实 Chromium）", () => {
     const err = (await p
       .drag({ ref: refOf(await p.snapshot(), "列甲") }, { x: 100, y: 5000 })
       .catch((e: unknown) => e)) as Error;
-    expect(err.message).toContain("不在视口内");
+    expect(err.message).toContain("is outside the viewport");
   }, 20_000);
 
   test("㊳ click：双击 / 三击选中 / 右键；点 ref 后鼠标位置是元素中心", async () => {
@@ -1060,7 +1060,7 @@ describe.skipIf(!enabled)("引擎（真实 Chromium）", () => {
   test("㊴ clickAt：点当前鼠标位置与坐标；没有位置时报错", async () => {
     const p = await page("/click");
     const err = (await p.clickAt(null).catch((e: unknown) => e)) as Error;
-    expect(err.message).toContain("还没有鼠标位置");
+    expect(err.message).toContain("No mouse position yet");
     await p.move({ ref: refOf(await p.snapshot(), "双击区") });
     await p.clickAt(null, { count: 2 });
     expect(await p.snapshot()).toContain("双击:1");
@@ -1304,7 +1304,7 @@ describe.skipIf(!enabled)("引擎（真实 Chromium）", () => {
     const err = (await d
       .saveTo(dest, { maxBytes: 4, timeoutMs: 10_000 })
       .catch((e: unknown) => e)) as Error;
-    expect(err.message).toContain("文件太大");
+    expect(err.message).toContain("File too large");
     expect(existsSync(dest)).toBe(false);
   }, 30_000);
 
@@ -1324,7 +1324,7 @@ describe.skipIf(!enabled)("引擎（真实 Chromium）", () => {
         timeoutMs: 10_000,
       })
       .catch((e: unknown) => e)) as Error;
-    expect(err.message).toContain("已取消");
+    expect(err.message).toContain("was cancelled");
     expect(
       p.console().some((e) => e.text === "已取消下载 报告.zip：用户没有批准"),
     ).toBe(true);
@@ -1412,7 +1412,7 @@ describe.skipIf(!enabled)("引擎（真实 Chromium）", () => {
     const err = (await p
       .upload(ref, [file("a.bin")])
       .catch((e: unknown) => e)) as Error;
-    expect(err.message).toContain("编号已失效");
+    expect(err.message).toContain("This element id is stale");
   });
 
   test("㉗ .txt 文件：mimeType 留空时浏览器按扩展名推断出 text/plain", async () => {

@@ -244,7 +244,7 @@ async function readSelectorFrame(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (SELECTOR_ERROR.test(msg))
-      throw new Error(`选择器无法解析：${firstLine(msg)}`);
+      throw new Error(`The selector cannot be parsed: ${firstLine(msg)}`);
     return null;
   }
 }

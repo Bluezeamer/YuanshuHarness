@@ -1,6 +1,6 @@
 // 附件功能的端到端测试：真实 Server + 真实会话工厂 + 假模型端点。
 // 覆盖上传/读取、隐藏 directory、send_message attachments 的重算与标记注入、事件/历史投影、
-// 图片与非图片的差异、以及 attachment directory 的权限围栏与迁出。
+// 图片与非图片的差异、以及 ys 上附件区（/attachments）的权限围栏。
 import {
   existsSync,
   mkdirSync,
@@ -71,6 +71,9 @@ const ok = async (method: string, url: string, body?: unknown) => {
     );
   return r.body;
 };
+
+// 上传接口给的相对路径（./日期/文件）→ ys 上的 /attachments 地址
+const ysPath = (p: string): string => `/attachments${p.replace(/^\./, "")}`;
 
 const newSession = (): Promise<{ id: string }> =>
   ok("POST", "/api/v1/sessions", {}) as Promise<{ id: string }>;
@@ -380,7 +383,7 @@ test("上传/读取的校验：越界、不存在、会话不存在、缺 name",
   expect(noName.status).toBe(400);
 });
 
-test("隐藏 directory：用户接口看不到，agent 的 list_directories 单列附件区；附件区不能当工作目录切换", async () => {
+test("附件区在 ys 上：用户接口没有附件目录，agent 的 list_directories 单列 ys；ys 不能当工作目录切换", async () => {
   const s = await newSession();
   const names = async () =>
     (await ok("GET", `/api/v1/sessions/${s.id}/directories`)).directories.map(
@@ -390,33 +393,37 @@ test("隐藏 directory：用户接口看不到，agent 的 list_directories 单�
     (await ok("GET", "/api/v1/directories")).directories.map(
       (w: { name: string }) => w.name,
     );
-  expect(await names()).not.toContain("attachment");
-  expect(await globalNames()).not.toContain("attachment");
+  for (const n of ["attachment", "ys"]) {
+    expect(await names()).not.toContain(n);
+    expect(await globalNames()).not.toContain(n);
+  }
   expect(
     (await ok("GET", "/api/v1/environments")).environments.map(
       (e: { id: string }) => e.id,
     ),
-  ).not.toContain("attachment");
+  ).not.toContain("ys");
 
   const up = await upload(s.id, "x.txt", Buffer.from("x"));
-  expect(await names()).not.toContain("attachment");
-  expect(await globalNames()).not.toContain("attachment");
+  for (const n of ["attachment", "ys"]) {
+    expect(await names()).not.toContain(n);
+    expect(await globalNames()).not.toContain(n);
+  }
 
   plan = [{ tool: "list_directories", args: {} }, "看到了"];
   const listed = await turn(s.id, { text: "看看目录" });
   const listText = toolResults(listed.requests[1] ?? {}).join("\n");
-  expect(listText).toContain("attachment");
-  expect(listText).toContain('host="attachment"');
+  expect(listText).toContain("ys:");
+  expect(listText).toContain('host="ys"');
 
-  // 附件区不是目录：带目录名的写法被地址簿拒，并告诉模型怎么直接寻址
+  // ys 不是目录：带目录名的写法被地址簿拒，并告诉模型怎么直接寻址
   plan = [
-    { tool: "switch_directory", args: { directory: "attachment:x" } },
+    { tool: "switch_directory", args: { directory: "ys:x" } },
     "切不过去",
   ];
   const switched = await turn(s.id, { text: "切过去" });
   const switchedText = toolResults(switched.requests[1] ?? {}).join("\n");
-  expect(switchedText).toContain("The attachment host is not a directory.");
-  expect(switchedText).toContain('host="attachment"');
+  expect(switchedText).toContain("The ys host is not a directory.");
+  expect(switchedText).toContain('host="ys"');
 
   // 当前目录没变：下一轮里也没有切换通知
   plan = ["还在原处"];
@@ -430,15 +437,17 @@ test("隐藏 directory：用户接口看不到，agent 的 list_directories 单�
     {
       tool: "read",
       args: {
-        host: "attachment",
-        path: up.body.path.replace(/^\./, ""),
+        host: "ys",
+        path: ysPath(up.body.path),
       },
     },
     "读到了",
   ];
   const read = await turn(s.id, { text: "直接读" });
   expect(read.approvals).toEqual([]);
-  expect(toolResults(read.requests[1] ?? {}).join("\n")).toContain("x");
+  const readText = toolResults(read.requests[1] ?? {}).join("\n");
+  expect(readText).toContain("x");
+  expect(readText).not.toContain("ENOENT");
 });
 
 test("send_message attachments：服务端重算 mime/size、注入标记、事件与历史投影", async () => {
@@ -454,7 +463,7 @@ test("send_message attachments：服务端重算 mime/size、注入标记、事�
   });
   expect(t.ack).toMatchObject({ ok: true });
   expect(userText(t.requests[0] as Record<string, unknown>)).toBe(
-    `看附件\n\n[attach_file] attachment:${(up.body.path as string).replace(/^\./, "")} (text/plain, 3 B)`,
+    `看附件\n\n[attach_file] host="ys" path="${ysPath(up.body.path)}" (text/plain, 3 B)`,
   );
 
   const expected = [
@@ -511,7 +520,7 @@ test("answer_prompt 带附件：input: rich 的弹窗把标记行与图片交给
     // 工具结果里有标记行与原图
     const body = JSON.stringify(stub.requests.at(-1)?.body);
     expect(body).toContain(
-      `[attach_file] attachment:${(up.body.path as string).replace(/^\./, "")}`,
+      `[attach_file] host=\\"ys\\" path=\\"${ysPath(up.body.path)}\\"`,
     );
     expect(body).toContain(`data:image/png;base64,${PNG.toString("base64")}`);
   } finally {
@@ -699,7 +708,7 @@ test("目标带附件：set_goal 用原文建目标并带图片注入第一轮�
       ).at(-1);
     expect(JSON.stringify(injected())).toContain(original);
     expect(JSON.stringify(injected())).toContain(
-      `[attach_file] attachment:${(up.body.path as string).replace(/^\./, "")}`,
+      `[attach_file] host=\\"ys\\" path=\\"${ysPath(up.body.path)}\\"`,
     );
 
     // 清空附件：文字仍用原文；先暂停再改，免得和自动续跑抢顺序
@@ -918,17 +927,17 @@ test("权限围栏：附件区的文件直接寻址就能读写，越界与命�
   const s = await newSession();
   const up = await upload(s.id, "note.txt", Buffer.from("ATTACHED-CONTENT\n"));
   const dir = path.posix.dirname(up.body.path);
-  const at = (p: string) => ({
-    host: "attachment",
-    path: p.replace(/^\./, ""),
-  });
+  const at = (p: string) => ({ host: "ys", path: ysPath(p) });
 
-  // 读取类工具：附件区的地址直接可用；越界地址在解析处被拒（不弹审批）。
+  // 读取类工具：附件区的地址直接可用；`..` 在 ys 的虚拟根处就被截住，碰不到真实的 /etc（不弹审批）。
   plan = [
     {
       tools: [
         { tool: "read", args: at(up.body.path) },
-        { tool: "read", args: { host: "attachment", path: "/../etc/passwd" } },
+        {
+          tool: "read",
+          args: { host: "ys", path: "/attachments/../etc/passwd" },
+        },
         { tool: "ls", args: at(dir) },
         { tool: "grep", args: { ...at(dir), pattern: "ATTACHED" } },
         { tool: "find", args: { ...at(dir), pattern: "*.txt" } },
@@ -940,18 +949,18 @@ test("权限围栏：附件区的文件直接寻址就能读写，越界与命�
   expect(readTurn.approvals).toEqual([]);
   const readResults = toolResults(readTurn.requests[1] ?? {}).slice(-5);
   expect(readResults[0]).toContain("ATTACHED-CONTENT");
-  expect(readResults[1]).toContain("must stay inside it");
+  expect(readResults[1]).not.toContain("root:");
   expect(readResults[2]).toContain("note.txt");
   expect(readResults[3]).toContain("ATTACHED");
   expect(readResults[4]).toContain("note.txt");
 
-  // 越界写在解析处被拒；附件区只读，edit 也拒不执行。
+  // 写 ys 里不可写的地方被拒；附件区只读，edit 也拒不执行。
   plan = [
     {
       tools: [
         {
           tool: "write",
-          args: { host: "attachment", path: "/../evil.txt", content: "x" },
+          args: { host: "ys", path: "/attachments/../evil.txt", content: "x" },
         },
         {
           tool: "edit",
@@ -967,7 +976,7 @@ test("权限围栏：附件区的文件直接寻址就能读写，越界与命�
   const actTurn = await turn(s.id, { text: "试试" });
   expect(actTurn.approvals).toEqual([]);
   const results = toolResults(actTurn.requests[1] ?? {}).slice(-2);
-  expect(results[0]).toContain("must stay inside it");
+  expect(results[0]).toContain("not a writable location");
   expect(existsSync("/etc/evil.txt")).toBe(false);
   expect(results[1]).toContain("read-only");
 
@@ -987,7 +996,7 @@ test("权限围栏：附件区只读，敏感文件名也不拦读取", async ()
   plan = [
     {
       tool: "write",
-      args: { host: "attachment", path: "/.env", content: "X=1\n" },
+      args: { host: "ys", path: "/attachments/.env", content: "X=1\n" },
     },
     "写不了",
   ];
@@ -1000,7 +1009,7 @@ test("权限围栏：附件区只读，敏感文件名也不拦读取", async ()
   plan = [
     {
       tool: "read",
-      args: { host: "attachment", path: up.body.path.replace(/^\./, "") },
+      args: { host: "ys", path: ysPath(up.body.path) },
     },
     "读好",
   ];
@@ -1016,8 +1025,8 @@ test("用 transfer_files 把用户附件复制进工作目录（两端都是地�
     {
       tool: "transfer_files",
       args: {
-        from_host: "attachment",
-        from: up.body.path.replace(/^\./, ""),
+        from_host: "ys",
+        from: ysPath(up.body.path),
         to_host: "local",
         to: path.join(startDir, "moved-out.txt"),
       },
@@ -1066,8 +1075,8 @@ test("附件区按工作区存放：同一工作区的两个会话看到同一�
     {
       tool: "read",
       args: {
-        host: "attachment",
-        path: up.body.path.replace(/^\./, ""),
+        host: "ys",
+        path: ysPath(up.body.path),
       },
     },
     "读到了",
@@ -1077,7 +1086,7 @@ test("附件区按工作区存放：同一工作区的两个会话看到同一�
   expect(toolResults(t.requests[1] ?? {}).join("\n")).toContain("SHARED");
 });
 
-test("重启后：隐藏 directory 与会话绑定关系仍在，附件内容照常可读", async () => {
+test("重启后：会话绑定关系仍在，附件内容照常可读", async () => {
   const s = await newSession();
   const up = await upload(s.id, "persist.txt", Buffer.from("PERSIST"));
   plan = ["记下了"];
@@ -1093,8 +1102,8 @@ test("重启后：隐藏 directory 与会话绑定关系仍在，附件内容照
   expect(content.status).toBe(200);
   expect(await content.text()).toBe("PERSIST");
 
-  // 重启后会话从 JSONL 恢复，agent 仍能看到追加的 attachment directory
+  // 重启后会话从 JSONL 恢复，agent 仍能看到 ys
   plan = [{ tool: "list_directories", args: {} }, "看到了"];
   const t = await turn(s.id, { text: "看看目录" });
-  expect(toolResults(t.requests[1] ?? {}).join("\n")).toContain("attachment");
+  expect(toolResults(t.requests[1] ?? {}).join("\n")).toContain("ys:");
 });

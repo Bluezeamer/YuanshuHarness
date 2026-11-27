@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TurnChangeStore } from "../../src/changes/store.js";
 import { ChangeTracker } from "../../src/changes/tracker.js";
+import { YsEnv } from "../../src/env/ys-env.js";
 import { JobManager } from "../../src/job/manager.js";
 import { ensureBuiltinAgents } from "../../src/prompt/builtin-agents.js";
-import { AttachmentDirectories } from "../../src/session/attachments.js";
+import { AttachmentArea } from "../../src/session/attachments.js";
 import type { PoolDeps, SessionPool } from "../../src/session/pool.js";
 import { SessionConfigService } from "../../src/session/session-config.js";
 import type { SubagentLimits } from "../../src/store/defaults.js";
@@ -74,10 +75,9 @@ export function subagentWorld(
   const p = testPresets(data);
   // 页面阅读 agent 用内置预设：开了辅助模型时一并写进库
   if (o.auxModel) ensureBuiltinAgents({ cards: p.cards, presets: p.presets });
-  // 附件区（隐藏 directory，按工作区一块，属主要问池）：页面阅读子代理的 directory 就是它。
+  // 附件区（按工作区一块，属主要问池）：对 agent 是 ys 的 /attachments。
   // 池在下面才建，所以用惰性闭包，与 server.ts 的接线一致。
-  const attachments = new AttachmentDirectories(
-    data.directories,
+  const attachments = new AttachmentArea(
     data.dir,
     (sessionId) => pool?.workspaceIdOf(sessionId) ?? sessionId,
   );
@@ -129,6 +129,12 @@ export function subagentWorld(
     jobs,
     collab,
     attachments,
+    // ys 主机：附件区是它下面的 /attachments
+    ys: new YsEnv({
+      packageDir: join(data.dir, "ys-pkg"),
+      home: join(data.dir, "ys-home"),
+      attachmentsDir: attachments.root,
+    }),
     agentDefs: () =>
       p.presets
         .list("agent")

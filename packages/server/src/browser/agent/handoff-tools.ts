@@ -68,25 +68,27 @@ export function registerHandoffTools(
       // 用户顺带写的话接在页面内容之后，别让模型漏看。
       return outcome.note === undefined
         ? out
-        : `${out}\n用户补充：${outcome.note}`;
+        : `${out}\nUser added: ${outcome.note}`;
     }
     if (outcome.kind === "refused") {
       if (direction === "claim")
         return outcome.reason.trim() === ""
-          ? "用户拒绝了使用这个页面的请求"
-          : `用户拒绝了使用这个页面的请求：${outcome.reason}`;
+          ? "The user refused the request to use this page"
+          : `The user refused the request to use this page: ${outcome.reason}`;
       return outcome.reason.trim() === ""
-        ? "用户拒绝了接管请求。"
-        : `用户拒绝了接管请求：${outcome.reason}`;
+        ? "The user refused the handoff request."
+        : `The user refused the handoff request: ${outcome.reason}`;
     }
-    return outcome.kind === "timeout" ? "用户没有回应" : "已取消";
+    return outcome.kind === "timeout"
+      ? "The user did not respond"
+      : "Cancelled";
   };
 
   pi.registerTool({
     name: "browser_handoff",
     label: "请用户接管页面",
     description:
-      "这个页面有两种用法。页面是你的（agent 在操作）：请用户接管，等你需要的操作（如登录、过人机校验）完成后交还。页面此刻是用户在操作的：就是请求使用它，用户点「交给 agent」才会切给你（你不能自行夺取）。默认阻塞到用户答复；想同时干别的就用 job_start 把它放后台。拿到页面时附页面内容（与交出前的状态做对比，用户手动改动会出现在里面；登录之后地址变了就重新读页面）。用户拒绝、超时或取消时原样告诉你。",
+      'This page has two uses. If the page is yours (the agent controls it): ask the user to take over, and it is returned once the actions you need (signing in, passing a human check) are done. If the user is controlling the page right now: this is a request to use it, and it is handed to you only after the user clicks "hand to agent" (you cannot take it yourself). Blocks until the user answers by default; to do something else meanwhile, put it in the background with job_start. When you get the page, its content is attached (compared with the state before the handoff, so manual changes by the user show up in it; if the address changed after signing in the page is re-read). If the user refuses, times out or cancels, you are told as it is.',
     parameters: {
       type: "object",
       properties: {
@@ -96,7 +98,7 @@ export function registerHandoffTools(
           minLength: 1,
           maxLength: 2000,
           description:
-            "为什么需要用户接管 / 为什么要用这个页面，如「需要登录」",
+            'Why the user needs to take over / why you need this page, e.g. "needs sign-in"',
         },
         intent: {
           type: "string",
@@ -116,7 +118,7 @@ export function registerHandoffTools(
       const reason = stringArg(
         p.reason,
         "reason",
-        "写清为什么需要用户接管，如「需要登录」",
+        'State why the user needs to take over, e.g. "needs sign-in"',
       );
       const intent = intentArg(p.intent);
       return guarded(async () => {
@@ -160,7 +162,7 @@ export function registerHandoffTools(
     name: "browser_show",
     label: "展示页面给用户",
     description:
-      "不阻塞地向用户展示一个页面：做完活想让用户直接看到并给反馈时用它，只展示你希望用户看的那一个。调用立刻返回，不改页面的操作权，也不返回页面内容；工作区里在线的界面会收到提示，用户点「查看」才切过去，你不会收到用户是否查看的通知。要等用户反馈请用 ask_user。",
+      'Show a page to the user without blocking: use it when the work is done and you want the user to see it directly and give feedback; it shows only the one page you want the user to see. The call returns immediately, does not change who controls the page, and returns no page content; online UIs in this workspace get a hint and only switch over when the user clicks "view", and you are not told whether the user looked. To wait for user feedback use ask_user.',
     parameters: {
       type: "object",
       properties: {
@@ -168,7 +170,7 @@ export function registerHandoffTools(
         note: {
           type: "string",
           maxLength: NOTE_MAX,
-          description: `可选：给用户的一句话说明（最多 ${NOTE_MAX} 字）`,
+          description: `Optional: a one-line note for the user (at most ${NOTE_MAX} characters)`,
         },
       },
       required: ["pageId"],
@@ -179,12 +181,14 @@ export function registerHandoffTools(
       const note =
         p.note === undefined
           ? ""
-          : stringArg(p.note, "note", "note 是可选的一句说明文字");
+          : stringArg(p.note, "note", "note is an optional one-line note");
       return guarded(async () => {
         // 不 registry.use：展示不该唤醒休眠页，也不要求租约。
         const view = deps.registry.get(pageId);
         if (!view || view.workspaceKey !== deps.workspaceKey())
-          throw new Error(`页面 ${pageId} 不存在或不在本工作区`);
+          throw new Error(
+            `Page ${pageId} does not exist or is not in this workspace`,
+          );
         const delivered = deps.show({
           pageId,
           title: view.title,
@@ -199,8 +203,8 @@ export function registerHandoffTools(
         });
         return text(
           delivered > 0
-            ? `已向 ${delivered} 个在线界面发出展示提示；用户点「查看」才会切到这个页面，你不会收到用户是否查看的通知。需要用户反馈请用 ask_user。`
-            : "没有在线的界面，提示未送达，用户现在看不到这个页面。",
+            ? `Sent the show hint to ${delivered} online UIs; the user only switches to this page after clicking "view", and you are not told whether the user looked. Use ask_user if you need user feedback.`
+            : "There is no online UI, so the hint was not delivered and the user cannot see this page right now.",
         );
       });
     },

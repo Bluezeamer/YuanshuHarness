@@ -1,7 +1,7 @@
 // list_directories / switch_directory 的工具与它们注入的通知。
 // 地址规则见 session/address.ts：目录写作 `<host>:<name>`，相对路径相对当前目录。
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { ATTACHMENT_HOST, COLLAB_HOST } from "./address.js";
+import { COLLAB_HOST, YS_HOST } from "./address.js";
 
 export interface DirectoryView {
   // 池内部与接口用；模型可见的文字里不出现 id。
@@ -10,7 +10,7 @@ export interface DirectoryView {
   path: string;
   /** 目录的引用写法 `<host>:<name>`：模型原样抄回给 switch_directory、spawn_subagent 与 host 参数。 */
   ref: string;
-  /** 主机名：local / server / 连接名，附件区是 attachment。 */
+  /** 主机名：local / server / 连接名，虚拟主机是 ys 与 collab。 */
   host: string;
   state: string;
   current: boolean;
@@ -33,14 +33,14 @@ const text = (t: string) => ({
   details: {},
 });
 
-export const ATTACHMENT_HOST_LINE = `${ATTACHMENT_HOST}: files the user uploaded and files saved by tools, read-only. Use host="attachment" with an absolute path, e.g. /2026-11-16/ab12cd34-chart.png`;
+export const YS_HOST_LINE = `${YS_HOST}: Yuanshu's own files and global skills (/skills/); read /README.md first for what is where. /attachments holds the files the user uploaded and files saved by tools, read-only. Use host="ys" with an absolute path, e.g. /attachments/2026-11-16/ab12cd34-chart.png`;
 
 export const COLLAB_HOST_LINE = `${COLLAB_HOST}: the shared folder of this session tree: reports, the team board and files the sessions write for each other. Use host="collab" with an absolute path, e.g. /<id>/report.md; subagents write only under their own folder.`;
 
 /** 两个虚拟主机都不是目录：它们在清单里各占一行说明用法。 */
 const VIRTUAL_LINES: Record<string, string> = {
   [COLLAB_HOST]: COLLAB_HOST_LINE,
-  [ATTACHMENT_HOST]: ATTACHMENT_HOST_LINE,
+  [YS_HOST]: YS_HOST_LINE,
 };
 
 // 按主机分组列出：主机一节一行，其下是这个主机上的目录（引用写法 + 路径），当前目录前标 *。
@@ -101,7 +101,7 @@ export function directoryExtension(api: DirectoryToolsApi): ExtensionFactory {
       name: "list_directories",
       label: "list directories",
       description:
-        "List the hosts and directories of this session, with their availability and the current directory (marked *). A directory is written <host>:<name>: that is what switch_directory, spawn_subagent and the host parameter of the file tools and bash accept. The main directory's host is called local; the attachment host is read-only and holds the files the user uploaded and tools saved.",
+        "List the hosts and directories of this session, with their availability and the current directory (marked *). A directory is written <host>:<name>: that is what switch_directory, spawn_subagent and the host parameter of the file tools and bash accept. The main directory's host is called local; the ys host is virtual (Yuanshu's own files, and /attachments with the files the user uploaded and tools saved).",
       parameters: { type: "object", properties: {} } as never,
       async execute() {
         return text(directoryRoster(api.list()));
@@ -115,7 +115,7 @@ export function directoryExtension(api: DirectoryToolsApi): ExtensionFactory {
         // 同批其他调用的权限判定与执行都依赖当前目录：含切换的一批必须按顺序逐个判定、执行。
         executionMode: "sequential",
         description:
-          "Switch the current directory to another registered directory, written <host>:<name> (see list_directories), possibly on another host. Relative paths and bash then run in that directory and on its host, and approvals follow it. Files on any host can be reached without switching, with the host parameter of the file tools. You can only switch to registered directories; the attachment host is not a directory.",
+          "Switch the current directory to another registered directory, written <host>:<name> (see list_directories), possibly on another host. Relative paths and bash then run in that directory and on its host, and approvals follow it. Files on any host can be reached without switching, with the host parameter of the file tools. You can only switch to registered directories; the ys host is not a directory.",
         parameters: {
           type: "object",
           properties: {

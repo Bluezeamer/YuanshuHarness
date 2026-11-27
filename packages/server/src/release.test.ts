@@ -56,8 +56,15 @@ describe("npm 包结构（R10）", () => {
     expect(server.license).toBe("MIT");
   });
 
-  test("files 白名单只含构建产物、web 静态目录与 Apache-2.0 署名文件", () => {
-    expect(server.files).toEqual(["dist", "web", "NOTICE", "licenses"]);
+  test("files 白名单只含构建产物、web 静态目录、随包提示词、随包的 ys 目录与 Apache-2.0 署名文件", () => {
+    expect(server.files).toEqual([
+      "dist",
+      "web",
+      "prompts/base",
+      "ys",
+      "NOTICE",
+      "licenses",
+    ]);
   });
 
   test("入口源文件带 shebang", () => {
@@ -101,7 +108,9 @@ describe("Dockerfile（R12）", () => {
   });
 
   test("环境变量、端口、健康检查；不声明 VOLUME", () => {
-    expect(lines).toContain("ENV YUANSHU_HOST=0.0.0.0 YUANSHU_DATA_DIR=/data");
+    expect(lines).toContain(
+      "ENV YUANSHU_HOST=0.0.0.0 YUANSHU_DATA_DIR=/data YS_HOME=/data/ys",
+    );
     expect(lines).toContain("EXPOSE 7420");
     expect(lines).toContain("EXPOSE 24100-24199"); // 服务转发的默认端口段
     expect(lines.some((l) => l.startsWith("HEALTHCHECK "))).toBe(true);

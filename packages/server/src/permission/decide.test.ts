@@ -11,10 +11,12 @@ import { afterAll, describe, expect, test } from "vitest";
 import { LocalEnv } from "../env/local.js";
 import {
   analyzeCommand,
+  commandSegments,
   isReadOnlyCommand,
   normalizeCommand,
   rememberable,
 } from "./bash.js";
+import type { CommandRule } from "./command-rules.js";
 import { type Action, type Ctx, decide } from "./decide.js";
 import { isInside, isSensitive, resolveTarget } from "./paths.js";
 
@@ -46,21 +48,27 @@ const pathAct = async (
   access,
   targets: [await target(p)],
 });
+/** 前缀规则：`rule("git", "commit")`；脚本规则带第二个参数 sha256。 */
+const rule = (...prefix: string[]): CommandRule => ({ prefix });
 const cmdAct = async (
   line: string,
   resolved: string[] = [],
-): Promise<Action> => {
+  extra: Partial<Extract<Action, { kind: "command" }>> = {},
+): Promise<Extract<Action, { kind: "command" }>> => {
   const a = await analyzeCommand(line);
+  const segs = await commandSegments(line);
   return {
     kind: "command",
     line,
     words: a.words,
     resolved,
-    opaque: a.opaque,
-    readOnly: await isReadOnlyCommand(line),
-    normalized: await normalizeCommand(line),
-    rememberable: await rememberable(line),
+    // 这里不查脚本文件：不带 -c 的 shell 一律当看不清
+    opaque: a.opaque || a.bareShells.length > 0,
+    segments:
+      segs?.map((s) => ({ words: s.words, readOnly: s.readOnly })) ?? null,
+    eligible: await rememberable(line),
     sudo: a.words.includes("sudo"),
+    ...extra,
   };
 };
 
@@ -122,10 +130,12 @@ describe("R4 敏感路径", () => {
 
   test("命令里的敏感词同样要问，即使整条是只读命令或已记住", async () => {
     const a = await cmdAct("cat .env");
-    expect(a.kind === "command" && a.readOnly).toBe(true);
+    expect(a.segments?.every((s) => s.readOnly)).toBe(true);
     expect(decide(a, ctx()).verdict).toBe("ask");
     const b = await cmdAct("cp x ~/.ssh/id_rsa");
-    expect(decide(b, ctx({ commandRules: ["cp x ~/.ssh/id_rsa"] }))).toEqual({
+    expect(
+      decide(b, ctx({ commandRules: [rule("cp", "x", "~/.ssh/id_rsa")] })),
+    ).toEqual({
       verdict: "ask",
       remember: null,
       reviewable: false,
@@ -175,12 +185,27 @@ describe("R6 记住规则", () => {
     });
   });
 
-  test("命令规则仅完全相等", async () => {
-    const c = ctx({ commandRules: ["npm test"] });
+  test("命令规则按词前缀：后面的参数不限，词是逐个相等而不是字符串前缀，每一段都要被覆盖", async () => {
+    const c = ctx({ commandRules: [rule("npm", "test")] });
     expect(decide(await cmdAct("npm test"), c).verdict).toBe("allow");
     expect(decide(await cmdAct("npm   test"), c).verdict).toBe("allow");
+    expect(decide(await cmdAct("npm test -u"), c).verdict).toBe("allow");
+    expect(decide(await cmdAct("npm testing"), c).verdict).toBe("ask");
+    expect(decide(await cmdAct("npm"), c).verdict).toBe("ask");
     expect(decide(await cmdAct("npm test && rm -rf x"), c).verdict).toBe("ask");
-    expect(decide(await cmdAct("npm test -u"), c).verdict).toBe("ask");
+    // 另一段是只读命令，或同样被规则覆盖：整条放行
+    expect(decide(await cmdAct("npm test && ls"), c).verdict).toBe("allow");
+    const two = ctx({
+      commandRules: [rule("npm", "test"), rule("rm", "-rf", "x")],
+    });
+    expect(decide(await cmdAct("npm test && rm -rf x"), two).verdict).toBe(
+      "allow",
+    );
+  });
+
+  test("无法解析的命令（重定向等）不吃任何规则", async () => {
+    const c = ctx({ commandRules: [rule("npm", "test")] });
+    expect(decide(await cmdAct("npm test > out.log"), c).verdict).toBe("ask");
   });
 });
 
@@ -228,7 +253,7 @@ describe("R5 只读白名单", () => {
   });
 });
 
-describe("R7 不可记住", () => {
+describe("R7 不吃矩阵「放行」的写法", () => {
   test.each([
     "bash -c ls",
     "sh x.sh",
@@ -252,10 +277,10 @@ describe("R7 不可记住", () => {
 });
 
 describe("decide 其余", () => {
-  test("命令规则外：可记住时附规则，sudo 不可审核", async () => {
+  test("命令规则外：可记住时附前缀规则（整段词），sudo 不可审核", async () => {
     expect(decide(await cmdAct("npm test"), ctx())).toEqual({
       verdict: "ask",
-      remember: { kind: "command", access: null, value: "npm test" },
+      remember: { kind: "command", access: null, rule: rule("npm", "test") },
       reviewable: true,
     });
     expect(decide(await cmdAct("sudo ls"), ctx())).toEqual({
@@ -271,7 +296,7 @@ describe("评审 M1#1：命令操作数解析后的真实路径", () => {
 
   test("原词无害但解析到敏感文件：只读白名单也强制审批，不可记住", async () => {
     const a = await cmdAct("cat public", sensitive);
-    expect(a).toMatchObject({ readOnly: true });
+    expect(a.segments?.every((s) => s.readOnly)).toBe(true);
     expect(decide(a, ctx())).toEqual({
       verdict: "ask",
       remember: null,
@@ -281,16 +306,106 @@ describe("评审 M1#1：命令操作数解析后的真实路径", () => {
 
   test("已记住的命令在链接改指敏感文件后不再放行", async () => {
     const a = await cmdAct("rm public", sensitive);
-    expect(decide(a, ctx({ commandRules: ["rm public"] })).verdict).toBe("ask");
+    expect(
+      decide(a, ctx({ commandRules: [rule("rm", "public")] })).verdict,
+    ).toBe("ask");
     // 链接指向普通文件时记住规则照常生效
     const b = await cmdAct("rm public", [path.join(cwd, "a.txt")]);
-    expect(decide(b, ctx({ commandRules: ["rm public"] })).verdict).toBe(
-      "allow",
-    );
+    expect(
+      decide(b, ctx({ commandRules: [rule("rm", "public")] })).verdict,
+    ).toBe("allow");
   });
 
   test("full 档位不受影响", async () => {
     const a = await cmdAct("cat public", sensitive);
     expect(decide(a, ctx({ tier: "full" })).verdict).toBe("allow");
+  });
+});
+
+describe("脚本段与前缀「记住」", () => {
+  const SHA = "a".repeat(64);
+  const OTHER = "b".repeat(64);
+  // 脚本已由调用方查过（不是 opaque）：段里带脚本词的位置与哈希
+  const script = (sha256 = SHA) => ({
+    opaque: false,
+    segments: [
+      {
+        words: ["bash", "/p/run.sh"],
+        readOnly: false,
+        script: { at: 1, sha256 },
+      },
+    ],
+  });
+  const pinned = (sha256 = SHA): CommandRule => ({
+    prefix: ["bash", "/p/run.sh"],
+    sha256,
+  });
+
+  test("脚本规则：内容哈希相等才放行，哈希不等回到询问", async () => {
+    const act = await cmdAct("bash run.sh", [], script());
+    expect(decide(act, ctx({ commandRules: [pinned()] })).verdict).toBe(
+      "allow",
+    );
+    expect(
+      decide(
+        await cmdAct("bash run.sh", [], script(OTHER)),
+        ctx({ commandRules: [pinned()] }),
+      ).verdict,
+    ).toBe("ask");
+  });
+
+  test("没有哈希的前缀规则不放行脚本段，除非前缀盖到了脚本词", async () => {
+    const act = await cmdAct("bash run.sh", [], script());
+    // ["bash"] 盖不到脚本词：放行了就等于放行任意脚本
+    expect(decide(act, ctx({ commandRules: [rule("bash")] })).verdict).toBe(
+      "ask",
+    );
+    expect(
+      decide(act, ctx({ commandRules: [rule("bash", "/p/run.sh")] })).verdict,
+    ).toBe("allow");
+  });
+
+  test("记住：要问的是脚本段，规则带哈希；其余是整段词的前缀", async () => {
+    const d = decide(await cmdAct("bash run.sh", [], script()), ctx());
+    expect(d).toMatchObject({
+      verdict: "ask",
+      remember: { kind: "command", rule: pinned() },
+    });
+    const e = decide(await cmdAct("npm run build"), ctx());
+    expect(e).toMatchObject({
+      remember: { rule: { prefix: ["npm", "run", "build"] } },
+    });
+    expect(e).not.toHaveProperty("remember.rule.sha256");
+  });
+
+  test("两段都要问：整段词兜底给不出一个前缀，不提供记住；已被规则覆盖的段不算", async () => {
+    const two = await cmdAct("make build && make test");
+    expect(decide(two, ctx())).toMatchObject({ remember: null });
+    const c = ctx({ commandRules: [rule("make", "build")] });
+    expect(decide(two, c)).toMatchObject({
+      remember: { rule: { prefix: ["make", "test"] } },
+    });
+  });
+
+  test("裸解释器等禁用前缀不记住；含 sudo、无法解析的命令也不记住", async () => {
+    expect(decide(await cmdAct("python3"), ctx())).toMatchObject({
+      remember: null,
+    });
+    expect(decide(await cmdAct("git"), ctx())).toMatchObject({
+      remember: null,
+    });
+    expect(decide(await cmdAct("sudo ls"), ctx())).toMatchObject({
+      remember: null,
+    });
+    expect(decide(await cmdAct("npm test > out.log"), ctx())).toMatchObject({
+      remember: null,
+    });
+  });
+
+  test("矩阵放行：有资格的命令直放，解释器前缀、sudo、无法解析的不吃放行", async () => {
+    const allow = ctx({ policy: { inside: "allow", outside: "allow" } });
+    expect(decide(await cmdAct("make build"), allow).verdict).toBe("allow");
+    expect(decide(await cmdAct("env A=1 make"), allow).verdict).toBe("ask");
+    expect(decide(await cmdAct("make > out"), allow).verdict).toBe("ask");
   });
 });

@@ -441,11 +441,11 @@ async function main() {
     imageUrls.map((u) => u.slice(0, 24)).join(" | "),
   );
 
-  // 标记行是 `[attach_file] attachment:/<日期>/<前缀>-<名字> (mime, 大小)`，取 `/` 之后的相对路径
+  // 标记行是 `[attach_file] host="ys" path="/attachments/<日期>/<前缀>-<名字>" (mime, 大小)`，取 `/attachments/` 之后的相对路径
   const markerPaths = [
     ...new Set(
       toolMsgs.flatMap((t) =>
-        [...t.matchAll(/attachment:\/([^\n]+?) \(/g)].map((m) => m[1]),
+        [...t.matchAll(/path="\/attachments\/([^"\n]+)"/g)].map((m) => m[1]),
       ),
     ),
   ];
@@ -460,7 +460,7 @@ async function main() {
   check(
     "清单每行有大小与尺寸：16×16 小图标可辨、内联图写成说明而不是整串 data:",
     /image image\/png \d+ B 16×16 .*\/pic\/icon\.png/.test(listMsg) &&
-      /alt「内联图」 data:image\/png \(\d+ chars\)/.test(listMsg) &&
+      /alt"内联图" data:image\/png \(\d+ chars\)/.test(listMsg) &&
       !/data:image\/png;base64/.test(listMsg),
     listMsg.replace(/\n/g, " | ").slice(0, 400),
   );

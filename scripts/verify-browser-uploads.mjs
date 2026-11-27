@@ -346,7 +346,8 @@ async function main() {
   );
   check(
     "拒绝：工具结果说用户没有批准上传，站点没有再收到文件",
-    t[7].includes("用户没有批准上传") && received.length === 1,
+    t[7].includes("The user did not approve the upload") &&
+      received.length === 1,
     `${brief(t[7])}；站点共收到 ${received.length} 份`,
   );
 

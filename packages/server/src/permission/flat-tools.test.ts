@@ -4,7 +4,7 @@ import type { NamedRun } from "../workflow/named.js";
 import { permissionExtension } from "./extension.js";
 import { dirAt, locateAt } from "./testkit.js";
 import type { Tier } from "./tier.js";
-import type { Policy, ToolPolicy } from "./tool-matrix.js";
+import { MATRIX_TOOLS, type Policy, type ToolPolicy } from "./tool-matrix.js";
 
 // 单开关工具（flat）：一个「放行 / 审批」，不分 cwd；fixed 的框架工具始终自身放行。
 // 直接驱动权限扩展的 tool_call 处理器。
@@ -125,7 +125,7 @@ describe("无人值守（子会话）", () => {
     });
     const r = await h.call("workflow_run", { script: "x" });
     expect(r).toMatchObject({ block: true });
-    expect(r?.reason).toContain("没有人工审批通道");
+    expect(r?.reason).toContain("A subagent has no human approval channel");
     expect(h.asked).toHaveLength(0);
     expect(h.audits.at(-1)?.detail).toMatchObject({
       tool: "workflow_run",
@@ -244,6 +244,73 @@ describe("browser_open", () => {
       await h.call("browser_open", { target: "https://example.test/a" }),
     ).toBeUndefined();
   });
+});
+
+describe("skill_install", () => {
+  // 卡片要写来源、版本、大小与是否含可执行内容，取回之后才知道，所以由工具自己审批。
+  test.each(["allow", "ask"] as const)(
+    "规则是 %s 时权限层都不拦、不弹窗",
+    async (policy) => {
+      const h = harness({ policy: { skill_install: P(policy) } });
+      expect(
+        await h.call("skill_install", { source: "acme/skills" }),
+      ).toBeUndefined();
+      expect(h.asked).toHaveLength(0);
+    },
+  );
+});
+
+describe("task_*", () => {
+  // 创建、修改、删除、运行的卡片要写明触发与内容，一次性的自唤醒还免批准，工具解析完才知道，所以由工具自己审批。
+  test.each(["task_create", "task_update", "task_delete", "task_run"])(
+    "%s：权限层不拦、不弹窗，审批在工具里",
+    async (name) => {
+      const h = harness({ policy: { [name]: P("ask") } });
+      expect(await h.call(name, { name: "backup" })).toBeUndefined();
+      expect(h.asked).toHaveLength(0);
+    },
+  );
+
+  test("出厂规则：只读的 task_list 放行，其余每次问", () => {
+    const factory = (name: string) =>
+      MATRIX_TOOLS.find((t) => t.name === name)?.factory.inside;
+    expect(
+      ["task_create", "task_update", "task_delete", "task_run"].map(factory),
+    ).toEqual(["ask", "ask", "ask", "ask"]);
+    expect(factory("task_list")).toBe("allow");
+  });
+
+  test("task_list：只读，规则放行时不问", async () => {
+    const h = harness({ policy: { task_list: P("allow") } });
+    expect(await h.call("task_list", {})).toBeUndefined();
+    expect(h.asked).toHaveLength(0);
+  });
+});
+
+describe.each(["app_register", "app_create", "app_delete"])("%s", (tool) => {
+  // 卡片要写明登记的草稿位置与大小、新建的空壳与类型、或删除时挂着的任务，检查做完才知道，所以由工具自己审批。
+  test("权限层不拦、不弹窗，审批在工具里；出厂每次都问", async () => {
+    const h = harness({ policy: { [tool]: P("ask") } });
+    expect(await h.call(tool, { name: "tech" })).toBeUndefined();
+    expect(h.asked).toHaveLength(0);
+    expect(MATRIX_TOOLS.find((t) => t.name === tool)?.factory.inside).toBe(
+      "ask",
+    );
+  });
+});
+
+test("app_restart：不是自审批工具，出厂放行（只重跑创建时已批准的命令，且要求会话已有该应用的写授权）", async () => {
+  const h = harness({ policy: { app_restart: P("allow") } });
+  expect(await h.call("app_restart", { name: "tech" })).toBeUndefined();
+  expect(h.asked).toHaveLength(0);
+  expect(MATRIX_TOOLS.find((t) => t.name === "app_restart")?.factory).toEqual({
+    inside: "allow",
+    outside: "allow",
+  });
+  // 规则没动时也不在这里问：授权在工具里判
+  const plain = harness();
+  expect(await plain.call("app_restart", { name: "tech" })).toBeUndefined();
+  expect(plain.asked).toHaveLength(0);
 });
 
 describe("fixed 的框架工具：自身放行", () => {

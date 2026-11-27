@@ -218,7 +218,9 @@ async function main() {
         fake.requests.some(
           (r) =>
             r.main &&
-            JSON.stringify(r.body.messages ?? []).includes("用户没有批准访问"),
+            JSON.stringify(r.body.messages ?? []).includes(
+              "The user did not approve access to",
+            ),
         ),
       30000,
     );
@@ -248,10 +250,10 @@ async function main() {
     // 页面 A 那一行的文字也带着同样的地址，所以按整段文字取端口栏里的那一行（它的文字只有地址）
     const portRow = dialog
       .getByRole("button")
-      .filter({ hasText: new RegExp(`^本机:${portA}$`) });
+      .filter({ hasText: new RegExp(`^local:${portA}$`) });
     await portRow.waitFor();
     check(
-      "页面列表里有「端口」栏，写着「本机:A 的端口」",
+      "页面列表里有「端口」栏，写着「local:A 的端口」",
       (await portRow.count()) === 1,
     );
     await sleep(300);

@@ -170,12 +170,6 @@ export function clock(iso: string): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** `<input type="datetime-local">` 的值（本地时间，到分钟）。 */
-export function toLocalInput(iso: string): string {
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 const daysLeft = (ms: number, now: number) =>
   Math.max(0, Math.ceil((ms - now) / DAY));
 

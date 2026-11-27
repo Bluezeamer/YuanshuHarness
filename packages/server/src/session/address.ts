@@ -1,7 +1,7 @@
 // 位置模型：主机与路径分开写——`host` 参数说在哪台机器（或哪个目录），`path` 永远只是路径。
 // 这是唯一的解析实现：六个文件工具、transfer_files、浏览器上传与权限判定都经它。
-// 主机名：工作区主目录所在的主机叫 local，两个虚拟主机叫 collab（协作区）与 attachment（附件区），
-// Server 所在物理机若不是主目录就叫 server。
+// 主机名：工作区主目录所在的主机叫 local，两个虚拟主机叫 collab（协作区）与 ys（元枢自身的配置面，
+// 含附件区 /attachments），Server 所在物理机若不是主目录就叫 server。
 // 目录写作 `<host>:<name>`，只能从会话里已登记的目录里选。
 
 import { SERVER_HOST_ID } from "../env/host-id.js";
@@ -9,22 +9,57 @@ import type { ExecEnv } from "../env/types.js";
 import { isInside, pathOf } from "../permission/paths.js";
 import type { Directory } from "../store/directories.js";
 import {
-  ATTACHMENT_ENV_ID,
   COLLAB_ENV_ID,
   LOCAL_ENV_ID,
+  YS_ENV_ID,
 } from "../store/environments.js";
 
 export const LOCAL_HOST = "local";
 export const COLLAB_HOST = "collab";
-export const ATTACHMENT_HOST = "attachment";
+export const YS_HOST = "ys";
 export const SERVER_HOST = SERVER_HOST_ID;
+
+/** 连接名不能叫这些（主机名大小写不敏感地匹配，同名连接会与别名撞车）。 */
+export const RESERVED_HOST_NAMES: readonly string[] = [
+  LOCAL_HOST,
+  SERVER_HOST,
+  COLLAB_HOST,
+  YS_HOST,
+];
 
 /** 虚拟主机（不暴露真实路径）：它们只按 `/` 开头的路径寻址，不是目录。 */
 const VIRTUAL_HOSTS: Record<string, string> = {
   [COLLAB_ENV_ID]: COLLAB_HOST,
-  [ATTACHMENT_ENV_ID]: ATTACHMENT_HOST,
+  [YS_ENV_ID]: YS_HOST,
 };
 const VIRTUAL_HOST_NAMES = Object.values(VIRTUAL_HOSTS);
+/** 环境 id 是不是虚拟主机（collab、ys）：它们不是能跑命令的地方。 */
+export const isVirtualEnv = (envId: string): boolean =>
+  VIRTUAL_HOSTS[envId] !== undefined;
+// 报错里举的路径写法
+const VIRTUAL_EXAMPLE: Record<string, string> = {
+  [COLLAB_HOST]: "/<id>/report.md",
+  [YS_HOST]:
+    "/skills/<name>/SKILL.md or /attachments/2026-11-16/ab12cd34-chart.png",
+};
+
+// 附件文件的路径尾巴：`<日期>/<8 位 hex>-<名字>`（session/attachments.ts 的 reserve 生成）；在 ys 的 /attachments 下。
+const ATTACHMENT_TAIL = /\/(\d{4}-\d{2}-\d{2}\/[0-9a-f]{8}-[^/]+)$/;
+
+/**
+ * 路径长得像附件文件、却落在别的主机上时的提示：模型常漏写 host="ys"，
+ * 只得到一句「找不到文件」，不知道错在主机。
+ */
+export function attachmentHint(at: {
+  host: string;
+  path: string;
+}): string | null {
+  if (at.host === YS_HOST) return null;
+  const m = ATTACHMENT_TAIL.exec(at.path);
+  return m
+    ? `This looks like an attachment path. Attachment files are on the host "${YS_HOST}": retry with host="${YS_HOST}", path="/attachments/${m[1]}".`
+    : null;
+}
 
 /** 目录的引用写法 `<host>:<name>`：列表、报错、通知与工具参数都是它，不在别处手拼。 */
 export const directoryRef = (host: string, name: string): string =>
@@ -32,6 +67,8 @@ export const directoryRef = (host: string, name: string): string =>
 
 /** 主机名要能写进 `<host>:<name>`：不含空白、冒号与斜杠。 */
 const ADDRESSABLE = /^[^/\\:\s]+$/;
+export const isAddressableName = (name: string): boolean =>
+  ADDRESSABLE.test(name);
 
 /**
  * 一个环境在本会话里的主机名；viewOf 与解析器共用这一份规则。
@@ -49,7 +86,7 @@ export function hostLabel(
   if (envId === o.primaryEnvId) return LOCAL_HOST;
   if (envId === LOCAL_ENV_ID) return SERVER_HOST;
   const name = o.connectionName(envId);
-  return name !== undefined && ADDRESSABLE.test(name) ? name : envId;
+  return name !== undefined && isAddressableName(name) ? name : envId;
 }
 
 export interface Located {
@@ -65,7 +102,7 @@ export interface Located {
 }
 
 export interface AddressBook {
-  /** 会话可见的主机：local 在最前，其余按目录顺序，虚拟主机在最后（collab 在 attachment 之前）。 */
+  /** 会话可见的主机：local 在最前，其余按目录顺序，虚拟主机在最后（collab 在 ys 之前）。 */
   hosts(): { label: string; envId: string; directories: Directory[] }[];
   labelOf(envId: string): string;
   /** 目录的引用写法 `<host>:<name>`；列表、报错与通知都用它，保证模型能原样抄回。 */
@@ -76,11 +113,9 @@ export interface AddressBook {
   locate(host: string | undefined, path: string | undefined): Promise<Located>;
 }
 
-/** 虚拟主机不是目录：带目录名的 host 一律拒绝（附件区保持原文，其余带上自己的主机名）。 */
+/** 虚拟主机不是目录：带目录名的 host 一律拒绝，并给出这台主机上的路径写法。 */
 const virtualNotDirectory = (host: string): string =>
-  host === ATTACHMENT_HOST
-    ? 'The attachment host is not a directory. Address its files with host="attachment" and an absolute path, e.g. /2026-11-16/ab12cd34-chart.png.'
-    : `The ${host} host is not a directory. Address its files with host="${host}" and an absolute path, e.g. /<id>/report.md.`;
+  `The ${host} host is not a directory. Address its files with host="${host}" and an absolute path, e.g. ${VIRTUAL_EXAMPLE[host] ?? "/<id>/report.md"}.`;
 
 const stripAt = (raw: string): string =>
   raw.startsWith("@") ? raw.slice(1) : raw;
@@ -96,6 +131,8 @@ export function createAddressBook(deps: {
   current: () => Directory;
   envOf: (d: Directory) => ExecEnv | null;
   connectionName: (envId: string) => string | undefined;
+  /** 本会话的附件区属主（工作区 id）：ys 的 `/attachments` 在环境里是 `/attachments/<属主>`。 */
+  attachmentOwner: () => string;
 }): AddressBook {
   const labelOf = (envId: string): string =>
     hostLabel(envId, {
@@ -108,13 +145,13 @@ export function createAddressBook(deps: {
 
   const hosts = () => {
     const primary = deps.primaryEnvId();
-    // 虚拟主机排在最后：collab 之后才是 attachment
+    // 虚拟主机排在最后：collab 之后才是 ys
     const rank = (envId: string) =>
       envId === primary
         ? 0
         : envId === COLLAB_ENV_ID
           ? 2
-          : envId === ATTACHMENT_ENV_ID
+          : envId === YS_ENV_ID
             ? 3
             : 1;
     const groups: {
@@ -156,12 +193,26 @@ export function createAddressBook(deps: {
     return env;
   };
 
+  // ys 的 /attachments 对模型是本会话工作区的那一块；环境里带上属主，对外（展示、报错）再去掉。
+  const ATTACHMENTS = "/attachments";
+  const withOwner = (p: string): string =>
+    p === ATTACHMENTS || p.startsWith(`${ATTACHMENTS}/`)
+      ? `${ATTACHMENTS}/${deps.attachmentOwner()}${p.slice(ATTACHMENTS.length)}`
+      : p;
+  const withoutOwner = (p: string): string => {
+    const own = `${ATTACHMENTS}/${deps.attachmentOwner()}`;
+    return p === own || p.startsWith(`${own}/`)
+      ? `${ATTACHMENTS}${p.slice(own.length)}`
+      : p;
+  };
+
   // 虚拟主机内的展示形式：不暴露 Server 的真实路径
   const shownOf = (label: string, env: ExecEnv, p: string): string => {
     if (env.kind !== "virtual") return `${label}:${p}`;
     const root = virtualRoot(env.id)?.path ?? p;
     const rel = pathOf(env).relative(root, p);
-    return `${label}:/${rel}`;
+    const shown = `/${rel}`;
+    return `${label}:${env.id === YS_ENV_ID ? withoutOwner(shown) : shown}`;
   };
 
   const located = (env: ExecEnv, p: string, fallback?: Directory): Located => {
@@ -266,15 +317,13 @@ export function createAddressBook(deps: {
     const group = hostGroup(hostName);
     const first = group.directories[0] as Directory;
 
-    if (group.envId === COLLAB_ENV_ID || group.envId === ATTACHMENT_ENV_ID) {
+    if (group.envId === COLLAB_ENV_ID || group.envId === YS_ENV_ID) {
       // 虚拟主机：只按 / 开头的路径寻址，`~` 等价于根；越界直接拒绝
       if (dirName !== null) throw new Error(virtualNotDirectory(group.label));
       const env = requireEnv(first);
       if (pathText === "")
         throw new Error(
-          group.envId === ATTACHMENT_ENV_ID
-            ? "The attachment host needs a path: write an absolute path such as /2026-11-16/ab12cd34-chart.png."
-            : `The ${group.label} host needs a path: write an absolute path such as /<id>/report.md.`,
+          `The ${group.label} host needs a path: write an absolute path such as ${VIRTUAL_EXAMPLE[group.label] ?? "/<id>/report.md"}.`,
         );
       if (!pathText.startsWith("/") && !isTilde(pathText))
         throw new Error(
@@ -287,7 +336,7 @@ export function createAddressBook(deps: {
         throw new Error(
           `Paths on the ${group.label} host must stay inside it: ${shownOf(group.label, env, p)}.`,
         );
-      return located(env, p, first);
+      return located(env, group.envId === YS_ENV_ID ? withOwner(p) : p, first);
     }
 
     const nameExample = `${hostName}:${first.name}`;

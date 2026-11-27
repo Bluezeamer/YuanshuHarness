@@ -377,7 +377,7 @@ describe.skipIf(!enabled)("请求出口（真实 Chromium）", () => {
         headers: {},
         identity: "i9",
       }),
-    ).rejects.toThrow("最多 8 个命名身份");
+    ).rejects.toThrow("At most 8 named identities");
   });
 
   test("上下文关闭后命名身份被释放：同一个上下文里再用不了，新的上下文重新计数", async () => {
@@ -407,7 +407,7 @@ describe.skipIf(!enabled)("请求出口（真实 Chromium）", () => {
         headers: {},
         identity: "a9",
       }),
-    ).rejects.toThrow("最多 8 个命名身份");
+    ).rejects.toThrow("At most 8 named identities");
     await fresh.close();
   }, 60_000);
 });

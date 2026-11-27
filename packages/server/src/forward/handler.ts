@@ -48,7 +48,7 @@ function plain(res: http.ServerResponse, status: number, body: string): void {
   res.end(body);
 }
 
-function unauthorized(res: http.ServerResponse): void {
+export function unauthorized(res: http.ServerResponse): void {
   res.writeHead(401, {
     "Content-Type": "text/html; charset=utf-8",
     "Content-Length": String(Buffer.byteLength(UNAUTHORIZED_HTML)),

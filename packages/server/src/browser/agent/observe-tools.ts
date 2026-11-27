@@ -17,9 +17,10 @@ import type { Kit } from "./kit.js";
 
 // 截图可以指到任意编号：非交互元素的编号也在快照里，只是机械层去掉了空壳 generic 的。
 const REF_SOURCE =
-  "元素编号来自最近一次快照（含图片、表格这类非交互元素的编号）";
+  "element ids come from the most recent snapshot (including non-interactive elements such as images and tables)";
 // 只存不给图时的交代：之后用读文件工具读那个附件。
-const NO_IMAGE_HINT = "图没有交给你；要看就用读文件工具读上面的文件。";
+const NO_IMAGE_HINT =
+  "The image was not handed to you; to see it, read the file above with the file tools.";
 
 const CONSOLE_LEVELS = ["warn", "error"] as const;
 type ConsoleLevel = (typeof CONSOLE_LEVELS)[number];
@@ -40,7 +41,7 @@ export function registerObserveTools(
   ): string =>
     [
       caption,
-      `已存为附件：${marker}`,
+      `Saved as an attachment: ${marker}`,
       "Read it with the file tools (the address is shown above) or copy it into a working directory with transfer_files.",
       ...(read ? [] : [NO_IMAGE_HINT]),
     ].join("\n");
@@ -48,38 +49,41 @@ export function registerObserveTools(
   pi.registerTool({
     name: "browser_screenshot",
     label: "页面截图",
-    description: `截取页面画面，四种形态。缺省是不带 ref、不带 fullPage、不带区域的视口截图（${VIEWPORT_TEXT} 的 JPEG）：文字快照读不出的内容（画布、自绘控件、编号对不上）时用它定位。给 ref 就只截这个元素（PNG，${REF_SOURCE}），存表格、图表这类素材时用它；元素边界锁死在 DOM 上，截不到「半个元素」「跨两个元素」。给 fromX、fromY、toX、toY 四个视口坐标就只截这个矩形（PNG）：任意一块、跨元素、大元素里的一段都行；坐标与 browser_click 的 x、y 同一坐标系，所以可以先看视口截图再框一块；区域在视口之外的内容要先滚动到视口里。fullPage 为 true 截整页（JPEG），适合做素材；整页图可能被缩小，看不清细节时看细节用区域或视口截图。ref、fullPage、区域三个只能给一个。read 缺省 true（图随结果给你，同时存进本会话的附件区）；read 为 false 只存附件不给图，之后用读文件工具读那个文件。图上的位置能直接用于 browser_click / browser_move / browser_drag 的 x、y 的只有视口截图与区域截图；元素截图与整页截图不行，它们只用来看或存素材。${UNTRUSTED}`,
+    description: `Capture the page as an image, in four forms. The default is a viewport screenshot (JPEG of the ${VIEWPORT_TEXT}) without ref, fullPage or a region: use it to locate what the text snapshot cannot express (canvas, self-drawn controls, ids that do not line up). With ref only that element is captured (PNG, ${REF_SOURCE}); use it to keep material such as tables and charts: element bounds are pinned to the DOM, so it can never cut "half an element" or "two elements". With the four viewport coordinates fromX, fromY, toX, toY only that rectangle is captured (PNG): any patch, crossing elements, a part of a large element; the coordinates are the same system as the x, y of browser_click, so take a viewport screenshot first and then frame a region; content outside the viewport has to be scrolled into the viewport first. fullPage true captures the whole page (JPEG), good for material; the full-page image may be scaled down, so use a region or viewport screenshot when details are unclear. Only one of ref, fullPage and a region can be given. read defaults to true (the image comes with the result and is also saved to the attachments of this session); read false only saves the attachment without the image, and you read that file with the file tools afterwards. Only viewport and region screenshots have positions on the image that can be used directly as the x, y of browser_click / browser_move / browser_drag; element and full-page screenshots cannot, they are only for looking at or keeping material.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
         pageId: { type: "string", minLength: 1 },
         ref: {
           type: "string",
-          description: "可选：只截这个元素（最近一次快照里的编号，如 e12）",
+          description:
+            "Optional: capture only this element (an id from the most recent snapshot, e.g. e12)",
         },
         fullPage: {
           type: "boolean",
-          description: "true 时截整页（与 ref、区域三选一）",
+          description:
+            "true captures the whole page (one of ref, fullPage and a region)",
         },
         fromX: {
           type: "number",
-          description: `区域左上角视口横坐标，0–${VIEWPORT.width - 1}`,
+          description: `x of the top-left corner of the region, in viewport coordinates, 0-${VIEWPORT.width - 1}`,
         },
         fromY: {
           type: "number",
-          description: `区域左上角视口纵坐标，0–${VIEWPORT.height - 1}`,
+          description: `y of the top-left corner of the region, in viewport coordinates, 0-${VIEWPORT.height - 1}`,
         },
         toX: {
           type: "number",
-          description: `区域右下角视口横坐标，0–${VIEWPORT.width - 1}`,
+          description: `x of the bottom-right corner of the region, in viewport coordinates, 0-${VIEWPORT.width - 1}`,
         },
         toY: {
           type: "number",
-          description: `区域右下角视口纵坐标，0–${VIEWPORT.height - 1}`,
+          description: `y of the bottom-right corner of the region, in viewport coordinates, 0-${VIEWPORT.height - 1}`,
         },
         read: {
           type: "boolean",
-          description: "缺省 true：图交给模型；false 只存进附件区",
+          description:
+            "Default true: the image is handed to the model; false only saves it to the attachments",
         },
       },
       required: ["pageId"],
@@ -101,10 +105,10 @@ export function registerObserveTools(
       const corners = [p.fromX, p.fromY, p.toX, p.toY];
       const given = corners.filter((c) => c !== undefined).length;
       if (given !== 0 && given !== corners.length)
-        throw new Error("区域要同时给 fromX、fromY、toX、toY");
+        throw new Error("A region needs all of fromX, fromY, toX, toY");
       if ([ref !== null, fullPage, given !== 0].filter(Boolean).length > 1)
         throw new Error(
-          "ref、fullPage、区域（fromX/fromY/toX/toY）只能给一个：要截某个元素就给 ref，要截整页就给 fullPage: true，要截视口里的一块就给四个坐标",
+          "Only one of ref, fullPage and a region (fromX/fromY/toX/toY) can be given: give ref to capture an element, fullPage: true to capture the whole page, or the four coordinates to capture a part of the viewport",
         );
       const rect =
         given === 0
@@ -125,7 +129,7 @@ export function registerObserveTools(
       const read = p.read !== false;
       return guarded(async () => {
         const handle = await deps.registry.use(pageId, sessionId, "observe");
-        const title = (await handle.title()) || "（无标题）";
+        const title = (await handle.title()) || "(untitled)";
         const page = `${title} ${handle.url()}`;
         const save = (name: string, bytes: Buffer) =>
           deps.saveAsset({ sessionId, name, bytes });
@@ -164,7 +168,7 @@ export function registerObserveTools(
           const size =
             original === null
               ? ""
-              : `，原图 ${original.width}×${original.height}`;
+              : `, original ${original.width}×${original.height}`;
           // 说明里的两个角用归一后的左上 / 右下：「加上左上角」才是真的偏移。
           const left = `(${rect.x},${rect.y})`;
           const right = `(${rect.x + rect.width - 1},${rect.y + rect.height - 1})`;
@@ -176,10 +180,10 @@ export function registerObserveTools(
             w !== undefined &&
             h !== undefined &&
             (w !== original.width || h !== original.height);
-          const caption = `区域截图：${page}；视口坐标 ${left}–${right} 的裁剪${size}${
+          const caption = `Region screenshot: ${page}; crop of viewport coordinates ${left}-${right}${size}${
             scaled
-              ? `；给模型的是 ${w}×${h}，被缩小过，位置要按比例换算`
-              : `；图上位置加上 ${left} 就是视口坐标，可用于 browser_click / browser_move 的 x、y`
+              ? `; the model gets ${w}×${h}, it was scaled down, so scale positions proportionally`
+              : `; a position on the image plus ${left} is its viewport coordinate, usable as the x, y of browser_click / browser_move`
           }`;
           return result(image, caption, saved.marker);
         }
@@ -192,14 +196,14 @@ export function registerObserveTools(
           const size =
             original === null
               ? ""
-              : `，原图 ${original.width}×${original.height}`;
-          let caption = `元素截图 ${ref}：${page}；这不是视口截图${size}，图上的位置不能用于点击，只用来看或存素材`;
+              : `, original ${original.width}×${original.height}`;
+          let caption = `Element screenshot ${ref}: ${page}; this is not a viewport screenshot${size}, positions on the image cannot be used for clicking, it is only for looking at or keeping material`;
           // 交给模型的尺寸与原图不同就声明：图被压缩过，位置更不能拿来点。
           if (image !== null && original !== null) {
             const w = image.width ?? original.width;
             const h = image.height ?? original.height;
             if (w !== original.width || h !== original.height)
-              caption += `；给模型的是 ${w}×${h}`;
+              caption += `; the model gets ${w}×${h}`;
           }
           return result(image, caption, saved.marker);
         }
@@ -210,14 +214,14 @@ export function registerObserveTools(
           const image = read
             ? await deps.modelImage(shot.bytes, "image/jpeg")
             : null;
-          let caption = `整页截图：${page}；这不是视口截图，原图 ${shot.width}×${shot.height}，图上的位置不能用于点击`;
+          let caption = `Full-page screenshot: ${page}; this is not a viewport screenshot, original ${shot.width}×${shot.height}, positions on the image cannot be used for clicking`;
           if (shot.fullHeight > shot.height)
-            caption += `（页面实际高 ${shot.fullHeight}px，只截了前 ${shot.height}px）`;
+            caption += ` (the page is actually ${shot.fullHeight}px tall, only the first ${shot.height}px were captured)`;
           if (image !== null) {
             const w = image.width ?? shot.width;
             const h = image.height ?? shot.height;
             if (w !== shot.width || h !== shot.height)
-              caption += `；给模型的是 ${w}×${h}，看不清细节，要看细节用 ref 或视口截图`;
+              caption += `; the model gets ${w}×${h}, details are lost, use ref or a viewport screenshot to inspect them`;
           }
           return result(image, caption, saved.marker);
         }
@@ -225,7 +229,7 @@ export function registerObserveTools(
         // 视口截图绕过图片压缩：坐标契约不该依赖用户可调的省流量选项。
         const bytes = await handle.screenshot();
         const saved = await save("screenshot.jpg", bytes);
-        const caption = `截图：${page}；视口截图，坐标系：${VIEWPORT_TEXT}，左上角为原点，图上的像素位置可直接用于 browser_click / browser_move / browser_drag 的 x、y`;
+        const caption = `Screenshot: ${page}; viewport screenshot, coordinate system: ${VIEWPORT_TEXT}, origin at the top-left corner, pixel positions on the image can be used directly as the x, y of browser_click / browser_move / browser_drag`;
         return {
           content: [
             ...(read
@@ -251,7 +255,7 @@ export function registerObserveTools(
   pi.registerTool({
     name: "browser_console",
     label: "页面控制台",
-    description: `读页面控制台消息与失败请求（与用户控制台抽屉读的是同一份缓冲）。相同的消息折叠成「×n」算一条；每条截到 500 字符，最多的几条之外按预算省略。level 取 warn 或 error，只看该级别及以上（失败请求与页面未捕获异常都算 error）。有省略时全文存成本会话的附件，结果里给出路径。${UNTRUSTED}`,
+    description: `Read the console messages and failed requests of the page (the same buffer the user's console drawer reads). Identical messages are folded into one entry marked ×n; every entry is cut to 500 characters, and beyond the largest few entries the rest is omitted by budget. level takes warn or error and keeps only that level and above (failed requests and uncaught page errors both count as error). When anything was omitted the full text is saved to the attachments of this session and the result gives the path.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
@@ -259,7 +263,8 @@ export function registerObserveTools(
         level: {
           type: "string",
           enum: [...CONSOLE_LEVELS],
-          description: "可选：warn 或 error，只看该级别及以上",
+          description:
+            "Optional: warn or error, keeps only that level and above",
         },
       },
       required: ["pageId"],
@@ -272,7 +277,7 @@ export function registerObserveTools(
         (typeof p.level !== "string" ||
           !CONSOLE_LEVELS.includes(p.level as never))
       )
-        throw new Error("level 只能是 warn 或 error");
+        throw new Error("level must be warn or error");
       const level = p.level as ConsoleLevel | undefined;
       return guarded(async () => {
         // 不碰页面线程：对话框挂着时照常能读。

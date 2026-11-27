@@ -12,6 +12,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import { LocalEnv } from "../env/local.js";
 import {
   analyzeCommand,
+  commandSegments,
   isReadOnlyCommand,
   normalizeCommand,
   operandsInside,
@@ -145,6 +146,58 @@ describe("uniq 第二个位置参数是输出文件", () => {
   });
 });
 
+describe("commandSegments：逐段的词与只读", () => {
+  test("按连接符切段，逐段标只读", async () => {
+    expect(await commandSegments("ls && grep a x")).toEqual([
+      { words: ["ls"], readOnly: true },
+      { words: ["grep", "a", "x"], readOnly: true },
+    ]);
+    expect(await commandSegments("ls; cargo build | wc -l")).toEqual([
+      { words: ["ls"], readOnly: true },
+      { words: ["cargo", "build"], readOnly: false },
+      { words: ["wc", "-l"], readOnly: true },
+    ]);
+  });
+
+  test("引号里的 glob 在 strict 下合法，裸 glob 不合法", async () => {
+    const quoted = await commandSegments("ls && grep 'a*b' x");
+    const bare = await commandSegments("ls && grep a*b x");
+    expect(quoted?.map((s) => s.readOnly)).toEqual([true, true]);
+    expect(bare?.map((s) => s.readOnly)).toEqual([true, false]);
+    // 词本身两种写法都一样（非 strict 解析）
+    expect(bare?.[1]?.words).toEqual(["grep", "a*b", "x"]);
+  });
+
+  test("词取非 strict 解析：变量、拼接保留字面写法", async () => {
+    // 引号里的 glob 拼成一个词，strict 下仍合法（与 isReadOnlyCommand 的口径一致）
+    expect(await commandSegments('rg -g"*.py" foo')).toEqual([
+      { words: ["rg", "-g*.py", "foo"], readOnly: true },
+    ]);
+    expect(await commandSegments("cat ~/x")).toEqual([
+      { words: ["cat", "~/x"], readOnly: false },
+    ]);
+  });
+
+  test.each([
+    ["重定向", "ls > out"],
+    ["子 shell", "(ls)"],
+    ["命令替换", "echo $(ls)"],
+    ["后台符", "ls &"],
+    ["换行", "ls\nls"],
+    ["空串", "  "],
+    ["解析失败", "ls 'unclosed"],
+  ])("无法确定时返回 null：%s", async (_n, c) => {
+    expect(await commandSegments(c)).toBeNull();
+  });
+
+  test("与 isReadOnlyCommand 一致：全部段只读才算只读", async () => {
+    for (const c of ["ls && grep a x", "ls && cargo build", "cat ~/x"])
+      expect(await isReadOnlyCommand(c), c).toBe(
+        (await commandSegments(c))?.every((s) => s.readOnly) === true,
+      );
+  });
+});
+
 describe("通配符敏感词（保守判定）", () => {
   test.each([
     ".env*",
@@ -178,7 +231,7 @@ describe("shell 包装递归解析一层", () => {
     // 无法分析：变量展开、嵌套包装、无 -c 的脚本文件
     ["bash -c 'cat $F'", false, true],
     ["bash -c 'sh -c ls'", false, true],
-    ["bash x.sh", false, true],
+    ["bash x.sh", false, false],
     ["eval $X", false, true],
     // 外层本身解析失败但含包装
     ["bash -c 'cat .env' > /dev/null", true, true],
@@ -186,6 +239,14 @@ describe("shell 包装递归解析一层", () => {
     const r = await analyzeCommand(line);
     expect(r.words.some(isSensitive)).toBe(sensitive);
     expect(r.opaque).toBe(opaque);
+  });
+
+  test("顶层不带 -c 的 shell 记进 bareShells（脚本文件还是标准输入由调用方查），嵌套里的直接 opaque", async () => {
+    expect((await analyzeCommand("bash x.sh")).bareShells).toEqual([0]);
+    expect((await analyzeCommand("ls && sh x.sh")).bareShells).toEqual([1]);
+    expect((await analyzeCommand("bash -c 'ls'")).bareShells).toEqual([]);
+    const nested = await analyzeCommand("bash -c 'sh x.sh'");
+    expect([nested.opaque, nested.bareShells]).toEqual([true, []]);
   });
 
   test("普通命令不是 opaque", async () => {

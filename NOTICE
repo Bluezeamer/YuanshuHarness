@@ -30,6 +30,24 @@ Copyright 2025 OpenAI
   - 只读判定对词的字面性要求与 Codex 一致（拒绝 glob、花括号、~ 等），
     命令规则与记住功能使用的非只读解析则放宽此项。
 
+openai/codex（命令前缀的禁用清单与校验思路）  https://github.com/openai/codex
+Copyright 2025 OpenAI
+许可证：Apache License 2.0（全文副本见 licenses/Apache-2.0.txt）
+
+取用所用提交：9f2b874
+取用所涉原文件：codex-rs/core/src/exec_policy.rs
+  - BANNED_PREFIX_SUGGESTIONS  不允许作为「记住」前缀的清单
+  - derive_requested_execpolicy_amendment_from_prefix_rule  前缀建议的校验思路
+
+取用后的文件（已修改，非原文）：
+  - packages/server/src/permission/banned-prefixes.ts
+  - packages/server/src/permission/prefix.ts
+
+本项目所做修改概述：
+  - 清单逐条照抄，保留上游顺序；追加 su、doas、eval、exec、xargs、nohup 六项（上游清单没有）。
+  - 前缀校验改写为纯函数（TypeScript）：不做规则文件与 Starlark 的求值，只按词前缀判定
+    「前缀放行后当前命令每一段都变放行」，另加脚本词必须被前缀覆盖一道闸。
+
 Pi  https://github.com/earendil-works/pi
 Copyright (c) 2025 Mario Zechner
 许可证：MIT License（全文副本见 licenses/MIT-pi.txt）

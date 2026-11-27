@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import { EnvHub } from "../env/hub.js";
 import { SkillLibrary } from "../skills/library.js";
 import { SkillRuntime } from "../skills/runtime.js";
@@ -10,7 +11,6 @@ import { CapabilityStore } from "../store/capabilities.js";
 import { type Db, openDatabase } from "../store/db.js";
 import { DirectoryStore } from "../store/directories.js";
 import { EnvironmentStore } from "../store/environments.js";
-import { McpStore } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { SkillStore } from "../store/skills.js";
 import { WorkspaceDirectoryStore } from "../store/workspace-directories.js";
@@ -71,7 +71,7 @@ beforeEach(async () => {
     workspaces,
     capabilities,
     skills,
-    mcp: new McpStore(db),
+    mcp: testMcpStore(db),
   });
   await app.ready();
 });

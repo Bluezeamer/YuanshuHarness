@@ -6,11 +6,11 @@ import type {
   ConnectionStore,
 } from "../store/connections.js";
 import {
-  ATTACHMENT_ENV_ID,
   COLLAB_ENV_ID,
   type Environment,
   type EnvironmentStore,
   LOCAL_ENV_ID,
+  YS_ENV_ID,
 } from "../store/environments.js";
 import type { SecretStore } from "../store/secrets.js";
 import { LocalEnv } from "./local.js";
@@ -18,6 +18,7 @@ import { SshEnv } from "./ssh.js";
 import type { EnvStatus, ExecEnv } from "./types.js";
 import type { VirtualEnv } from "./virtual.js";
 import { VirtualPiEnv } from "./virtual-pi.js";
+import type { YsEnv } from "./ys-env.js";
 
 const signature = (e: Environment, rec: ConnectionRecord | null) =>
   JSON.stringify([
@@ -46,8 +47,8 @@ export class EnvHub {
     private readonly secrets: SecretStore,
     private readonly connections?: ConnectionStore,
     private readonly audit?: AuditLog,
-    // 虚拟附件环境由上层装配（根目录来自 data-dir）；没有它就是没接附件功能。
-    private readonly virtual?: VirtualEnv,
+    // 虚拟的 ys 环境由上层装配（布局来自 ysHome、数据目录与随包目录）；没有它就是没接配置面。
+    private readonly ys?: YsEnv,
     // 虚拟协作区环境同上：由 CollabArea 自造（它的根就是那棵目录树）。
     private readonly collabEnv?: VirtualEnv,
     // 数据目录：给 ssh 环境包一层虚拟 ~/.pi（plugin.md §5）；没有就不包。
@@ -72,7 +73,7 @@ export class EnvHub {
 
   /** 环境不存在返回 null。ssh 环境包着虚拟 ~/.pi；本机与两个虚拟环境不动。 */
   get(id: string): ExecEnv | null {
-    if (id === ATTACHMENT_ENV_ID) return this.virtual ?? null;
+    if (id === YS_ENV_ID) return this.ys ?? null;
     if (id === COLLAB_ENV_ID) return this.collabEnv ?? null;
     const ssh = this.getSsh(id);
     if (ssh) return this.wrapped(ssh);
@@ -156,8 +157,7 @@ export class EnvHub {
 
   status(id: string): EnvStatus | null {
     if (id === LOCAL_ENV_ID) return { id, state: "local" };
-    if (id === ATTACHMENT_ENV_ID)
-      return this.virtual ? { id, state: "virtual" } : null;
+    if (id === YS_ENV_ID) return this.ys ? { id, state: "virtual" } : null;
     if (id === COLLAB_ENV_ID)
       return this.collabEnv ? { id, state: "virtual" } : null;
     const status = this.getSsh(id)?.status();

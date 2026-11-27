@@ -32,7 +32,7 @@ function world(
   writeFileSync(path.join(root, "2026-11-20", "aaaaaaa1-note.txt"), "abc");
   writeFileSync(path.join(root, "2026-11-20", "aaaaaaa2-p.png"), PNG);
   writeFileSync(path.join(dir, "outside.txt"), "nope");
-  const env = new VirtualEnv(root);
+  const env = new VirtualEnv(root, "ys");
   const resizes: { mime: string; options: unknown }[] = [];
   const ctx = {
     attachmentDir: () => ({ env, path: root }),
@@ -80,7 +80,7 @@ describe("resolveUserContent", () => {
       "./2026-11-20/aaaaaaa2-p.png",
     ]);
     expect(c.text).toBe(
-      "看图\n\n[attach_file] attachment:/2026-11-20/aaaaaaa2-p.png (image/png, 70 B)",
+      '看图\n\n[attach_file] host="ys" path="/attachments/2026-11-20/aaaaaaa2-p.png" (image/png, 70 B)',
     );
     expect(c.images).toHaveLength(1);
     expect(c.images[0]?.mimeType).toBe("image/png");

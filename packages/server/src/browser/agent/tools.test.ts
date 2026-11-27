@@ -67,10 +67,10 @@ test("会触发下载的动作：描述里都写了下载要审批、存进附�
   } as never);
   for (const name of ["browser_open", "browser_click", "browser_press"])
     expect(descriptions.get(name), name).toContain(
-      "若这一步触发了文件下载，会请用户批准；通过后文件存进本会话的附件区，结果里给出它的 attachment:/… 地址。",
+      'If this step triggers a file download, the user is asked to approve it; once approved the file is saved to the attachments of this session and the result gives its address on the ys host (host="ys" and a path under /attachments/...).',
     );
   expect(descriptions.get("browser_type")).not.toContain(
-    "若这一步触发了文件下载",
+    "If this step triggers a file download",
   );
 });
 
@@ -108,9 +108,9 @@ test("工具描述都提到页面内容不可信", async () => {
     "browser_dialog",
   ];
   for (const name of withContent)
-    expect(descriptions.get(name), name).toContain("不可信");
-  expect(descriptions.get("browser_handoff")).not.toContain("不可信");
-  expect(descriptions.get("browser_show")).not.toContain("不可信");
+    expect(descriptions.get(name), name).toContain("untrusted");
+  expect(descriptions.get("browser_handoff")).not.toContain("untrusted");
+  expect(descriptions.get("browser_show")).not.toContain("untrusted");
 });
 
 describe("browser_open", () => {
@@ -142,7 +142,9 @@ describe("browser_open", () => {
     const h = makeToolHarness();
     h.approve = [false];
     const r = await h.run("browser_open", { target: "https://example.com/a" });
-    expect(textOf(r)).toBe("用户没有批准访问 https://example.com");
+    expect(textOf(r)).toBe(
+      "The user did not approve access to https://example.com",
+    );
     expect(h.approvals).toHaveLength(1);
     expect(h.approvals[0]?.origin).toBe("https://example.com");
     expect(h.approvals[0]?.reason).toContain("https://example.com");
@@ -217,7 +219,9 @@ describe("browser_open", () => {
     const h = makeToolHarness();
     h.approve = [false];
     const r = await h.run("browser_open", { target: "server:5173" });
-    expect(textOf(r)).toBe("用户没有批准访问 http://server.localhost:5173");
+    expect(textOf(r)).toBe(
+      "The user did not approve access to http://server.localhost:5173",
+    );
     expect(h.approvals).toHaveLength(1);
     expect(h.registry.list("w1")).toEqual([]);
   });
@@ -290,9 +294,11 @@ describe("browser_open", () => {
       await error(
         h.run("browser_open", { target: "https://x.test/", pageId: 5 }),
       ),
-    ).toBe("pageId 必须是 browser_pages 或 browser_open 给出的页面编号");
+    ).toBe(
+      "pageId must be a page id returned by browser_pages or browser_open",
+    );
     expect(await error(h.run("browser_open", {}))).toContain(
-      "target 必须是字符串",
+      "target must be a string",
     );
   });
 });
@@ -303,12 +309,12 @@ describe("browser_pages / browser_close", () => {
     h.deps.access = { approved: () => true, known: () => true };
     const { pageId } = await openViaTool(h);
     expect(textOf(await h.run("browser_pages"))).toBe(
-      `${pageId} · （无标题） · https://example.com/a（激活，agent 操作，本会话用过）`,
+      `${pageId} · (untitled) · https://example.com/a (active, agent control, used by this session)`,
     );
 
     await h.registry.sleep(pageId);
     expect(textOf(await h.run("browser_pages"))).toBe(
-      `${pageId} · （无标题） · https://example.com/a（休眠，agent 操作，本会话用过）`,
+      `${pageId} · (untitled) · https://example.com/a (sleeping, agent control, used by this session)`,
     );
 
     // 换个会话看同一个页面：不再标「本会话用过」
@@ -317,13 +323,15 @@ describe("browser_pages / browser_close", () => {
       { sessionId: "s2" },
     );
     expect(textOf(await other.run("browser_pages"))).toBe(
-      `${pageId} · （无标题） · https://example.com/a（休眠，agent 操作）`,
+      `${pageId} · (untitled) · https://example.com/a (sleeping, agent control)`,
     );
   });
 
   test("空工作区", async () => {
     const h = makeToolHarness();
-    expect(textOf(await h.run("browser_pages"))).toContain("还没有浏览器页面");
+    expect(textOf(await h.run("browser_pages"))).toContain(
+      "no browser pages yet",
+    );
   });
 
   test("close：关掉页面、不碰清洗器（基线由注册表的 removed 事件清）", async () => {
@@ -331,7 +339,7 @@ describe("browser_pages / browser_close", () => {
     const { pageId } = await openViaTool(h);
     h.cleaner.forgot.length = 0;
     expect(textOf(await h.run("browser_close", { pageId }))).toBe(
-      `页面 ${pageId} 已关闭。`,
+      `Page ${pageId} closed.`,
     );
     expect(h.registry.list("w1")).toEqual([]);
     expect(h.cleaner.forgot).toEqual([]);
@@ -428,14 +436,14 @@ describe("browser_click", () => {
     const { pageId } = await openViaTool(h);
     expect(
       await error(h.run("browser_click", { pageId, ref: "e1", x: 1, y: 2 })),
-    ).toContain("ref 与 x、y 只能给一组");
+    ).toContain("ref and x, y are mutually exclusive");
     // 只给一个坐标也算坐标
     expect(await error(h.run("browser_click", { pageId, x: 1 }))).toContain(
-      "x 与 y 要成对给",
+      "x and y must be given together",
     );
     expect(
       await error(h.run("browser_click", { pageId, ref: "12" })),
-    ).toContain("ref 必须是最近一次快照里的元素编号");
+    ).toContain("ref must be an element id from the most recent snapshot");
   });
 
   test("坐标越界：报错并说明视口是 1280×800", async () => {
@@ -448,7 +456,9 @@ describe("browser_click", () => {
       [10, -1, "y"],
     ] as const) {
       const msg = await error(h.run("browser_click", { pageId, x, y }));
-      expect(msg, `${name}=${name === "x" ? x : y}`).toContain("超出视口");
+      expect(msg, `${name}=${name === "x" ? x : y}`).toContain(
+        "outside the viewport",
+      );
       expect(msg).toContain("1280×800");
     }
     // 边界内可以用
@@ -490,7 +500,7 @@ describe("browser_type", () => {
     const msg = await error(
       h.run("browser_type", { pageId, text: "x".repeat(2001) }),
     );
-    expect(msg).toContain("text 最长 2000 字符");
+    expect(msg).toContain("text allows at most 2000 characters");
   });
 
   test("审计只写长度、不写原文", async () => {
@@ -532,7 +542,7 @@ describe("browser_snapshot", () => {
     const { pageId } = await openViaTool(h);
     h.cleaner.calls.length = 0;
     const r = await h.run("browser_snapshot", { pageId, raw: true });
-    expect(textOf(r)).toBe("（原始快照，未压缩）\n- button e1");
+    expect(textOf(r)).toBe("(raw snapshot, uncompressed)\n- button e1");
     expect(h.cleaner.calls).toEqual([]);
     expect(h.cleaner.rebased).toEqual([
       {
@@ -573,7 +583,7 @@ describe("intent 与 signal 的传递", () => {
     expect(h.cleaner.calls.at(-1)?.intent).toBeUndefined();
     expect(
       await error(h.run("browser_click", { pageId, ref: "e1", intent: 3 })),
-    ).toBe("intent 必须是字符串");
+    ).toBe("intent must be a string");
   });
 
   test("返回页面内容的工具都带 intent，非内容工具不带", async () => {
@@ -750,7 +760,7 @@ describe("高敏感站点：每个动作先确认", () => {
       const { h } = harness([false]);
       const { pageId, page } = await openViaTool(h, "https://github.com/a");
       const msg = await error(h.run(tool, { pageId, ...args }));
-      expect(msg).toContain("没有批准");
+      expect(msg).toContain("did not approve");
       expect(msg).toContain("github.com");
       expect(page.calls.some((c) => c.startsWith(call))).toBe(false);
     },
@@ -986,7 +996,7 @@ test("点击触发下载：审批通过后结果里有 [attach_file] 行，字�
   // 下载文字行不再接在内容后面，而是作为 NOTES 交给清洗器的 notes
   const notes = h.cleaner.calls.at(-1)?.notes ?? [];
   expect(notes.join("\n")).toContain("Downloaded: 报表.csv (10 B)");
-  expect(notes.join("\n")).toContain("attachment:/");
+  expect(notes.join("\n")).toContain('host="ys" path="/attachments/');
   expect(textOf(r)).toBe("清洗后的页面");
   expect(h.downloadApprovals).toEqual([
     {
@@ -1014,7 +1024,9 @@ test("点击触发下载：用户拒绝 → 说「用户没有批准下载」且
   };
   await h.run("browser_click", { pageId, ref: "e1" });
   const notes = (h.cleaner.calls.at(-1)?.notes ?? []).join("\n");
-  expect(notes).toContain("用户没有批准下载 a.zip，已取消。");
+  expect(notes).toContain(
+    "The user did not approve the download of a.zip; cancelled.",
+  );
   expect(h.savedDownloads).toEqual([]);
   expect(cancelled).toEqual(["用户没有批准"]);
 });
@@ -1059,7 +1071,9 @@ test("browser_open 打开下载地址：刚开的页面被关掉，结果里没�
   const out = textOf(
     await h.run("browser_open", { target: "https://example.com/export.csv" }),
   );
-  expect(out).toContain("是文件下载，不是网页，没有打开页面。");
+  expect(out).toContain(
+    "is a file download, not a web page; no page was opened.",
+  );
   expect(out).toContain("Downloaded: export.csv");
   expect(out).not.toMatch(/页面 p[a-z0-9]+ 已打开/);
   expect(h.registry.list("w1")).toHaveLength(0);
@@ -1121,7 +1135,7 @@ test("一次动作触发 4 个下载：只处理 3 个，并提示 dropped", asy
   ]);
   expect(out).toBe("清洗后的页面");
   expect(h.cleaner.calls.at(-1)?.notes?.join("\n")).toContain(
-    "这次动作还触发了 1 个下载，一次最多处理 3 个，其余已取消。",
+    "This action also triggered 1 downloads; at most 3 are handled per action, the rest were cancelled.",
   );
   expect(cancelled).toEqual(["一次动作最多收 3 个下载"]);
 });
@@ -1209,16 +1223,16 @@ test("上传：host 管这次调用的全部 files（一个文件带主机不会
   await h.run("browser_upload", {
     pageId,
     ref: "e1",
-    host: "attachment",
-    files: ["/2026-11-16/a.png", "/2026-11-16/b.png"],
+    host: "ys",
+    files: ["/attachments/2026-11-16/a.png", "/attachments/2026-11-16/b.png"],
   });
   expect(seen).toEqual([
-    ["attachment", "/2026-11-16/a.png"],
-    ["attachment", "/2026-11-16/b.png"],
+    ["ys", "/attachments/2026-11-16/a.png"],
+    ["ys", "/attachments/2026-11-16/b.png"],
   ]);
   expect(h.uploadApprovals[0]?.files.map((f) => f.display)).toEqual([
-    "attachment:/2026-11-16/a.png",
-    "attachment:/2026-11-16/b.png",
+    "ys:/attachments/2026-11-16/a.png",
+    "ys:/attachments/2026-11-16/b.png",
   ]);
 });
 
@@ -1246,7 +1260,7 @@ test("上传：用户拒绝 → 没有读来源、也没有 upload", async () =>
       files: ["/work/a.csv"],
     }),
   );
-  expect(out).toBe("用户没有批准上传，已取消。");
+  expect(out).toBe("The user did not approve the upload; cancelled.");
   expect(opened).toEqual([]);
   expect(page.uploads).toEqual([]);
   expect(h.audit.map((a) => a.tool)).not.toContain("browser_upload");
@@ -1263,7 +1277,9 @@ test("上传：被拒且写了理由 → 说明后面接「用户补充：…」
       files: ["/work/a.csv"],
     }),
   );
-  expect(out).toBe("用户没有批准上传，已取消。\n用户补充：这些文件别传");
+  expect(out).toBe(
+    "The user did not approve the upload; cancelled.\nUser note: 这些文件别传",
+  );
   expect(page.uploads).toEqual([]);
 });
 
@@ -1387,17 +1403,17 @@ test("上传：handle.upload 抛错 → 错误原样给模型", async () => {
 });
 
 test.each([
-  [{ pageId: "p1", ref: "e1", files: [] }, "至少要有一个文件"],
+  [{ pageId: "p1", ref: "e1", files: [] }, "needs at least one file"],
   [
     {
       pageId: "p1",
       ref: "e1",
       files: Array.from({ length: 6 }, (_, i) => `/w/${i}.txt`),
     },
-    "一次最多上传 5 个文件",
+    "At most 5 files can be uploaded at once",
   ],
-  [{ pageId: "p1", ref: "e1", files: [""] }, "非空路径"],
-  [{ pageId: "p1", ref: "e1", files: [1] }, "非空路径"],
+  [{ pageId: "p1", ref: "e1", files: [""] }, "non-empty path"],
+  [{ pageId: "p1", ref: "e1", files: [1] }, "non-empty path"],
 ])("上传：参数不合法直接报错（%j）", async (params, hint) => {
   const h = makeToolHarness();
   expect(await error(h.run("browser_upload", params))).toContain(hint);
@@ -1559,7 +1575,7 @@ describe("对话框挂着的工具层行为", () => {
       defaultValue: "",
     });
     expect(textOf(await h.run("browser_pages"))).toBe(
-      `${pageId} · （无标题） · https://example.com/a（激活，agent 操作，DIALOG: confirm，本会话用过）`,
+      `${pageId} · (untitled) · https://example.com/a (active, agent control, DIALOG: confirm, used by this session)`,
     );
     await page.answerDialog(true);
     expect(textOf(await h.run("browser_pages"))).not.toContain("DIALOG");

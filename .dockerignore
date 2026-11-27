@@ -10,4 +10,9 @@ tmp
 **/dist
 packages/server/web
 docs
+# 随包文档（scripts/sync-ys-docs.sh 构建时拷进 packages/server/ys/docs）
+!docs/README.md
+!docs/deployment.md
+!docs/deployment.en.md
+!docs/model
 tests

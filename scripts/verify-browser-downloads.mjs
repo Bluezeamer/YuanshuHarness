@@ -245,10 +245,10 @@ const filesUnder = (dir) => {
   return out;
 };
 // 附件区的文件名原样保留（只换路径分隔符、引号、控制字符），目录部分是日期与随机前缀：「报告.bin」落盘仍叫 报告.bin
-// 标记行是 `[attach_file] attachment:/<日期>/<前缀>-<名字> (mime, 大小)`，按路径取回时直接用 `/` 之后的相对路径
+// 标记行是 `[attach_file] host="ys" path="/attachments/<日期>/<前缀>-<名字>" (mime, 大小)`，按路径取回时用 `/attachments/` 之后的相对路径
 const SAVED_REPORT = "报告.bin";
 const markerPath = (text, name) =>
-  new RegExp(`attachment:/([^\\n]*-${name.replace(".", "\\.")}) \\(`).exec(
+  new RegExp(`path="/attachments/([^"\\n]*-${name.replace(".", "\\.")})"`).exec(
     text,
   )?.[1] ?? "";
 
@@ -373,13 +373,13 @@ async function main() {
   );
   check(
     "拒绝：工具结果说用户没有批准，这次没有产生新文件",
-    t[4].includes("用户没有批准下载 报告.bin") &&
+    t[4].includes("The user did not approve the download of 报告.bin") &&
       !t[4].includes("[attach_file]"),
     t[4].replace(/\n/g, " | ").slice(0, 160),
   );
   check(
     "来得比宽限晚的下载：点击的结果里没有下载行（也没有卡片）",
-    !t[5].includes("已下载") && !t[5].includes("用户没有批准"),
+    !t[5].includes("Downloaded:") && !t[5].includes("did not approve"),
     t[5].replace(/\n/g, " | ").slice(0, 120),
   );
   check(
@@ -394,7 +394,7 @@ async function main() {
   );
   check(
     "browser_open 直接打开下载地址：存下来了，说明这不是网页，也没给页面编号",
-    t[9].includes("是文件下载，不是网页") &&
+    t[9].includes("is a file download, not a web page") &&
       t[9].includes("Downloaded: dl.zip") &&
       !/PAGE ID: [a-z0-9]+ · HTTP/.test(t[9]),
     t[9].replace(/\n/g, " | ").slice(0, 220),

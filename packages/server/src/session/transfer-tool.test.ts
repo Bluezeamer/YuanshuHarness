@@ -116,7 +116,9 @@ describe("transfer_files：执行与审计", () => {
         to_host: "local",
         to: path.join(root, "b", "g.txt"),
       }),
-    ).rejects.toThrow(`目标已存在 1 个文件：${path.join(root, "b", "g.txt")}`);
+    ).rejects.toThrow(
+      `1 files already exist at the destination: ${path.join(root, "b", "g.txt")}`,
+    );
     expect(t.records[0]).toMatchObject({
       detail: { outcome: "conflict", result: "error" },
     });

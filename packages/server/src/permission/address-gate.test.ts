@@ -1,16 +1,28 @@
 // 跨主机判定：文件工具的目标按它归属的已登记目录判（档位、规则、敏感名、画布保护都在那一端）。
 // 直接驱动权限扩展的 tool_call 处理器；locate 用真的地址簿（session/address），只是把判定上下文换成测试夹具。
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { LocalEnv } from "../env/local.js";
 import type { ExecEnv } from "../env/types.js";
 import { VirtualEnv } from "../env/virtual.js";
+import { YsEnv } from "../env/ys-env.js";
+import type { YsGrant } from "../env/ys-map.js";
 import { createAddressBook } from "../session/address.js";
 import type { PromptResult, PromptSpec } from "../session/prompts.js";
 import type { Directory } from "../store/directories.js";
-import { COLLAB_ENV_ID, LOCAL_ENV_ID } from "../store/environments.js";
+import {
+  COLLAB_ENV_ID,
+  LOCAL_ENV_ID,
+  YS_ENV_ID,
+} from "../store/environments.js";
 import { CollabArea } from "../subagent/collab.js";
 import type { RememberRule } from "./decide.js";
 import {
@@ -95,10 +107,20 @@ interface Opts {
   currentId?: string;
   /** 协作区的读写判定（缺省：没有协作区）。 */
   collab?: (access: "read" | "write", p: string) => boolean;
+  /** ys 已授权的子树（本会话内）；缺省一个都没有，授权会记进去。 */
+  ysGrants?: Set<YsGrant>;
 }
 
-// 附件区环境按目录路径现造（VirtualEnv 的根就是附件目录）。
+// 虚拟环境按目录路径现造（协作区的 VirtualEnv 根就是那棵树）。
 const attach = { envs: {} as Record<string, unknown> };
+// ys：附件区根 root/att（本会话属主 own），ysHome 在 root/ys-home。
+const ysEnv = () =>
+  new YsEnv({
+    packageDir: path.join(root, "ys-pkg"),
+    home: path.join(root, "ys-home"),
+    attachmentsDir: path.join(root, "att"),
+  });
+const YS = () => d("d-ys", "ys", "/", YS_ENV_ID);
 
 function harness(o: Opts = {}) {
   const called: string[] = [];
@@ -107,6 +129,7 @@ function harness(o: Opts = {}) {
     if (dir.environmentId === "e1") return dev1;
     if (dir.environmentId === LOCAL_ENV_ID)
       return localEnv as unknown as PathEnv;
+    if (dir.environmentId === YS_ENV_ID) return ysEnv() as unknown as PathEnv;
     const existing = attach.envs[dir.path];
     if (existing) return existing as unknown as PathEnv;
     const made = new VirtualEnv(
@@ -139,6 +162,7 @@ function harness(o: Opts = {}) {
     current: () => current,
     envOf: (dir) => envOf(dir) as unknown as ExecEnv,
     connectionName: (id) => (id === "e1" ? "dev1" : undefined),
+    attachmentOwner: () => "own",
   });
   const locate = async (
     host: string | undefined,
@@ -155,6 +179,7 @@ function harness(o: Opts = {}) {
   };
   const asked: PromptSpec[] = [];
   const audits: Array<{ detail: Record<string, unknown> }> = [];
+  const grants = o.ysGrants ?? new Set<YsGrant>();
   let handler: ((e: unknown) => Promise<unknown>) | undefined;
   permissionExtension({
     // 命令类走地址簿的目录（与执行时同一个解析）：裸主机、不在清单里的目录同样经它报错；
@@ -174,6 +199,10 @@ function harness(o: Opts = {}) {
     audit: (rec) => audits.push(rec),
     ...(o.unattended ? { unattended: true } : {}),
     ...(o.collab ? { collab: { allows: o.collab } } : {}),
+    ys: {
+      granted: (g) => grants.has(g),
+      grant: (g) => grants.add(g),
+    },
   })({
     on: (_n: string, h: (e: unknown) => Promise<unknown>) => {
       handler = h as never;
@@ -242,26 +271,34 @@ describe("目标地址按它归属的目录判", () => {
     expect(added).toHaveLength(1);
   });
 
-  test("附件区的文件直接放行，不看档位与敏感文件名", async () => {
-    const attachRoot = path.join(root, "att");
-    mkdirSync(attachRoot, { recursive: true });
-    const att = d("d-att", "attachment", attachRoot, "attachment");
-    const h = harness({ dirs: [PROJ(), att] });
-    for (const p of ["/2026-11-16/x.png", "/.env"]) {
-      const r = await h.run("read", { host: "attachment", path: p });
+  test("ys 的读一律放行，不看档位与敏感文件名（附件区里的 .env 也行）", async () => {
+    mkdirSync(path.join(root, "att", "own"), { recursive: true });
+    const h = harness({ dirs: [PROJ(), YS()] });
+    for (const p of [
+      "/attachments/2026-11-16/x.png",
+      "/attachments/.env",
+      "/skills/a/SKILL.md",
+    ]) {
+      const r = await h.run("read", { host: "ys", path: p });
       expect(r).toBeUndefined();
     }
     expect(h.asked).toEqual([]);
   });
 
-  test("附件区越界：在 locate 处就拒绝，不弹卡片", async () => {
-    const attachRoot = path.join(root, "att");
-    mkdirSync(attachRoot, { recursive: true });
-    const att = d("d-att", "attachment", attachRoot, "attachment");
-    const h = harness({ dirs: [PROJ(), att] });
-    const r = await h.run("read", { host: "attachment", path: "/../x" });
-    expect(r).toMatchObject({ block: true });
-    expect(r?.reason).toContain("must stay inside it");
+  test("ys 里指向 ys 之外的符号链接：当不存在，拒绝，不弹卡片", async () => {
+    const skills = path.join(root, "ys-home", "skills");
+    mkdirSync(skills, { recursive: true });
+    symlinkSync(OUT, path.join(skills, "evil"));
+    const h = harness({ dirs: [PROJ(), YS()] });
+    for (const tool of ["read", "write"]) {
+      const r = await h.run(tool, {
+        host: "ys",
+        path: "/skills/evil/o.txt",
+        content: "x",
+      });
+      expect(r).toMatchObject({ block: true });
+      expect(r?.reason).toContain("leaves ys");
+    }
     expect(h.asked).toEqual([]);
     expect(h.audits.at(-1)?.detail).toMatchObject({
       by: "rule",
@@ -291,7 +328,7 @@ describe("目标地址按它归属的目录判", () => {
     const h = harness({ unattended: true, added });
     const r = await h.run("read", { host: "dev1", path: "/etc/hosts" });
     expect(r).toMatchObject({ block: true });
-    expect(r?.reason).toContain("没有人工审批通道");
+    expect(r?.reason).toContain("A subagent has no human approval channel");
     expect(added).toEqual([]);
     expect(h.asked).toEqual([]);
   });
@@ -327,27 +364,115 @@ describe("目标地址按它归属的目录判", () => {
     expect(h.asked).toEqual([]);
   });
 
-  test("附件区只读：写与改在两档下都被拒，读不拒", async () => {
-    const attachRoot = path.join(root, "att");
-    mkdirSync(attachRoot, { recursive: true });
-    const att = d("d-att", "attachment", attachRoot, "attachment");
+  test("ys 的只读部分（附件区、随包文档）：写与改在两档下都被拒，读不拒", async () => {
     for (const tier of ["rules", "full"] as const) {
-      const h = harness({ dirs: [PROJ(), att], tier });
-      for (const tool of ["write", "edit"]) {
-        const r = await h.run(tool, {
-          host: "attachment",
-          path: "/2026-11-16/x.png",
-          content: "x",
-          edits: [],
-        });
-        expect(r).toMatchObject({ block: true });
-        expect(r?.reason).toContain("The attachment host is read-only.");
+      const h = harness({ dirs: [PROJ(), YS()], tier });
+      for (const [p, why] of [
+        ["/attachments/2026-11-16/x.png", "ys:/attachments is read-only"],
+        ["/docs/model/a.md", "ys:/docs ships with the package"],
+        ["/skills/yuanshu/SKILL.md", "Built-in skills"],
+      ] as const) {
+        for (const tool of ["write", "edit"]) {
+          const r = await h.run(tool, {
+            host: "ys",
+            path: p,
+            content: "x",
+            edits: [],
+          });
+          expect(r).toMatchObject({ block: true });
+          expect(r?.reason).toContain(why);
+        }
+        expect(await h.run("read", { host: "ys", path: p })).toBeUndefined();
       }
-      expect(
-        await h.run("read", { host: "attachment", path: "/2026-11-16/x.png" }),
-      ).toBeUndefined();
       expect(h.asked).toEqual([]);
     }
+  });
+
+  test("ys 的可写部分：按子树要本会话授权，授权后同一子树不再问，换子树再问；任何档位都问", async () => {
+    for (const tier of ["rules", "full"] as const) {
+      const h = harness({ dirs: [PROJ(), YS()], tier });
+      const write = (p: string) =>
+        h.run("write", { host: "ys", path: p, content: "x" });
+      expect(await write("/AGENTS.md")).toBeUndefined();
+      expect(h.asked).toHaveLength(1);
+      expect(h.asked[0]?.title).toContain("全局约定");
+      expect(h.asked[0]?.body).toContain("影响所有会话");
+      expect(h.asked[0]?.options?.map((o) => o.id)).toEqual(["allow", "deny"]);
+      // 同一子树：不再问
+      expect(await write("/AGENTS.md")).toBeUndefined();
+      expect(h.asked).toHaveLength(1);
+      // 别的子树：再问一次
+      expect(await write("/skills/mine/SKILL.md")).toBeUndefined();
+      expect(h.asked).toHaveLength(2);
+      expect(h.asked[1]?.title).toContain("全局技能");
+      expect(await write("/workflows/w.js")).toBeUndefined();
+      expect(h.asked).toHaveLength(3);
+    }
+  });
+
+  test("ys 授权：用户拒绝则不执行也不记住；已授权的子树不受影响", async () => {
+    const grants = new Set<YsGrant>();
+    const h = harness({
+      dirs: [PROJ(), YS()],
+      ysGrants: grants,
+      answer: { outcome: "answered", optionId: "deny", text: "别改" },
+    });
+    const r = await h.run("write", {
+      host: "ys",
+      path: "/AGENTS.md",
+      content: "x",
+    });
+    expect(r).toMatchObject({ block: true });
+    expect(r?.reason).toContain("The user denied this action");
+    expect(r?.reason).toContain("别改");
+    expect(grants.size).toBe(0);
+    expect(h.audits.at(-1)?.detail).toMatchObject({
+      by: "user",
+      decision: "deny",
+    });
+  });
+
+  test("ys 授权：超时与取消都拒绝", async () => {
+    for (const [outcome, word] of [
+      ["timeout", "The approval timed out"],
+      ["cancelled", "The approval was cancelled"],
+    ] as const) {
+      const h = harness({
+        dirs: [PROJ(), YS()],
+        answer: { outcome } as PromptResult,
+      });
+      const r = await h.run("write", {
+        host: "ys",
+        path: "/AGENTS.md",
+        content: "x",
+      });
+      expect(r).toMatchObject({ block: true });
+      expect(r?.reason).toContain(word);
+    }
+  });
+
+  test("ys 授权：无人值守的会话一律拒绝，不弹卡片，也不留下授权", async () => {
+    const grants = new Set<YsGrant>();
+    const h = harness({
+      dirs: [PROJ(), YS()],
+      unattended: true,
+      ysGrants: grants,
+    });
+    const r = await h.run("write", {
+      host: "ys",
+      path: "/skills/x/SKILL.md",
+      content: "x",
+    });
+    expect(r).toMatchObject({ block: true });
+    expect(r?.reason).toContain("A subagent has no human approval channel");
+    expect(h.asked).toEqual([]);
+    expect(grants.size).toBe(0);
+  });
+
+  test("ys 授权：不在 ys 之外的目录上生效（本机路径照常按目录判）", async () => {
+    const h = harness({ dirs: [PROJ(), YS()] });
+    await h.run("write", { path: "n.txt", content: "x" });
+    expect(h.asked).toEqual([]);
   });
 
   test("host:目录名 下的相对路径：从那个目录起，归属也是它", async () => {

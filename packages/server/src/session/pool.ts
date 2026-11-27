@@ -7,6 +7,7 @@ import {
   type ExtensionUIContext,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import type { AppService } from "../apps/service.js";
 import type { BrowserService } from "../browser/service.js";
 import type { CanvasService } from "../canvas/service.js";
 import type { TurnChangeStore } from "../changes/store.js";
@@ -14,6 +15,8 @@ import type { ChangeTracker } from "../changes/tracker.js";
 import type { EnvHub } from "../env/hub.js";
 import { LocalEnv } from "../env/local.js";
 import type { ExecEnv } from "../env/types.js";
+import type { YsEnv } from "../env/ys-env.js";
+import { appGrant, type YsGrant } from "../env/ys-map.js";
 import type { PointId } from "../hooks/points.js";
 import { type HookRuntime, hookCtx } from "../hooks/runtime.js";
 import { uuidv7 } from "../id.js";
@@ -24,13 +27,21 @@ import { configSig, piMcpConfig } from "../mcp/pi-config.js";
 import type { McpRuntime } from "../mcp/runtime.js";
 import { McpSessionStatus } from "../mcp/session-status.js";
 import { liveToolDefs, type McpToolDef } from "../mcp/tools.js";
+import {
+  parseCommandRule,
+  serializeCommandRule,
+} from "../permission/command-rules.js";
 import type { DirectoryCtx } from "../permission/extension.js";
 import type { Evidence, ReviewerFactory } from "../permission/review.js";
+import type { DenialLog } from "../permission/scheduled.js";
 import { SudoProbe } from "../permission/sudo.js";
 import type { Tier } from "../permission/tier.js";
 import { makeExtensionUiContext } from "../plugins/ui-context.js";
 import type { ModelRef } from "../prompt/items.js";
 import type { ModelResolver } from "../provider/resolve.js";
+import type { TaskService } from "../schedule/service.js";
+import type { ScheduleNotice } from "../schedule/types.js";
+import type { SkillLibrary } from "../skills/library.js";
 import {
   type SessionSkill,
   type SkillRuntime,
@@ -48,10 +59,10 @@ import {
   resolveDirectory,
 } from "../store/directories.js";
 import {
-  ATTACHMENT_ENV_ID,
   COLLAB_ENV_ID,
   type EnvironmentStore,
   LOCAL_ENV_ID,
+  YS_ENV_ID,
 } from "../store/environments.js";
 import {
   type BranchEntry,
@@ -107,10 +118,12 @@ import {
   createAddressBook,
   directoryRef,
   hostLabel,
+  YS_HOST,
 } from "./address.js";
 import { type AgentsFiles, NO_AGENTS_FILES } from "./agents-md.js";
+import { APPS_TAG, appsSection } from "./apps-section.js";
 import {
-  type AttachmentDirectories,
+  type AttachmentArea,
   type AttachmentRef,
   splitAttachmentMarkers,
 } from "./attachments.js";
@@ -170,6 +183,7 @@ import {
   renderOutput,
 } from "./prompt-source.js";
 import { type PromptResult, type PromptSpec, PromptTable } from "./prompts.js";
+import { SCHEDULED_TAG, scheduledSection } from "./scheduled-section.js";
 import {
   bodyOf,
   explicitModel,
@@ -205,6 +219,11 @@ export interface SubagentHooks {
   userStopped(sessionId: string): void;
   // 子代理开始了一次工具调用：记进任务日志，父用 job_list 看得到「最近的动作」。
   toolStarted(sessionId: string, tool: { name: string; args: unknown }): void;
+}
+
+// 调度器挂进池的钩子：任何会话的一轮结束都报给它，由它按会话 id 认出自己在跟踪的运行。
+export interface TaskHooks {
+  runEnded(sessionId: string, outcome: RunOutcome): void;
 }
 
 // 子会话创建时给池的父子信息。
@@ -298,6 +317,14 @@ export class PoolError extends Error {
 const WINDOW = 50;
 // 协作区目录的 createdAt：它不入库、没有真实创建时间，固定值免得清单每次比较都变。
 const COLLAB_CREATED_AT = "1970-01-01T00:00:00.000Z";
+// ys 在每个会话里充当的目录（内存对象，不入库）：路径是它自己的虚拟根。
+const YS_DIRECTORY: Directory = {
+  id: YS_ENV_ID,
+  name: YS_HOST,
+  path: "/",
+  environmentId: YS_ENV_ID,
+  createdAt: COLLAB_CREATED_AT,
+};
 // 单条排队输入的长度上限：只为挡住异常载荷，正常输入远小于它。
 const MAX_QUEUE_TEXT = 32 * 1024;
 
@@ -334,6 +361,8 @@ export interface EntryOptions {
   activeModeId?: string | null;
   // 所属工作区：会话不换工作区。
   workspaceId?: string | null;
+  // 定时任务运行出来的会话属于哪个任务；用户发过话（转正）后清空。
+  taskId?: string | null;
   // 提示词基线（会话创建或最近一次同步时拼好的文本）。
   promptText?: string | null;
   /** 最近一次渲染结果：preamble 走 customPrompt，其余段走 sections */
@@ -408,10 +437,14 @@ export class SessionEntry {
   directoryId: string;
   // 所属工作区；会话不换工作区。
   workspaceId: string | null;
+  // 定时任务运行出来的会话属于哪个任务（schedule.md §2）；转正后为 null。
+  taskId: string | null;
   // 切换 directory 后待在下一轮末尾追加的通知。
   directoryNotice: string | null = null;
   // 提示词与通知里已列出的 skill 目录，切换时只补没列过的。
   readonly listedSkills = new Set<string>();
+  // 本会话已授权修改的 ys 子树（全局技能 / 约定 / 工作流）；会话内有效，重载不丢。
+  readonly ysGrants = new Set<YsGrant>();
   // 创建时由预设的权限档位定下，会话内固定。
   activeModeId: string | null;
   promptText: string | null;
@@ -484,6 +517,7 @@ export class SessionEntry {
     this.updatedAt = opts.updatedAt ?? this.createdAt;
     this.directoryId = opts.directoryId ?? "";
     this.workspaceId = opts.workspaceId ?? null;
+    this.taskId = opts.taskId ?? null;
     this.activeModeId = opts.activeModeId ?? null;
     this.promptText = opts.promptText ?? null;
     this.promptRender = opts.promptRender ?? null;
@@ -788,15 +822,15 @@ export class SessionEntry {
   evidence(history: ChatEntry[], toolOutputs: string[] = []): Evidence {
     const trusted = history
       .filter((m) => m.role === "user")
-      .map((m) => `用户：${m.text}`);
+      .map((m) => `User: ${m.text}`);
     for (const r of this.prompts.history()) {
       if (r.outcome !== "answered") continue;
       const ans = r.optionLabel ?? r.text ?? "";
-      trusted.push(`弹窗「${r.title}」用户回答：${ans}`);
+      trusted.push(`Prompt "${r.title}", the user answered: ${ans}`);
     }
     const untrusted = history
       .filter((m) => m.role === "assistant")
-      .map((m) => `助手：${m.text}`);
+      .map((m) => `Assistant: ${m.text}`);
     // 近期工具输出同属不可信；条数封顶，总量由送审时的尾部截断兜底
     untrusted.push(...toolOutputs.slice(-TOOL_OUTPUT_MAX));
     return { trusted, untrusted };
@@ -1042,6 +1076,11 @@ export class SessionEntry {
 
   get busy(): boolean {
     return this.running || this.starting > 0;
+  }
+
+  /** 有排队等着发的用户消息。 */
+  get hasQueued(): boolean {
+    return this.queue.length > 0;
   }
 
   /** 当前模型是否支持图片输入（附件里的图片据此决定是否拒绝）。 */
@@ -1305,6 +1344,28 @@ export class SessionEntry {
     return true;
   }
 
+  // 定时任务唤醒：与 notify 同一条路径（运行中排在本轮之后），消息类型是 yuanshu.schedule，卡片数据随消息下发。
+  injectSchedule(text: string, notice: ScheduleNotice): boolean {
+    if (this.disposed) return false;
+    this.starting++;
+    this.session
+      .sendCustomMessage(
+        {
+          customType: "yuanshu.schedule",
+          content: text,
+          display: false,
+          details: { schedule: notice },
+        },
+        { triggerTurn: true, deliverAs: "followUp" },
+      )
+      .catch((err) => this.runFailed(err))
+      .finally(() => {
+        this.starting--;
+        this.opts.onSettled?.(this);
+      });
+    return true;
+  }
+
   private runFailed(err: unknown): void {
     this.afterStart = null;
     this.emit("run.failed", { message: reason(err) });
@@ -1541,6 +1602,10 @@ export interface PoolDeps {
   promptTimeoutMs?: number;
   // 注入的审核会话工厂；缺省时 auto 档同 rules。
   reviewerFactory?: ReviewerFactory;
+  /** 定时运行的被拒动作与申诉的账（schedule.md §5）；运行器在运行结束时取走。 */
+  denials?: DenialLog;
+  /** 任务给一次会话运行的时间上限（分钟）；写进「定时运行」段。 */
+  taskMaxMinutes?: (taskId: string) => number | null;
   // 提示词预设的选择结果（提示词 + 预设默认能力/权限）；缺省时不做预设装配（只用于测试）。
   presetView?: (choice: PresetChoice) => PresetSelection | null;
   // 两份 AGENTS.md 的读取（按会话主目录）；缺省时都没有。
@@ -1554,8 +1619,12 @@ export interface PoolDeps {
   // 环境服务与登记；缺省时所有 directory 按本机处理（只用于没有远程环境的测试）。
   envHub?: EnvHub;
   environments?: EnvironmentStore;
-  // 按工作区一块隐藏的 attachment directory 与虚拟附件环境；缺省时不能收发附件。
-  attachments?: AttachmentDirectories;
+  // 附件区（按工作区一块，对 agent 是 ys 的 /attachments）；缺省时不能收发附件。
+  attachments?: AttachmentArea;
+  // 虚拟的 ys 主机（元枢自身的配置面）；缺省时会话里没有它。
+  ys?: YsEnv;
+  // ysHome 的真实路径：权限层据此保护它（文件工具指回 ys、命令要人工批准）；缺省不保护。
+  ysHome?: string;
   // 输入图片压缩设置：请求时实时读取（保存后下一次发消息即生效）；缺省按 pi 默认。
   imageCompression?: () => ImageCompression;
   /** 浏览器下载的单个文件上限（字节），沿用设置里的「单个文件上限」：请求时实时读取；缺省不限。 */
@@ -1576,6 +1645,12 @@ export interface PoolDeps {
   references?: ReferenceStore;
   // skill 同步与注入；缺省时会话不带库里的 skill。
   skills?: SkillRuntime;
+  // skill_install 用的技能库入口；缺省时没有这个工具。
+  skillInstall?: Pick<SkillLibrary, "prepare" | "commit">;
+  // task_* 工具用的任务服务；每次现取（它在池之后才建好）。缺省时没有这组工具。
+  tasks?: () => TaskService | null;
+  // app_register、应用授权与应用状态栏用的应用服务；每次现取。缺省时没有应用。
+  apps?: () => AppService | null;
   // MCP 工具注入；缺省时会话不带 MCP 工具。
   mcp?: McpRuntime;
   // 内置工具出厂规则矩阵的覆盖；缺省按出厂值。
@@ -1642,6 +1717,8 @@ export class SessionPool {
 
   private subagentHooks: SubagentHooks | null = null;
 
+  private taskHooks: TaskHooks | null = null;
+
   // 列表级推送流；没挂时列表变化不发通知。
   private feed: SessionFeed | null = null;
 
@@ -1663,6 +1740,19 @@ export class SessionPool {
     this.subagentHooks = hooks;
   }
 
+  /** 让会话获得修改某个应用的授权（用会话调整、挂靠任务的运行）；会话不在返回 false。 */
+  grantApp(sessionId: string, name: string): boolean {
+    const entry = this.entries.get(sessionId);
+    if (!entry) return false;
+    entry.ysGrants.add(appGrant(name));
+    return true;
+  }
+
+  // 调度器同样事后挂接。
+  attachTasks(hooks: TaskHooks): void {
+    this.taskHooks = hooks;
+  }
+
   // 命名流程要按会话当前的 directory 取项目层，所以也在池建好后挂接。
   attachNamedWorkflows(named: NamedWorkflows): void {
     this.deps.namedWorkflows = named;
@@ -1673,8 +1763,7 @@ export class SessionPool {
   private envOf(ws: Directory): ExecEnv | null {
     const hub = this.deps.envHub;
     if (hub) return hub.get(ws.environmentId);
-    if (ws.environmentId === ATTACHMENT_ENV_ID)
-      return this.deps.attachments?.env ?? null;
+    if (ws.environmentId === YS_ENV_ID) return this.deps.ys ?? null;
     if (ws.environmentId === COLLAB_ENV_ID)
       return this.deps.collab?.env ?? null;
     return ws.environmentId === LOCAL_ENV_ID ? this.localEnv : null;
@@ -1701,6 +1790,8 @@ export class SessionPool {
     return createAddressBook({
       directories: () => this.visibleDirectories(sessionId),
       primaryEnvId: () => this.primaryDirectoryOf(sessionId).environmentId,
+      attachmentOwner: () =>
+        this.deps.attachments?.ownerOf(sessionId) ?? sessionId,
       current: () => {
         const entry = this.entries.get(sessionId);
         const cur = this.deps.directories.get(entry?.directoryId ?? "");
@@ -1725,8 +1816,7 @@ export class SessionPool {
     const { envHub } = this.deps;
     const local = w.environmentId === LOCAL_ENV_ID;
     const virtual =
-      w.environmentId === ATTACHMENT_ENV_ID ||
-      w.environmentId === COLLAB_ENV_ID;
+      w.environmentId === YS_ENV_ID || w.environmentId === COLLAB_ENV_ID;
     const s = envHub?.status(w.environmentId);
     let state = "ready";
     if (!local && !virtual) {
@@ -1802,7 +1892,7 @@ export class SessionPool {
     return wsId;
   }
 
-  // 会话绑定的 directory（用户清单里的那些；不含隐藏的 attachment directory，已删除的跳过）。
+  // 会话绑定的 directory（用户清单里的那些；已删除的跳过）。
   private boundDirectories(sessionId: string): Directory[] {
     return this.directoryIdsOf(sessionId).flatMap((id) => {
       const w = this.deps.directories.get(id);
@@ -1810,17 +1900,13 @@ export class SessionPool {
     });
   }
 
-  // agent 可见、可切换的 directory：绑定的那些 + 存在时追加到末尾的 attachment directory，
-  // 再加上协作区（虚拟主机 collab，不入库：它不是一台机器，只是一个地址空间）。
+  // agent 可见的 directory：绑定的那些，加上虚拟主机 ys 与协作区 collab（都不入库：它们不是机器，只是地址空间；
+  // 也不能切成当前目录，只能经 host 参数寻址）。
   visibleDirectories(sessionId: string): Directory[] {
     const list = this.boundDirectories(sessionId);
-    const attachment = this.deps.attachments?.get(sessionId);
-    const withAttachment =
-      attachment && !list.some((w) => w.id === attachment.id)
-        ? [...list, attachment]
-        : list;
+    const withYs = this.deps.ys ? [...list, YS_DIRECTORY] : list;
     const collab = this.collabDirectory(sessionId);
-    return collab ? [...withAttachment, collab] : withAttachment;
+    return collab ? [...withYs, collab] : withYs;
   }
 
   // 协作区在这会话里充当的目录（内存对象）：这棵树已经有目录才出现（子代理启动时就建好了自己那份）。
@@ -1876,7 +1962,7 @@ export class SessionPool {
     return this.deps.subagents?.get(id) !== undefined;
   }
 
-  /** 会话的 directory 清单（带角色与是否当前），给接口用；隐藏的 attachment directory 不返回。 */
+  /** 会话的 directory 清单（带角色与是否当前），给接口用。 */
   directoryRows(
     sessionId: string,
   ): (Directory & { role: "local" | "remote"; current: boolean })[] | null {
@@ -1966,7 +2052,7 @@ export class SessionPool {
   // `<host>:<name>` 的解析走地址簿（唯一的解析处）；附件区地址簿已经拒了。
   private switchDirectory(sessionId: string, ref: string): DirectoryView {
     const entry = this.entries.get(sessionId);
-    if (!entry) throw new Error("会话已关闭");
+    if (!entry) throw new Error("The session is closed.");
     const hit = this.addressBookOf(sessionId).directory(ref);
     const bad = this.directoryProblem(hit);
     if (bad) throw new Error(bad);
@@ -1998,9 +2084,9 @@ export class SessionPool {
       return await resolveUserContent(
         {
           attachmentDir: () => {
-            const ws = this.deps.attachments?.get(id);
-            const env = ws ? this.envOf(ws) : null;
-            return ws && env ? { env, path: ws.path } : null;
+            const area = this.deps.attachments;
+            const dir = area?.get(id);
+            return area && dir ? { env: area.env, path: dir } : null;
           },
           supportsImages: () => entry.supportsImages,
           compression: () =>
@@ -2030,11 +2116,21 @@ export class SessionPool {
     if (!entry) throw new PoolError("bad_request", "会话不存在");
     // 没有附件：保持原来的快路径，不碰附件区。
     if (paths.length === 0) {
+      this.promote(entry);
       entry.send(text);
       return;
     }
     const c = await this.resolveContent(id, text, paths);
+    this.promote(entry);
     entry.send(c.text, c.images);
+  }
+
+  // 用户在任务会话里发了话：它从此是普通会话，出现在列表里，不再被保留策略清理（schedule.md §4）。
+  private promote(entry: SessionEntry): void {
+    if (entry.taskId === null) return;
+    entry.taskId = null;
+    this.deps.store.setTaskId(entry.id, null);
+    this.feed?.touch(entry.id);
   }
 
   // 会话生效的能力 id（tool:/skill:/mcp:）。创建时用调用方给的配置，之后读已存的配置，
@@ -2259,6 +2355,7 @@ export class SessionPool {
       canPost: (id) =>
         this.deps.teams?.get(id) !== undefined ||
         this.deps.teams?.member(id) !== undefined,
+      canAppeal: (id) => this.canAppeal(id),
       promptSlots: (id) => promptSlotsOf(this.liveRender(id)),
       skills: (id) => this.skillSets.get(id) ?? [],
       refreshSkills: (id) => this.refreshSkills(id),
@@ -2277,7 +2374,12 @@ export class SessionPool {
         agentsFiles: e.agentsFiles,
       }) ?? e.promptRender;
     return base
-      ? this.withDelegation(id, this.withEnvironment(id, base))
+      ? this.withScheduled(
+          id,
+          this.withApps(
+            this.withDelegation(id, this.withEnvironment(id, base)),
+          ),
+        )
       : null;
   }
 
@@ -2287,9 +2389,8 @@ export class SessionPool {
     const { envHub } = this.deps;
     const hosts = new Map<string, EnvironmentHost>();
     for (const v of this.directoryViews(id, "")) {
-      // 两个虚拟主机（附件区、协作区）不是机器；上传附件或建协作区也不该让这一段变化
-      if (v.hostId === ATTACHMENT_ENV_ID || v.hostId === COLLAB_ENV_ID)
-        continue;
+      // 两个虚拟主机（ys、协作区）不是机器；上传附件或建协作区也不该让这一段变化
+      if (v.hostId === YS_ENV_ID || v.hostId === COLLAB_ENV_ID) continue;
       const seen = hosts.get(v.hostId);
       if (seen) {
         seen.directories.push({ ref: v.ref, path: v.path });
@@ -2326,6 +2427,31 @@ export class SessionPool {
         { ref: this.addressBookOf(id).refOf(start), path: start.path },
         { sub },
       ),
+    );
+  }
+
+  // 追加「应用」内置段：已登记的应用清单，应用有增减或改描述时下一次运行前会通知模型。
+  private withApps(base: RenderOutput): RenderOutput {
+    const text = appsSection(this.deps.apps?.()?.descriptions() ?? {});
+    return text === null ? base : withSection(base, APPS_TAG, text);
+  }
+
+  // 定时运行的会话在「模型」档下才有 request_permission：规则档与完全允许档没有审核方可申诉。
+  private canAppeal(id: string): boolean {
+    return this.taskIdOf(id) !== null && this.sessionTier(id) === "auto";
+  }
+
+  // 追加「定时运行」内置段：只有任务运行出来、还没转正的会话有（schedule.md §5）。
+  private withScheduled(id: string, base: RenderOutput): RenderOutput {
+    const taskId = this.taskIdOf(id);
+    if (taskId === null) return base;
+    return withSection(
+      base,
+      SCHEDULED_TAG,
+      scheduledSection({
+        maxMinutes: this.deps.taskMaxMinutes?.(taskId) ?? null,
+        canAppeal: this.canAppeal(id),
+      }),
     );
   }
 
@@ -2390,6 +2516,7 @@ export class SessionPool {
       switchDirectory: (sessionId, ref) => this.switchDirectory(sessionId, ref),
       switchSkillNotice: (entry) => this.switchSkillNotice(entry),
       sessionTier: (id) => this.sessionTier(id),
+      modelRefOf: (id) => this.modelRefOf(id),
       toolDescriptionOverrides: () => this.toolDescriptionOverrides(),
       delivery: this.deliveryHost(),
       bindDelivery: (id, d) => this.deliveries.set(id, d),
@@ -2510,6 +2637,7 @@ export class SessionPool {
           this.syncIfDue(e);
         } finally {
           this.subagentHooks?.runEnded(e, outcome);
+          this.taskHooks?.runEnded(e.id, outcome);
           e.goal.runEnded(outcome);
           void this.finishChanges(e);
         }
@@ -2518,6 +2646,7 @@ export class SessionPool {
       },
       onRunFailed: (e, error) => {
         this.subagentHooks?.runEnded(e, { aborted: false, error, text: "" });
+        this.taskHooks?.runEnded(e.id, { aborted: false, error, text: "" });
         e.goal.runEnded({ aborted: false, error, text: "" });
         this.markEnded(e.id, { aborted: false, error, text: "" });
         this.feed?.touch(e.id);
@@ -2606,6 +2735,7 @@ export class SessionPool {
       updatedAt: e.updatedAt,
       directoryId: e.directoryId,
       workspaceId: e.workspaceId,
+      taskId: e.taskId,
       promptText: e.promptText,
       promptPresetId: e.promptPresetId,
       modePresetIds: e.modePresetIds,
@@ -2873,6 +3003,8 @@ export class SessionPool {
       resume?: { id: string; file: string };
       // 子代理 fresh：沿用父的冻结物。
       seedHead?: HeadData;
+      // 定时任务的运行：会话属于这个任务，无人值守，不进普通会话列表。
+      taskId?: string;
     } = {},
   ): Promise<SessionInfo> {
     if (this.disposed) throw new PoolError("disposed", "会话池已关闭");
@@ -2970,6 +3102,7 @@ export class SessionPool {
             mcpTools,
             this.mcpSetup(id, ws, plan.id, config),
             opts.child?.spec,
+            opts.taskId !== undefined,
           ),
         ],
         ...(view
@@ -3012,6 +3145,7 @@ export class SessionPool {
       id,
       directoryId: ws.id,
       workspaceId,
+      taskId: opts.taskId ?? null,
       activeModeId,
       promptText,
       promptRender,
@@ -3118,11 +3252,25 @@ export class SessionPool {
             ? [{ access: r.access, value: r.value }]
             : [],
         ),
-        command: all.filter((r) => r.kind === "command").map((r) => r.value),
+        // 读不懂的 value（旧文本写法、被改坏的）不参与匹配，也不报错
+        command: all.flatMap((r) => {
+          const rule = r.kind === "command" ? parseCommandRule(r.value) : null;
+          return rule ? [rule] : [];
+        }),
       },
       // 子会话不产生新的记住规则；无人值守时本来也走不到这里。
       addRule: (r) => {
-        if (!spec) this.deps.rules.add(ws.id, r);
+        if (spec) return;
+        this.deps.rules.add(
+          ws.id,
+          r.kind === "command"
+            ? {
+                kind: "command",
+                access: null,
+                value: serializeCommandRule(r.rule),
+              }
+            : r,
+        );
       },
     };
   }
@@ -3252,6 +3400,7 @@ export class SessionPool {
               config ?? undefined,
             ),
             spec,
+            row?.taskId != null,
           ),
         ],
         ...(view
@@ -3282,6 +3431,7 @@ export class SessionPool {
       id,
       directoryId: ws.id,
       workspaceId: row?.workspaceId ?? null,
+      taskId: row?.taskId ?? null,
       activeModeId: row?.activeModeId ?? null,
       promptText,
       promptRender,
@@ -3318,6 +3468,43 @@ export class SessionPool {
     return Boolean(this.deps.subagents?.get(id));
   }
 
+  /** 定时任务运行出来、用户还没发过话的会话属于哪个任务；不是就 null。 */
+  taskIdOf(id: string): string | null {
+    const e = this.entries.get(id);
+    if (e) return e.taskId;
+    return this.deps.store.get(id)?.taskId ?? null;
+  }
+
+  /**
+   * 会话做完了：没在跑、没有排队的消息，名下没有会回调的后台任务与子代理在跑。
+   * 提醒为 0 的常驻命令（dev server 之类）不算「在等回调」，与子代理的判据一致。
+   */
+  isSettled(id: string): boolean {
+    const e = this.entries.get(id);
+    if (!e) return true;
+    const waiting =
+      this.deps.jobs
+        ?.list(id)
+        .some((j) => j.state === "running" && j.remindMs > 0) ?? false;
+    return !e.busy && !e.hasQueued && !waiting && !this.hasRunningInTree(id);
+  }
+
+  /** 定时任务唤醒会话：未加载的先加载；会话不存在或已归档返回 false。 */
+  async wake(
+    id: string,
+    text: string,
+    notice: ScheduleNotice,
+  ): Promise<boolean> {
+    if (this.deps.store.get(id)?.lifecycle === "archived") return false;
+    const entry = await this.acquire(id);
+    return entry?.injectSchedule(text, notice) ?? false;
+  }
+
+  /** 普通会话列表里是否有这一行：子代理与未转正的任务会话只在各自的页面里出现。 */
+  isListed(id: string): boolean {
+    return !this.isChild(id) && this.taskIdOf(id) === null;
+  }
+
   // 列表级推送流的挂接：下游没挂时池内一切照旧。
   attachFeed(feed: SessionFeed): void {
     this.feed = feed;
@@ -3335,7 +3522,9 @@ export class SessionPool {
 
   // 一轮结束而没人在看：正常结束标「新结果」，失败结束标「出错」；用户主动中止不标。
   private markEnded(id: string, outcome: RunOutcome): void {
-    if (outcome.aborted || this.isSubagent(id)) return;
+    // 任务会话的结果由任务的推送设置管，不走设备的会话推送，也不标未读。
+    if (outcome.aborted || this.isSubagent(id) || this.taskIdOf(id) !== null)
+      return;
     // 通知不看有没有人在看：要不要发由通知层按各设备的策略判。
     this.turnEnded?.(id, outcome.error !== undefined);
     const feed = this.feed;

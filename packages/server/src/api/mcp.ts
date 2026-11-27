@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { HttpError } from "../lib/http-error.js";
 import { isObject } from "../lib/validate.js";
 import { MCP_NAME_RE, parseMcpJson, toConf } from "../mcp/conf.js";
 import { parseSource } from "../mcp/pin.js";
@@ -15,7 +16,7 @@ import {
 import type { PromptPresetStore } from "../store/prompt-presets.js";
 import type { SecretStore } from "../store/secrets.js";
 import type { WorkspaceStore } from "../store/workspaces.js";
-import { bad, notFound } from "./lib/reply.js";
+import { bad, notFound, toHttp } from "./lib/reply.js";
 
 export interface McpApiDeps {
   mcp: McpStore;
@@ -112,8 +113,10 @@ export async function mcpApi(
       server: view(r.name) ?? null,
     });
 
+  // file：mcp.json 的现状（整个读不了的原因、读不了的条目），界面据此提示
   app.get("/api/v1/mcp", async () => ({
     servers: mcp.list().map(toView),
+    file: (({ broken, problems }) => ({ broken, problems }))(mcp.fileState()),
   }));
 
   // 编辑器边输入边校验：逐条诊断，不落库。editing 是正在编辑的现有条目（重名判断排除它自己）。
@@ -135,11 +138,19 @@ export async function mcpApi(
     if (body.json !== undefined) {
       const r = parseMcpJson(body.json, jsonDeps());
       if (!r.draft) return jsonFailure(reply, r);
-      const created = mcp.create(r.draft.name, r.draft.config, r.draft.options);
-      if (!created) return reply.code(409).send({ error: "name_exists" });
-      return reply
-        .code(201)
-        .send({ ...view(created.name), diagnostics: r.diagnostics });
+      try {
+        const created = mcp.create(
+          r.draft.name,
+          r.draft.config,
+          r.draft.options,
+        );
+        if (!created) return reply.code(409).send({ error: "name_exists" });
+        return reply
+          .code(201)
+          .send({ ...view(created.name), diagnostics: r.diagnostics });
+      } catch (err) {
+        return toHttp(reply, err);
+      }
     }
     if (typeof body.name !== "string" || !MCP_NAME_RE.test(body.name))
       return bad(reply, "invalid_name", "名称须为 1–32 位字母数字、_ 或 -");
@@ -150,9 +161,13 @@ export async function mcpApi(
     const hit = mcp.conflict(body.name);
     if (hit !== undefined)
       return reply.code(409).send({ error: "name_exists", conflictsWith: hit });
-    const created = mcp.create(body.name, config);
-    if (!created) return reply.code(409).send({ error: "name_exists" });
-    return reply.code(201).send(view(created.name));
+    try {
+      const created = mcp.create(body.name, config);
+      if (!created) return reply.code(409).send({ error: "name_exists" });
+      return reply.code(201).send(view(created.name));
+    } catch (err) {
+      return toHttp(reply, err);
+    }
   });
 
   // 更新：{ json } 里的键就是名字，键变了即改名（A10：新增并删除，旧名被引用则 409 并列出位置）；
@@ -167,34 +182,42 @@ export async function mcpApi(
         const r = parseMcpJson(body.json, jsonDeps(old));
         if (!r.draft) return jsonFailure(reply, r);
         const d = r.draft;
-        if (d.name === old) {
-          mcp.update(old, d.config, d.options);
+        try {
+          if (d.name === old) {
+            mcp.update(old, d.config, d.options);
+            await runtime.forget(old);
+            return { ...view(old), diagnostics: r.diagnostics };
+          }
+          const refs = mcpReferences(old, { ...deps });
+          if (refs.length > 0)
+            return reply.code(409).send({
+              error: "mcp_referenced",
+              message: `${old} 正被 ${refs.length} 处引用，不能改名；先在这些位置移除引用`,
+              references: refs,
+            });
+          if (!mcp.create(d.name, d.config, d.options))
+            return reply.code(409).send({ error: "name_exists" });
+          mcp.remove(old);
           await runtime.forget(old);
-          return { ...view(old), diagnostics: r.diagnostics };
+          return {
+            ...view(d.name),
+            renamedFrom: old,
+            diagnostics: r.diagnostics,
+          };
+        } catch (err) {
+          return toHttp(reply, err);
         }
-        const refs = mcpReferences(old, { ...deps });
-        if (refs.length > 0)
-          return reply.code(409).send({
-            error: "mcp_referenced",
-            message: `${old} 正被 ${refs.length} 处引用，不能改名；先在这些位置移除引用`,
-            references: refs,
-          });
-        if (!mcp.create(d.name, d.config, d.options))
-          return reply.code(409).send({ error: "name_exists" });
-        mcp.remove(old);
-        await runtime.forget(old);
-        return {
-          ...view(d.name),
-          renamedFrom: old,
-          diagnostics: r.diagnostics,
-        };
       }
       const config = parseMcpConfig(body.config);
       if (typeof config === "string")
         return bad(reply, "invalid_config", config);
       const p = secretProblem(config, secrets);
       if (p) return bad(reply, "invalid_config", p);
-      mcp.update(old, config);
+      try {
+        mcp.update(old, config);
+      } catch (err) {
+        return toHttp(reply, err);
+      }
       await runtime.forget(old);
       return view(old);
     },
@@ -228,7 +251,11 @@ export async function mcpApi(
   app.delete<{ Params: { name: string } }>(
     "/api/v1/mcp/:name",
     async (req, reply) => {
-      if (!mcp.remove(req.params.name)) return notFound(reply);
+      try {
+        if (!mcp.remove(req.params.name)) return notFound(reply);
+      } catch (err) {
+        return toHttp(reply, err);
+      }
       await runtime.forget(req.params.name);
       return reply.code(204).send();
     },
@@ -272,7 +299,12 @@ export async function mcpApi(
       const body = isObject(req.body) ? req.body : {};
       if (body.version !== undefined && typeof body.version !== "string")
         return bad(reply, "invalid_version", "版本形如 x.y.z");
-      const r = await runtime.tryPin(req.params.name, body.version);
+      let r: PinResult;
+      try {
+        r = await runtime.tryPin(req.params.name, body.version);
+      } catch (err) {
+        return toHttp(reply, err);
+      }
       if (!r.ok) return pinFailure(reply, r);
       return {
         ok: true,
@@ -322,41 +354,52 @@ export async function mcpApi(
       detail?: unknown;
     }[] = [];
     for (const name of new Set(names as string[])) {
-      if (!mcp.get(name)) {
-        results.push({ name, ok: false, error: "not_found" });
-        continue;
-      }
-      if (action === "pin") {
-        const r = await runtime.tryPin(name);
-        results.push(
-          r.ok
-            ? { name, ok: true, detail: r }
-            : {
-                name,
-                ok: false,
-                error: r.error,
-                message: r.message,
-                detail: r,
-              },
-        );
-      } else if (action === "check") {
-        const r = await runtime.check(name);
+      try {
+        if (!mcp.get(name)) {
+          results.push({ name, ok: false, error: "not_found" });
+          continue;
+        }
+        if (action === "pin") {
+          const r = await runtime.tryPin(name);
+          results.push(
+            r.ok
+              ? { name, ok: true, detail: r }
+              : {
+                  name,
+                  ok: false,
+                  error: r.error,
+                  message: r.message,
+                  detail: r,
+                },
+          );
+        } else if (action === "check") {
+          const r = await runtime.check(name);
+          results.push({
+            name,
+            ok: r.ok,
+            ...(r.ok
+              ? {}
+              : { error: "check_failed", message: r.handshake.error }),
+            detail: r,
+          });
+        } else if (action === "uninstall") {
+          mcp.remove(name);
+          await runtime.forget(name);
+          results.push({ name, ok: true });
+        } else {
+          mcp.patch(name, { enabled: action === "enable" });
+          if (action === "disable") await runtime.forget(name);
+          results.push({ name, ok: true });
+        }
+      } catch (err) {
+        // mcp.json 读不了时不能写：这一项失败，其余照常
+        if (!(err instanceof HttpError)) throw err;
         results.push({
           name,
-          ok: r.ok,
-          ...(r.ok
-            ? {}
-            : { error: "check_failed", message: r.handshake.error }),
-          detail: r,
+          ok: false,
+          error: err.code,
+          message: err.message,
         });
-      } else if (action === "uninstall") {
-        mcp.remove(name);
-        await runtime.forget(name);
-        results.push({ name, ok: true });
-      } else {
-        mcp.patch(name, { enabled: action === "enable" });
-        if (action === "disable") await runtime.forget(name);
-        results.push({ name, ok: true });
       }
     }
     return {

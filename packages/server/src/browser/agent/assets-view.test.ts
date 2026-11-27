@@ -37,7 +37,7 @@ describe("renderAssetList", () => {
       [
         "ASSETS: 示例页 | https://host/page",
         "SCOPE: type=image,media",
-        "#1 image image/png 70 B 40×40 alt「普通图」 https://host/a.png",
+        `#1 image image/png 70 B 40×40 alt"普通图" https://host/a.png`,
         "#2 media audio/mpeg 300.0 KB - https://host/s.mp3",
       ].join("\n"),
     );
@@ -73,7 +73,7 @@ describe("renderAssetList", () => {
       query,
     );
     expect(out).toContain(
-      "#1 image image/svg+xml 72 B 120×80 alt「懒加载图」 data:image/svg+xml (29 chars) [iframe]",
+      `#1 image image/svg+xml 72 B 120×80 alt"懒加载图" data:image/svg+xml (29 chars) [iframe]`,
     );
   });
 
@@ -133,7 +133,7 @@ describe("renderSaveResult", () => {
         {
           url: "https://host/a.png",
           ok: true,
-          marker: "[attach_file] attachment:/a.png",
+          marker: '[attach_file] host="ys" path="/attachments/a.png"',
           mime: "image/png",
           size: 70,
           viaRequest: false,
@@ -141,7 +141,7 @@ describe("renderSaveResult", () => {
         {
           url: "https://host/s.mp3",
           ok: true,
-          marker: "[attach_file] attachment:/s.mp3",
+          marker: '[attach_file] host="ys" path="/attachments/s.mp3"',
           mime: "audio/mpeg",
           size: 300 * 1024,
           viaRequest: true,
@@ -151,8 +151,8 @@ describe("renderSaveResult", () => {
     ).toBe(
       [
         "Saved 2 of 3 assets",
-        "[attach_file] attachment:/a.png  image/png  70 B  https://host/a.png",
-        "[attach_file] attachment:/s.mp3  audio/mpeg  300.0 KB  https://host/s.mp3  (new request)",
+        '[attach_file] host="ys" path="/attachments/a.png"  image/png  70 B  https://host/a.png',
+        '[attach_file] host="ys" path="/attachments/s.mp3"  audio/mpeg  300.0 KB  https://host/s.mp3  (new request)',
         "FAILED https://host/missing.png: HTTP 404",
       ].join("\n"),
     );

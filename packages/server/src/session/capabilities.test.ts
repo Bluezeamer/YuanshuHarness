@@ -146,6 +146,39 @@ describe("能力单元", () => {
   });
 });
 
+describe("自动化组", () => {
+  test("unit:automation 默认开：「不限制」含 skill_install、任务工具与 app_register / app_create / app_delete / app_restart；归在「自动化」组；plan 模式（只读）只放行 task_list", () => {
+    expect(CAPABILITY_UNITS["unit:automation"]).toEqual([
+      "skill_install",
+      "task_create",
+      "task_list",
+      "task_update",
+      "task_delete",
+      "task_run",
+      "app_register",
+      "app_create",
+      "app_delete",
+      "app_restart",
+    ]);
+    const readOnly = TOOLS.filter(
+      (t) => t.group === "automation" && t.readOnly,
+    ).map((t) => t.name);
+    expect(readOnly).toEqual(["task_list"]);
+    expect(DEFAULT_OFF_UNITS).not.toContain("unit:automation");
+    expect(unlimitedTools(["read", "skill_install"])).toEqual([
+      "read",
+      "skill_install",
+    ]);
+    const info = TOOLS.find((t) => t.name === "skill_install");
+    expect(info).toMatchObject({
+      group: "automation",
+      server: true,
+      readOnly: false,
+    });
+    expect(TOOL_GROUPS.automation).toBe("自动化");
+  });
+});
+
 describe("能力单元与工具目录", () => {
   test("单元里的工具都是目录里的内置工具；默认关闭的单元里的工具都归在「开发调试」组", () => {
     const group = new Map(TOOLS.map((t) => [t.name, t.group]));

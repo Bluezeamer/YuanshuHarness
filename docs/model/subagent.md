@@ -47,7 +47,7 @@ Verified: 2026-11-19（对着代码核对：`subagent/{limits,tools,collab}.ts`�
 - **日志**：后台命令的完整输出写 `<数据目录>/jobs/<id>.log`，回调只带末尾几行与路径。所有命令都在 Server 进程里跑（`bash` 与 `job_start` 同一套）。
 - **自己发起的停止不再回调给自己**；别人（用户、上游的链式停止）停掉的，回调给直接调用方，否则它会一直等。子代理自己被停时，它名下的任务按「自己停」处理，不回调给它。
 - **服务重启**：运行中的任务与子代理一律记为 `interrupted`、命令随之结束（dev server 不跨重启存活），下次发消息前由状态通知告知调用方；正常关闭时 `shutdown()` 先杀掉再记中断。
-- 防轮询靠文案，写进 `spawn_subagent` 与 `job_start` 的描述和「子代理与模式」内置段：结果会自动送达；做不重叠的事，或简短告诉用户已派发后结束本轮。
+- 防轮询靠文案，写进 `spawn_subagent`、`job_start` 与 `bash` 的描述和默认 agent 的「后台与等待」卡（`k-async`，[`prompt.md`](prompt.md) §8；「子代理与模式」内置段里不再重复）：结果会自动送达；做不重叠的事，或简短告诉用户已派发后结束本轮。
 
 ## 4. 派发与上下文
 
@@ -84,12 +84,12 @@ Verified: 2026-11-19（对着代码核对：`subagent/{limits,tools,collab}.ts`�
 - **模式**：调用方有激活模式，子代理继承，`mode` 参数不开放；没有则可从会话的可用模式清单里指定一个。子代理的可用清单只有这一个，且没有 `switch_mode`，切不出去。
 - **`switch_mode`**：框架工具，agent 能看到可用模式并自行切换；**默认切换要人批**（设置 · 工具与能力页里可改成放行；决定：模式可以「增加」基线里没有的工具，模型自己切进去就等于自己加了工具，所以不能默认放行）：切进模式、退出模式都弹审批（`list` 只是查看，不弹；权限扩展里的 `switchModeGate`）；通过档与「放行」不弹，自动审核档也不送审（给自己加工具不由审核模型代批）。
 - **可派发清单**：会话级设定，用户勾选，默认配置里带一份，与可用模式清单同一类；`spawn_subagent` 仅在清单非空时声明。Agent 的 `description` 约定写成「何时该用我」。作为我们生成的内置段（英文，用户不可改）：初始清单进冻结物，之后的变化走状态通知。（未实现，见 §10。）
-- **「子代理与模式」内置段**（`session/delegation.ts`，标签 `<delegation>`）：我们生成的英文说明，在 `pool.liveRender` 里追加，所以进冻结物，之后 Agent 清单或模式清单变了走状态通知的「段已变化」。只在会话有相关工具时生成，写明：模式能切、切换要审批、派子代理时模式怎么继承、fresh 与 fork 的区别、子代理不能切模式、反轮询，并列出可派发的 Agent 定义的名称与描述；团队与工作流各有一两句何时该用。
+- **「子代理与模式」内置段**（`session/delegation.ts`，标签 `<delegation>`）：我们生成的英文说明，在 `pool.liveRender` 里追加，所以进冻结物，之后 Agent 清单或模式清单变了走状态通知的「段已变化」。只在会话有相关工具时生成，写明：模式能切、切换要审批、派子代理时模式怎么继承、fresh 与 fork 的区别、子代理不能切模式，并列出可派发的 Agent 定义的名称与描述；团队与工作流各有一两句何时该用。
 - **子代理能力是一个整体单元**（`unit:subagent`，`CAPABILITY_UNITS` 把它展开成 `spawn_subagent` + `message_subagent`），开关只有一个，不细分到单个工具（工具之间相互依赖才能正确调用）；Studio 能力页把这两个工具合成一项「子代理」放在「能力单元」组。
 
 ## 8. 协作区
 
-- **位置**：每个根会话一个隐藏的虚拟主机 `collab`（与附件区同一类，`CollabArea.env` 是一个 `VirtualEnv`，不登记进 `directories` 表）：磁盘上是 `<数据目录>/collab/<根会话 id>/<子代理 id>/`（内部按子会话 id 分子目录），不在项目目录里、不进 git，但**模型看不到真实路径**，按 `host="collab"` 加 `/` 开头的路径寻址（`/<子代理 id>/report.md`、`/board.md`）。`pool.visibleDirectories` 给同一棵树的会话追加一个内存里的 `collab` 目录（树目录存在、或自己是子会话才出现）。**任何目录上的会话都能用**，包括 SSH 目录上的子代理、主目录在 ssh 上的根会话；控制流走事件，不靠文件。`CollabArea.virtualPath(rootId, abs)` 把 Server 的真实路径换算成虚拟主机里的路径，`ensureOwn` 在子代理启动时把它自己的子目录建出来。文字里的地址一律是 `host="collab", path="/…"`：子代理开场说明（所有子代理都给，不再看起始目录在哪）、交付结果里的 `Full report`、团队公告板与成员开场消息、工作流的大结果 `result.json`。`bash` 不经协作区（命令在目录所在主机上跑）。
+- **位置**：每个根会话一个隐藏的虚拟主机 `collab`（与 `ys` 同为虚拟主机，`CollabArea.env` 是一个 `VirtualEnv`，不登记进 `directories` 表）：磁盘上是 `<数据目录>/collab/<根会话 id>/<子代理 id>/`（内部按子会话 id 分子目录），不在项目目录里、不进 git，但**模型看不到真实路径**，按 `host="collab"` 加 `/` 开头的路径寻址（`/<子代理 id>/report.md`、`/board.md`）。`pool.visibleDirectories` 给同一棵树的会话追加一个内存里的 `collab` 目录（树目录存在、或自己是子会话才出现）。**任何目录上的会话都能用**，包括 SSH 目录上的子代理、主目录在 ssh 上的根会话；控制流走事件，不靠文件。`CollabArea.virtualPath(rootId, abs)` 把 Server 的真实路径换算成虚拟主机里的路径，`ensureOwn` 在子代理启动时把它自己的子目录建出来。文字里的地址一律是 `host="collab", path="/…"`：子代理开场说明（所有子代理都给，不再看起始目录在哪）、交付结果里的 `Full report`、团队公告板与成员开场消息、工作流的大结果 `result.json`。`bash` 不经协作区（命令在目录所在主机上跑）。
 - **权限**（`permission/extension.ts` 的 `judgeTarget` 与 `gate` 的写护栏，都在 `full` 放行之前、不看档位、不弹审批）：同一棵树的会话都可读，子代理只写自己的子目录，根会话不写（团队成员全部停止时 lead 可改公告板已有内容）；读写按真实位置判（符号链接指到树外按外部拒绝）；`transfer_files` 的两端同样按它判。它是内置放行路径、不弹审批，因为它在项目目录之外，否则「规则」「模型」档会按「目录外」处理。
 - **生命周期**：随根会话删除（整棵一起清掉；子代理自己被删时留着），不做定时清理。`deliver` 的报告落在自己的子目录。
 - **入口**：界面上没有协作区的浏览入口，见 §10。
@@ -98,7 +98,7 @@ Verified: 2026-11-19（对着代码核对：`subagent/{limits,tools,collab}.ts`�
 
 右侧状态里的「子代理」块是一棵树（主代理 → 子代理，最多 3 层）：结束满 10 分钟折起来（`FOLD_MIN`）、「现状 / 全部」切换、没看过的失败不折；`/flows` 的执行体带 `ended`（落终态的时间）和来源 `source`（`task` 模型自己派发的 / `team` 团队成员 / `workflow` 工作流里的 agent，另带 `member`、`run`）。**子代理树只收 `task`**：团队成员与工作流 agent 各有自己的块，它们名下再派的子代理也跟着不进树。工作流的运行与阶段怎么记、`/flows` 怎么聚合见 [`workflow.md`](workflow.md) §9。
 
-- **回调卡片**：终态回调（完成 / 失败 / 被停止 / 因重启中断，含子代理与团队成员的交付）在对话流里是一行卡片，写明哪个任务、什么结果、用时，与子代理自己写的话分开显示（DeepSeek 同样把这两类消息分成不同来源）。**周期提醒不出卡片**，`workflow_agent` 不出卡片（整次运行由 `workflow_run` 那一行代为说明）。数据流：回调消息（`customType: "yuanshu.subagent"`，模型看到的文字不变）多带 `details.job`（`JobSnapshot`：id / kind / name / label / ref / state / exitCode / startedAt / endedAt，不含完整命令与输出）；实时由会话流的 `notice` 事件（`{kind: "job", job, ts}`）下发（SDK 注入这条消息的 `message_end` 那一刻，位置就是它进入对话序列的位置），历史由 `GET /sessions/:id/messages` 的 `notices: [{afterIndex, ts, kind: "job", job}]` 给出；目标卡片走同一条路（`kind: "goal"`，见 `goal.md` §5）。**卡片不进消息下标**：对话消息仍只有 user / assistant，卡片按 `afterIndex`（该条目之前已投影的条数，与 `compactions` 同口径、`projectMessages` 与 `projectNotices` 共用「什么算对话」的判据）锚在消息之间；实时到达的卡片客户端按「此刻已有多少条消息」锚定，历史里同一张卡（key = `job:任务 id@结束时间`）到了以历史为准。
+- **回调卡片**：终态回调（完成 / 失败 / 被停止 / 因重启中断，含子代理与团队成员的交付）在对话流里是一行卡片，写明哪个任务、什么结果、用时，与子代理自己写的话分开显示（DeepSeek 同样把这两类消息分成不同来源）。**周期提醒不出卡片**，`workflow_agent` 不出卡片（整次运行由 `workflow_run` 那一行代为说明）。数据流：回调消息（`customType: "yuanshu.subagent"`，模型看到的文字不变）多带 `details.job`（`JobSnapshot`：id / kind / name / label / ref / state / exitCode / startedAt / endedAt，不含完整命令与输出）；实时由会话流的 `notice` 事件（`{kind: "job", job, ts}`）下发（SDK 注入这条消息的 `message_end` 那一刻，位置就是它进入对话序列的位置），历史由 `GET /sessions/:id/messages` 的 `notices: [{afterIndex, ts, kind: "job", job}]` 给出；目标卡片走同一条路（`kind: "goal"`，见 `goal.md` §5）；定时唤醒的卡片也是（`kind: "schedule"`，`customType: "yuanshu.schedule"`，`details.schedule` 带任务名、应触发时间、提示词，界面是一行系统回执，见 `schedule.md` §4）。**卡片不进消息下标**：对话消息仍只有 user / assistant，卡片按 `afterIndex`（该条目之前已投影的条数，与 `compactions` 同口径、`projectMessages` 与 `projectNotices` 共用「什么算对话」的判据）锚在消息之间；实时到达的卡片客户端按「此刻已有多少条消息」锚定，历史里同一张卡（key = `job:任务 id@结束时间`）到了以历史为准。
 - **点开去哪**：子代理 / 团队成员去它们的 `sub` 标签；命令、工具开新的 `job` 标签（标签类型见 [`layout.md`](layout.md) §3），内容是完整命令 / 工具参数（`jobs.input`，最多 20000 字符，登记时存）+ 实时输出。`GET /jobs/:id` 给详情，`GET /jobs/:id/log?from=<字节偏移>` 给日志：不带 `from` 取最后 256 KB（起点对齐到行首，`headCut` 标「已省略更早的输出」），带 `from` 往后读（一次最多 1 MB，不在多字节字符中间截断），`next` 是下次该传的偏移，`ended` = 任务已是终态且已读到末尾（前端据此停止轮询）。
 - **右栏「后台任务」块**：命令与工具（子代理有自己的树，工作流有自己的块，不列），**只列在跑的**，一结束就消失（结果去对话流里的回调卡里找）；行上状态点、简述、已用时，悬停出「停止」（二次确认，等同 `job_stop`），点开去任务标签。任务登记 / 结束 / 重开 / 改提醒时服务端发 `jobs.updated` 事件，右栏据此重取，不轮询；没有在跑的任务时整块不出现。
 - 输入框的停止按钮：停那个会话的 agent 的运行。根 agent 不级联；**子代理标签里的停止就是停止这个子代理，按 S5 链式**，并回调给派发它的 agent。

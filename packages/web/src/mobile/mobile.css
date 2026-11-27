@@ -178,6 +178,59 @@
     min-height: calc(var(--touch) - 8px);
   }
 
+  /* 顶栏图标上的小点（定时任务有没看过的失败运行） */
+  .m-ico {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .m-ico .u-dot {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+  }
+
+  /* 定时任务：行点开后下面接一块（状态、两个动作、最近几次运行） */
+  .m-task-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 8px 12px 24px;
+  }
+
+  .m-task-body p {
+    margin: 0;
+  }
+
+  .m-task-body .u-btn {
+    min-height: var(--touch);
+  }
+
+  .m-run {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+
+  .m-run-h {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .m-run-when {
+    margin-left: auto;
+  }
+
+  .m-run-sum {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .m-ws-none,
   .m-line {
     padding: 4px 8px;
@@ -248,6 +301,12 @@
     display: block;
     padding: 16px 8px 24px;
     color: var(--fg-3);
+  }
+
+  /* 232 是桌面右栏的宽；抽屉里撑满，底色用抽屉自己的 */
+  .m-status-sheet .ch-status {
+    width: auto;
+    background: none;
   }
 }
 

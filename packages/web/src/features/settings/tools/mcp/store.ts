@@ -5,7 +5,7 @@ import {
   checkMcp,
   createMcp,
   deleteMcp,
-  listMcp,
+  listMcpState,
   type McpBatchAction,
   type McpBatchItem,
   type McpCheck,
@@ -21,6 +21,7 @@ import {
 import type { Policy } from "../../../../api/toolRules";
 import { fail, type Outcome } from "../common/errors";
 import { createSignal } from "../common/signal";
+import { fileIssues } from "./model";
 
 export type McpState =
   | { phase: "loading" }
@@ -28,6 +29,8 @@ export type McpState =
   | {
       phase: "ready";
       servers: McpView[];
+      /** mcp.json 的问题（读不了的条目、整个文件读不了），空 = 没问题。 */
+      issues: string[];
       /** 正在跑的行级操作，值是行上显示的文案。 */
       busy: Readonly<Record<string, string>>;
       /** 本次会话里每个服务最近一次检测的三步结果（展开区显示）。 */
@@ -115,11 +118,12 @@ export function createMcpStore(deps: StoreDeps = {}) {
     async load(): Promise<void> {
       if (!ready()) sig.set({ phase: "loading" });
       try {
-        const servers = await listMcp(token());
+        const { servers, file } = await listMcpState(token());
         const cur = ready();
         sig.set({
           phase: "ready",
           servers,
+          issues: fileIssues(file),
           busy: cur?.busy ?? {},
           checks: cur?.checks ?? {},
         });

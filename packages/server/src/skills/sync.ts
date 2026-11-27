@@ -1,4 +1,8 @@
-// 把库里的 skill 同步到环境的约定目录（ADR-0055）：哈希一致跳过，库更新则覆盖，重名手写 skill 不覆盖。
+// 把库里的 skill 同步到环境（ADR-0055）：项目级技能写进项目目录的约定位置；
+// 全局技能的内容在 ys 里，只有带脚本 / 资源的才在 ssh 主机上留一份副本（ys-home.md §4）。
+// 哈希一致跳过，库更新则覆盖，重名手写 skill 不覆盖。
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { ExecEnv } from "../env/types.js";
 import { pathOf } from "../permission/paths.js";
 import type { SkillMeta, SkillScope } from "../store/skills.js";
@@ -35,17 +39,25 @@ export interface SyncInput {
 
 const sq = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
-// 全局 skill 放用户目录，项目级 skill 放项目目录；都在 *-agents 根下的元枢命名空间里。
+// 项目级 skill 放项目目录 *-agents 根下的元枢命名空间里。
 export function targetDir(
   env: ExecEnv,
-  home: string,
   directoryPath: string,
-  scope: SkillScope,
   name: string,
 ): string {
-  const base = scope === "global" ? home : directoryPath;
-  return pathOf(env).join(base, ".agents", "skills", NAMESPACE, name);
+  return pathOf(env).join(directoryPath, ".agents", "skills", NAMESPACE, name);
 }
+
+// ssh 主机上 `$YS_SKILLS` 指向的目录：只放带脚本 / 资源的全局技能的副本。
+export const hostSkillsDir = (env: ExecEnv, home: string): string =>
+  pathOf(env).join(home, ".ys", "skills");
+
+// 全局技能清单里有非 Markdown 的文件（脚本、资源）才要在 ssh 主机上留副本；纯文档的技能经 ys 读。
+export const needsCopy = (files: readonly { path: string }[]): boolean =>
+  files.some((f) => !/\.md$/i.test(f.path));
+
+// 一个技能在 ys 上的目录：全局技能在提示词里的位置。
+export const ysDirOf = (name: string): string => `/skills/${name}`;
 
 // 目录里同步清单记录的哈希与版本；不是同步产物（没有清单）返回 null。
 export async function readManifest(
@@ -83,36 +95,22 @@ async function findNative(
   return null;
 }
 
-async function syncOne(
+// 写一个文件；带可执行位等非缺省权限的走流（writeFile 不带权限位）。
+async function putFile(env: ExecEnv, target: string, f: SkillFile) {
+  if (f.mode === undefined || f.mode === 0o644)
+    return await env.writeFile(target, f.content);
+  const out = await env.writeStream(target, { mode: f.mode });
+  await pipeline(Readable.from(f.content), out);
+}
+
+// 在 dir 写出一份副本：清单哈希一致跳过，不一致整目录重写（库里删掉的文件也要清掉）；不是自己写的目录不覆盖。
+async function copyTo(
   env: ExecEnv,
   home: string,
-  directoryPath: string | null,
-  input: SyncInput,
-  native: string | null,
+  dir: string,
+  { meta, files }: SyncInput,
 ): Promise<Omit<SyncItem, "name" | "scope" | "description">> {
   const p = pathOf(env);
-  const { meta, files } = input;
-  if (native) {
-    // 环境里已有同名的非元枢 skill：内容一致就直接用它，否则不覆盖。
-    const same = hashFiles(await readEnvSkillDir(env, native)) === meta.hash;
-    return same
-      ? { status: "unchanged", dir: native, message: "环境里已有相同内容" }
-      : {
-          status: "conflict",
-          dir: null,
-          message: `环境里已有同名 skill：${native}，未覆盖`,
-        };
-  }
-  // 项目级 skill 必须有 directory 路径；只有分发到主机（无 directory）时才会是 null，调用方只传全局 skill。
-  if (meta.scope === "project" && directoryPath === null)
-    throw new Error("项目级 skill 需要 directory 路径");
-  const dir = targetDir(
-    env,
-    home,
-    directoryPath ?? home,
-    meta.scope,
-    meta.name,
-  );
   const existing = await env.lstat(dir);
   if (existing) {
     const h = (await readManifest(env, dir))?.hash ?? null;
@@ -120,21 +118,22 @@ async function syncOne(
       return {
         status: "conflict",
         dir: null,
-        message: `${dir} 已存在且不是元枢同步产物，未覆盖`,
+        message: `${dir} already exists and was not created by Yuanshu sync, so it was not overwritten`,
       };
     if (h === meta.hash && (await env.stat(p.join(dir, SKILL_FILE)))?.isFile)
       return { status: "unchanged", dir };
-    // 库里删掉的文件也要从环境里清掉，所以整目录重写；目录名已由库名校验，且确认是自己的产物。
+    // 目录名已由库名校验，且确认是自己的产物。
     const r = await env.exec(`rm -rf -- ${sq(dir)}`, home, {
       onData: () => {},
     });
-    if (r.exitCode !== 0) throw new Error(`无法清理旧目录 ${dir}`);
+    if (r.exitCode !== 0)
+      throw new Error(`Could not clean up the old directory ${dir}`);
   }
   await env.mkdirp(dir);
   for (const f of files) {
     const target = p.join(dir, ...f.path.split("/"));
     await env.mkdirp(p.dirname(target));
-    await env.writeFile(target, f.content);
+    await putFile(env, target, f);
   }
   // 清单最后写：中途失败时下次同步会重来。
   await env.writeFile(
@@ -144,10 +143,41 @@ async function syncOne(
   return { status: existing ? "updated" : "added", dir };
 }
 
+async function syncOne(
+  env: ExecEnv,
+  home: string,
+  directoryPath: string,
+  input: SyncInput,
+  native: string | null,
+): Promise<Omit<SyncItem, "name" | "scope" | "description">> {
+  const { meta } = input;
+  if (native) {
+    // 环境里已有同名的非元枢 skill：内容一致就直接用它，否则不覆盖。
+    const same = hashFiles(await readEnvSkillDir(env, native)) === meta.hash;
+    return same
+      ? {
+          status: "unchanged",
+          dir: native,
+          message: "the environment already has the same content",
+        }
+      : {
+          status: "conflict",
+          dir: null,
+          message: `the environment already has a skill of that name: ${native}, not overwritten`,
+        };
+  }
+  return await copyTo(
+    env,
+    home,
+    targetDir(env, directoryPath, meta.name),
+    input,
+  );
+}
+
 // 逐个 skill 独立同步：单个失败不影响其他，也不抛出。
 export async function syncSkills(
   env: ExecEnv,
-  directoryPath: string | null,
+  directoryPath: string,
   inputs: SyncInput[],
 ): Promise<SyncItem[]> {
   if (inputs.length === 0) return [];
@@ -189,6 +219,44 @@ export async function syncSkills(
         ...base,
         status: "failed",
         dir: null,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return out;
+}
+
+// 全局技能在 ssh 主机上的副本（只传带脚本 / 资源的）：dir 恒为技能在 ys 上的目录；
+// 副本没写成（failed、conflict）时技能照常可读，只是脚本在这台主机上不可用。
+export async function syncGlobalCopies(
+  env: ExecEnv,
+  inputs: SyncInput[],
+): Promise<SyncItem[]> {
+  const out: SyncItem[] = [];
+  for (const { meta, files } of inputs) {
+    const base = {
+      name: meta.name,
+      scope: meta.scope,
+      description: meta.description,
+      dir: ysDirOf(meta.name),
+    };
+    try {
+      const home = await env.homedir();
+      const r = await copyTo(
+        env,
+        home,
+        pathOf(env).join(hostSkillsDir(env, home), meta.name),
+        { meta, files },
+      );
+      out.push({
+        ...base,
+        status: r.status,
+        ...(r.message ? { message: r.message } : {}),
+      });
+    } catch (err) {
+      out.push({
+        ...base,
+        status: "failed",
         message: err instanceof Error ? err.message : String(err),
       });
     }

@@ -16,7 +16,10 @@
 | 设计令牌、全站布局 | `visual`、`shell` |
 | 设置页框架或某一页 | `settings` 与对应页（`providers`、`variables`、`studio`、`remote`、`tools`、`defaults`、`review-prompt`），框架改动全跑 |
 | 工作区外壳、窗格、目录、标签状态 | `shell`、`workspace`、`directories`、`state`、`tab-zoom` |
-| 对话区 | `chat`、`chat-scroll`、`chat-copy`、`jobs`、`goal`、`input`、`md` |
+| 对话区 | `chat`、`chat-scroll`、`chat-copy`、`jobs`、`goal`、`schedule`（定时任务：REST、三类运行、唤醒卡片、删任务连带）、`input`、`md` |
+| 应用浮窗（定时任务页：左轨小点、浮窗不占满整屏与 Esc / 点遮罩 / 刷新、对齐与滚动、保存与离开保护、新建、运行与日志、打开运行会话、用会话调整、暂停与删除；`useAppsHost` 的接线只有它测得出） | `apps`（手机的任务页在 `mobile-layout` 里有两个场景） |
+| 内部应用（缺 `.gitignore` 的登记被拒、登记与 `.gitignore` 过滤、经 `ys` 改页面与历史、任务挂靠与 `APP_DATA`、应用页与 `app` 标签、dynamic 的构建 / 健康 / `app_restart` / 构建失败不停旧进程 / 状态文件、依赖由构建装而不是随登记带过去、`app_create`、换类型、删除的 409 与取消挂靠、agent 的 `app_delete`；**刷新 `/apps/*` 后样式层顺序**也在这里查；起 Server 要带 `--forward-ports` 随机段，免得撞上 7431 预览的转发段） | `app-lifecycle` |
+| 虚拟主机 `ys`（读写授权、真实路径保护、附件寻址）、全局配置面（技能 / MCP 经 ys 写入、内置技能、`skill_install`） | `ys-host`（改了附件标记行还要跑 `browser-downloads`、`browser-assets`） |
 | 画布与版本历史 | `canvas`、`versions` |
 | 终端、预览、插件 | `terminal`、`html-preview`、`plugins` |
 | agent 浏览器与服务转发 | `browser*`、`forward` |

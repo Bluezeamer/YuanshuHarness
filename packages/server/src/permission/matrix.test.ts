@@ -145,7 +145,7 @@ describe("矩阵「审批」「放行」的落点", () => {
     expect(h.reviewed).toEqual([]);
   });
 
-  test("bash 内放行：普通命令直放；解释器前缀、sudo、不透明包装、敏感词仍要审批且不可记住", async () => {
+  test("bash 内放行：普通命令直放；包装器前缀、sudo、读不到的脚本、敏感词仍要审批，后三者不可记住", async () => {
     const h = harness({ policy: { bash: P("allow", "ask") } });
     expect(await h.run("bash", { command: "touch a.txt" })).toBeUndefined();
     expect(h.asked).toHaveLength(0);
@@ -157,8 +157,11 @@ describe("矩阵「审批」「放行」的落点", () => {
     ])
       await h.run("bash", { command });
     expect(h.asked).toHaveLength(4);
-    for (const a of h.asked)
-      expect(a.options?.map((o) => o.id)).not.toContain("remember");
+    const remembers = h.asked.map((a) =>
+      a.options?.some((o) => o.id === "remember"),
+    );
+    // 只有 env 那条能按完整前缀记住
+    expect(remembers).toEqual([true, false, false, false]);
   });
 
   test("bash 内放行不覆盖 cwd 外的路径操作数", async () => {

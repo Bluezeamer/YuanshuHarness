@@ -15,7 +15,7 @@ export const answerVerdict = (r: PromptResult): Verdict =>
 
 /** 拒绝说明后面接用户写的理由；没写就原样返回。 */
 export const withNote = (reason: string, note: string): string =>
-  note.trim() ? `${reason}\n用户补充：${note.trim()}` : reason;
+  note.trim() ? `${reason}\nUser note: ${note.trim()}` : reason;
 
 export interface ApproveOpenDeps {
   /** 完全允许档或工具规则放行：不问，直接过。 */

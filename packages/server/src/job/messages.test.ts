@@ -1,6 +1,12 @@
 import { expect, test } from "vitest";
 import type { JobRow } from "../store/jobs.js";
-import { interruptedNotice, reminderText, TEAM_MEMBER } from "./messages.js";
+import {
+  detachedText,
+  interruptedNotice,
+  longestSleep,
+  reminderText,
+  TEAM_MEMBER,
+} from "./messages.js";
 
 const row = (name: string, label: string): JobRow => ({
   id: "abc12345",
@@ -33,4 +39,31 @@ test("团队成员的提醒与中断通知指向 team_* 与 post，不再推荐�
   expect(interruptedNotice(row("spawn_subagent", "task"))).toContain(
     "start it again",
   );
+});
+
+test("前台命令靠 sleep 干等 30 秒以上：转后台的消息补一句指引；短的与别的命令不补", () => {
+  const detached = (command: string) =>
+    detachedText({ ...row("bash", "x"), input: command }, "", 30_000);
+  for (const command of [
+    "sleep 120",
+    "echo start; sleep 5m && echo done",
+    "(sleep 1h)",
+    "sleep 30",
+    "make; sleep 0.5; sleep 45s",
+  ])
+    expect(detached(command), command).toContain("waits with sleep");
+  for (const command of [
+    "sleep 5",
+    "sleep 29 && ls",
+    "asleep 100",
+    "echo sleepy 100",
+    "make -j8",
+  ])
+    expect(detached(command), command).not.toContain("waits with sleep");
+});
+
+test("longestSleep：折成秒取最长的一次", () => {
+  expect(longestSleep("sleep 90; sleep 2m")).toBe(120);
+  expect(longestSleep("sleep 1.5h")).toBe(5400);
+  expect(longestSleep("ls")).toBe(0);
 });

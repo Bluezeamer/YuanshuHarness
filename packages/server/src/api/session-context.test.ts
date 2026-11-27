@@ -13,6 +13,7 @@ import {
   test,
 } from "vitest";
 import { waitFor } from "../../test/support/frames.js";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import {
   startStub,
   stubSessionFactory,
@@ -26,7 +27,7 @@ import { estimateTokens } from "../session/context-files.js";
 import type { SessionPool } from "../session/pool.js";
 import { SkillRuntime } from "../skills/runtime.js";
 import { CapabilityStore } from "../store/capabilities.js";
-import { McpStore } from "../store/mcp.js";
+import type { McpStore } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { SessionFileStore } from "../store/session-files.js";
 import { SkillStore } from "../store/skills.js";
@@ -91,7 +92,7 @@ beforeEach(async () => {
   // 完全允许档：read / edit / write 不弹审批。
   data.defaults.setPermissionTier("full");
   const capabilities = new CapabilityStore(data.db);
-  const mcpStore = new McpStore(data.db);
+  const mcpStore = testMcpStore(data.db);
   const skills = new SkillStore(data.db, path.join(data.dir, "skills"));
   const mcp = new McpRuntime({
     mcp: mcpStore,
@@ -378,9 +379,10 @@ describe("GET /sessions/:id/context：已加载能力", () => {
     const { body } = await b.context(id);
     const by = byName(body.skills);
     expect(Object.keys(by).sort()).toEqual(["g-skill", "p-skill"]);
+    // 全局技能的位置在 ys 主机上
     expect(by["g-skill"]).toMatchObject({
       source: "library",
-      path: path.join(home, ".agents/skills/yuanshu/g-skill/SKILL.md"),
+      path: "/skills/g-skill/SKILL.md",
     });
     expect(by["p-skill"]).toMatchObject({
       source: "directory",

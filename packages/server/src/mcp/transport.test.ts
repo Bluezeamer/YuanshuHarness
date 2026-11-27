@@ -94,8 +94,8 @@ describe("mcpTransportFactory", () => {
     ).toThrow("needs an execution environment");
   });
 
-  test("虚拟附件环境没有执行能力，报错", () => {
-    const env = new VirtualEnv("/v");
+  test("虚拟环境没有执行能力，报错", () => {
+    const env = new VirtualEnv("/v", "ys");
     expect(() =>
       mcpTransportFactory({ env: () => env, cwd: "/v" })(
         stdio(),

@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
@@ -158,7 +164,9 @@ describe("R3 降级为弹窗", () => {
     await waitFor(() => prompts(x.c).length > 0, "prompt.requested");
     expect(existsSync(f)).toBe(false);
     // 降级原因进 body，弹窗据此向用户说明
-    expect(prompts(x.c)[0]?.data.body).toContain("审核方拿不准，交由你决定");
+    expect(prompts(x.c)[0]?.data.body).toContain(
+      "The reviewer was unsure, so the decision is yours",
+    );
     x.entry.answerPrompt(prompts(x.c)[0]?.data.promptId, { optionId: "allow" });
     await waitFor(ended(x.c), "run.ended", 8000);
     expect(existsSync(f)).toBe(true);
@@ -186,7 +194,7 @@ describe("R3 降级为弹窗", () => {
     const f = outsideWrite(x);
     x.entry.send("go");
     await waitFor(() => prompts(x.c).length > 0, "prompt.requested");
-    expect(prompts(x.c)[0]?.data.body).toContain("审核超时");
+    expect(prompts(x.c)[0]?.data.body).toContain("The review timed out");
     await new Promise((r) => setTimeout(r, 500));
     expect(existsSync(f)).toBe(false);
     x.entry.answerPrompt(prompts(x.c)[0]?.data.promptId, { optionId: "deny" });
@@ -209,7 +217,7 @@ describe("工具输出进审核上下文", () => {
     x.entry.send("go");
     await waitFor(ended(x.c), "run.ended", 8000);
     const user = rv.seen[0]?.user ?? "";
-    const [trusted, untrusted] = user.split("## 不可信上下文");
+    const [trusted, untrusted] = user.split("## Untrusted context");
     expect(untrusted).toContain("工具输出：MARKER_OUT_");
     expect(untrusted).not.toContain("z".repeat(250)); // 截断
     expect(trusted).not.toContain("MARKER_OUT_");
@@ -279,8 +287,8 @@ describe("R6 判别准则（全局 + 工作区）与证据", () => {
     expect(system).toContain(PROTOCOL_HEAD);
     expect(system).toContain(DEFAULT_CRITERIA);
     expect(system).toContain(PROTOCOL_TAIL);
-    expect(rv.seen[0]?.user).toContain("## 可信证据");
-    expect(rv.seen[0]?.user).toContain("用户：请写文件");
+    expect(rv.seen[0]?.user).toContain("## Trusted evidence");
+    expect(rv.seen[0]?.user).toContain("User: 请写文件");
   });
 
   test("全局自定义：下一次审核就按它来", async () => {
@@ -307,7 +315,9 @@ describe("R6 判别准则（全局 + 工作区）与证据", () => {
     await waitFor(ended(x.c), "run.ended", 8000);
     const system = rv.seen[0]?.system ?? "";
     expect(system).toContain("只许改 docs");
-    expect(system).toContain("本工作区的附加要求：\n不要联网");
+    expect(system).toContain(
+      "Additional requirements for this workspace:\n不要联网",
+    );
   });
 
   test("工作区覆盖：只剩覆盖文字，头尾仍在", async () => {
@@ -365,5 +375,75 @@ describe("R6 判别准则（全局 + 工作区）与证据", () => {
     await waitFor(() => oc.types().includes("run.ended"), "run.ended", 8000);
     expect(rv.seen[0]?.system).toBe(buildSystemPrompt(DEFAULT_CRITERIA));
     expect(rv.seen[1]?.system).toBe(buildSystemPrompt("另一个工作区的规矩"));
+  });
+});
+
+describe("审核方的前缀建议", () => {
+  const remembered = (x: Ctx) =>
+    prompts(x.c)[0]?.data.options.find(
+      (o: { id: string }) => o.id === "remember",
+    )?.label as string | undefined;
+  const ask = (prefix: unknown) =>
+    JSON.stringify({ decision: "ask", risk: "low", reason: "拿不准", prefix });
+  const mk = (x: Ctx) => {
+    const dir = path.join(x.outside, "d1");
+    CALLS.push({ tool: "bash", args: { command: `mkdir -p ${dir}` } });
+    return dir;
+  };
+
+  test("合格的建议：「记住」的选项与写入的规则都用它", async () => {
+    const x = await setup(reviewer(ask(["mkdir", "-p"])));
+    const dir = mk(x);
+    x.entry.send("go");
+    await waitFor(() => prompts(x.c).length > 0, "prompt.requested");
+    expect(remembered(x)).toContain("以后以 mkdir -p 开头的命令不再询问");
+    x.entry.answerPrompt(prompts(x.c)[0]?.data.promptId, {
+      optionId: "remember",
+    });
+    await waitFor(ended(x.c), "run.ended", 8000);
+    expect(existsSync(dir)).toBe(true);
+    const ws = x.data.directories.getDefault();
+    expect(x.data.rules.list(ws?.id ?? "")).toMatchObject([
+      { kind: "command", value: JSON.stringify(["mkdir", "-p"]) },
+    ]);
+  });
+
+  test.each([
+    ["裸解释器（禁用清单）", ["python3"]],
+    ["盖不住当前命令", ["rm", "-rf"]],
+    ["含通配符", ["mkdir", "-p", "*"]],
+    ["形状不对", "mkdir"],
+  ])("不合格的建议（%s）：回落到整段词，不抛", async (_n, bad) => {
+    const x = await setup(reviewer(ask(bad)));
+    const dir = mk(x);
+    x.entry.send("go");
+    await waitFor(() => prompts(x.c).length > 0, "prompt.requested");
+    expect(remembered(x)).toContain(
+      `以后以 mkdir -p ${dir} 开头的命令不再询问`,
+    );
+    x.entry.answerPrompt(prompts(x.c)[0]?.data.promptId, { optionId: "deny" });
+    await waitFor(ended(x.c), "run.ended", 8000);
+  });
+
+  test("送审内容：命令运行的脚本文件带内容", async () => {
+    const rv = reviewer(ALLOW);
+    const x = await setup(rv);
+    const ws = x.data.directories.getDefault();
+    if (!ws) throw new Error("no ws");
+    writeFileSync(path.join(ws.path, "run.sh"), "echo hello-from-script\n");
+    CALLS.push({ tool: "bash", args: { command: "bash run.sh" } });
+    x.entry.send("go");
+    await waitFor(ended(x.c), "run.ended", 8000);
+    const action = JSON.parse(
+      (rv.seen[0]?.user ?? "").split("\n").find((l) => l.startsWith("{")) ??
+        "{}",
+    ) as { scripts?: { path: string; content: string; truncated: boolean }[] };
+    expect(action.scripts).toHaveLength(1);
+    expect(action.scripts?.[0]).toMatchObject({
+      path: path.join(ws.path, "run.sh"),
+      content: "echo hello-from-script\n",
+      truncated: false,
+    });
+    expect(rv.seen[0]?.user).not.toContain("Session: unattended");
   });
 });

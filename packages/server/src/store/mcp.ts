@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
 import { isObject } from "../lib/validate.js";
+import type { McpFileParsed, McpFileProblem } from "../mcp/conf.js";
+import type { McpFile } from "../mcp/file.js";
 import { parseSource } from "../mcp/pin.js";
 import type { Policy } from "../permission/tool-matrix.js";
 import type { Db } from "./db.js";
@@ -65,6 +68,7 @@ export interface McpToolInfo {
 
 export interface McpServerMeta extends McpOptions {
   name: string;
+  // 来自 mcp.json（mcp/file.ts），库里不存。
   config: McpConfig;
   // 每服务一档，对 mcp__<server>__* 全部工具统一生效，不分 cwd 内外；默认审批。
   approval: Policy;
@@ -84,7 +88,8 @@ export interface McpServerMeta extends McpOptions {
 
 type Row = {
   name: string;
-  config: string;
+  // 对应的 mcp.json 条目（解析后的连接配置）的哈希：变了就作废工具缓存与握手结果。
+  conf_hash: string;
   tools: string | null;
   tools_at: string | null;
   created_at: string;
@@ -100,9 +105,9 @@ type Row = {
   latest_version: string | null;
   is_global: number;
 };
-const toMeta = (r: Row): McpServerMeta => ({
+const toMeta = (r: Row, config: McpConfig): McpServerMeta => ({
   name: r.name,
-  config: JSON.parse(r.config) as McpConfig,
+  config,
   tools: r.tools === null ? null : (JSON.parse(r.tools) as McpToolInfo[]),
   toolsAt: r.tools_at,
   createdAt: r.created_at,
@@ -134,7 +139,7 @@ const samePackage = (a: McpConfig, b: McpConfig): boolean =>
 const text = (v: unknown, max: number): string | null =>
   typeof v === "string" && v.trim() !== "" && v.length <= max ? v : null;
 
-function parseEntries(raw: unknown): McpEntry[] | string {
+export function parseEntries(raw: unknown): McpEntry[] | string {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) return "须为数组";
   const seen = new Set<string>();
@@ -210,62 +215,173 @@ export function parseMcpConfig(raw: unknown): McpConfig | string {
   return "transport 须为 stdio 或 http";
 }
 
-// MCP 登记库（ADR-0056）。名字即引用 id，也是工具名前缀；改名 = 新增并删除（A10，由 API 层检查引用）。
+const hashOf = (c: McpConfig): string =>
+  createHash("sha256").update(JSON.stringify(c)).digest("hex");
+
+const byName = (a: { name: string }, b: { name: string }): number =>
+  a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+
+export interface McpSync {
+  added: string[];
+  changed: string[];
+  removed: string[];
+}
+
+// MCP 登记库（ADR-0056）。连接配置的真源是 mcp.json（mcp/file.ts，docs/model/ys-home.md §5），库里只有
+// 各服务的选项与状态，按名字对应。名字即引用 id，也是工具名前缀；改名 = 新增并删除（A10，由 API 层检查引用）。
 export class McpStore {
-  constructor(private readonly db: Db) {}
+  // 最近一次读到的文件；good 是其中最近一份整体可读的（文件被改坏时沿用它，条目照常加载）。
+  private seen: McpFileParsed | null = null;
+  private good: McpFileParsed = { broken: null, entries: [], problems: [] };
+
+  constructor(
+    private readonly db: Db,
+    private readonly file: McpFile,
+  ) {}
+
+  /**
+   * 把文件现在的内容对账进库：新名字补一行默认选项，配置变了的作废缓存，文件里没有的名字清掉
+   * （连同工作区分配）；整个文件读不了就保持原状。文件没变时什么也不做。
+   */
+  sync(force = false): McpSync {
+    const out: McpSync = { added: [], changed: [], removed: [] };
+    const parsed = this.file.read(force);
+    if (parsed === this.seen) return out;
+    this.seen = parsed;
+    if (parsed.broken !== null) return out;
+    this.good = parsed;
+    const rows = new Map(
+      (
+        this.db.prepare("SELECT name, conf_hash FROM mcp_servers").all() as {
+          name: string;
+          conf_hash: string;
+        }[]
+      ).map((r) => [r.name, r.conf_hash]),
+    );
+    for (const e of parsed.entries) {
+      const hash = hashOf(e.config);
+      if (!rows.has(e.name)) {
+        this.insert(e.name, e.config);
+        out.added.push(e.name);
+      } else if (rows.get(e.name) !== hash) {
+        this.db
+          .prepare(
+            `UPDATE mcp_servers SET conf_hash = ?, tools = NULL, tools_at = NULL, handshake = NULL,
+               description = NULL, latest_version = NULL, updated_at = ? WHERE name = ?`,
+          )
+          .run(hash, new Date().toISOString(), e.name);
+        out.changed.push(e.name);
+      }
+    }
+    // 读不了的条目留着它的选项：用户改好之后接着用
+    const listed = new Set(this.names());
+    for (const name of rows.keys())
+      if (!listed.has(name)) {
+        this.drop(name);
+        out.removed.push(name);
+      }
+    return out;
+  }
+
+  /** mcp.json 的现状：整个文件读不了的原因、读不了的条目、各条的提示（状态文件用）。 */
+  fileState(): {
+    broken: string | null;
+    problems: McpFileProblem[];
+    warnings: Record<string, string[]>;
+  } {
+    this.sync();
+    return {
+      broken: this.seen?.broken ?? null,
+      problems: this.good.problems,
+      warnings: Object.fromEntries(
+        this.good.entries
+          .filter((e) => e.warnings.length > 0)
+          .map((e) => [e.name, e.warnings]),
+      ),
+    };
+  }
+
+  // 文件里有的名字，含读不了的条目
+  private names(): string[] {
+    return [...this.good.entries, ...this.good.problems].map((e) => e.name);
+  }
 
   list(): McpServerMeta[] {
-    return (
-      this.db.prepare("SELECT * FROM mcp_servers ORDER BY name").all() as Row[]
-    ).map(toMeta);
+    this.sync();
+    const rows = new Map(
+      (this.db.prepare("SELECT * FROM mcp_servers").all() as Row[]).map((r) => [
+        r.name,
+        r,
+      ]),
+    );
+    return this.good.entries
+      .flatMap((e) => {
+        const r = rows.get(e.name);
+        return r ? [toMeta(r, e.config)] : [];
+      })
+      .sort(byName);
   }
 
   get(name: string): McpServerMeta | undefined {
+    this.sync();
+    const e = this.good.entries.find((x) => x.name === name);
     const r = this.db
       .prepare("SELECT * FROM mcp_servers WHERE name = ?")
       .get(name) as Row | undefined;
-    return r && toMeta(r);
+    return e && r && toMeta(r, e.config);
   }
 
   /** 与 name 重名（- 与 _ 同、不分大小写）的已有条目，exceptName 自己不算。 */
   conflict(name: string, exceptName?: string): string | undefined {
+    this.sync();
     const key = nameKey(name);
-    return this.list().find(
-      (s) => s.name !== exceptName && nameKey(s.name) === key,
-    )?.name;
+    return this.names().find((n) => n !== exceptName && nameKey(n) === key);
   }
 
-  // 名字已存在返回 null。
+  private insert(name: string, config: McpConfig, options = DEFAULT_OPTIONS) {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO mcp_servers (name, conf_hash, created_at, updated_at, enabled, exposure, tool_exposure, timeout, oauth)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        name,
+        hashOf(config),
+        now,
+        now,
+        options.enabled ? 1 : 0,
+        options.exposure,
+        JSON.stringify(options.toolExposure),
+        options.timeout,
+        options.oauth === null || options.oauth === undefined
+          ? null
+          : JSON.stringify(options.oauth),
+      );
+  }
+
+  // 同时清除 workspace 级分配。
+  private drop(name: string) {
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          "DELETE FROM workspace_capabilities WHERE kind = 'mcp' AND name = ?",
+        )
+        .run(name);
+      this.db.prepare("DELETE FROM mcp_servers WHERE name = ?").run(name);
+    })();
+  }
+
+  // 名字已存在返回 null；mcp.json 读不了时抛 HttpError（不覆盖它）。
   create(
     name: string,
     config: McpConfig,
     options: McpOptions = DEFAULT_OPTIONS,
   ): McpServerMeta | null {
-    const now = new Date().toISOString();
-    try {
-      this.db
-        .prepare(
-          `INSERT INTO mcp_servers (name, config, created_at, updated_at, enabled, exposure, tool_exposure, timeout, oauth)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          name,
-          JSON.stringify(config),
-          now,
-          now,
-          options.enabled ? 1 : 0,
-          options.exposure,
-          JSON.stringify(options.toolExposure),
-          options.timeout,
-          options.oauth === null || options.oauth === undefined
-            ? null
-            : JSON.stringify(options.oauth),
-        );
-    } catch (err) {
-      if ((err as { code?: string }).code === "SQLITE_CONSTRAINT_PRIMARYKEY")
-        return null;
-      throw err;
-    }
+    this.sync();
+    if (this.names().includes(name)) return null;
+    this.file.put(name, config);
+    this.insert(name, config, options);
     return this.get(name) as McpServerMeta;
   }
 
@@ -277,15 +393,16 @@ export class McpStore {
   ): McpServerMeta | undefined {
     const old = this.get(name);
     if (!old) return undefined;
+    this.file.put(name, config);
     const o = options ?? old;
     this.db
       .prepare(
-        `UPDATE mcp_servers SET config = ?, tools = NULL, tools_at = NULL, handshake = NULL, description = NULL,
+        `UPDATE mcp_servers SET conf_hash = ?, tools = NULL, tools_at = NULL, handshake = NULL, description = NULL,
            latest_version = ?, enabled = ?, exposure = ?, tool_exposure = ?, timeout = ?, oauth = ?, updated_at = ?
          WHERE name = ?`,
       )
       .run(
-        JSON.stringify(config),
+        hashOf(config),
         samePackage(old.config, config) ? old.latestVersion : null,
         o.enabled ? 1 : 0,
         o.exposure,
@@ -299,7 +416,6 @@ export class McpStore {
       );
     return this.get(name);
   }
-
   // 审批档、启停与全局标记是行级状态，单独改，不动连接配置也不作废缓存。
   patch(
     name: string,
@@ -331,13 +447,14 @@ export class McpStore {
     description: string | null,
   ): void {
     const now = new Date().toISOString();
+    this.file.put(name, config);
     this.db
       .prepare(
-        `UPDATE mcp_servers SET config = ?, latest_version = ?, tools = ?, tools_at = ?, handshake = ?,
+        `UPDATE mcp_servers SET conf_hash = ?, latest_version = ?, tools = ?, tools_at = ?, handshake = ?,
            description = COALESCE(?, description), updated_at = ? WHERE name = ?`,
       )
       .run(
-        JSON.stringify(config),
+        hashOf(config),
         latestVersion,
         JSON.stringify(tools),
         now,
@@ -382,18 +499,12 @@ export class McpStore {
       .run(JSON.stringify(tools), new Date().toISOString(), name);
   }
 
-  // 同时清除 workspace 级分配。
+  /** 删掉 mcp.json 里的这一条与库里对应的选项、状态、工作区分配；原来没有返回 false。 */
   remove(name: string): boolean {
-    return this.db.transaction(() => {
-      this.db
-        .prepare(
-          "DELETE FROM workspace_capabilities WHERE kind = 'mcp' AND name = ?",
-        )
-        .run(name);
-      return (
-        this.db.prepare("DELETE FROM mcp_servers WHERE name = ?").run(name)
-          .changes > 0
-      );
-    })();
+    this.sync();
+    if (!this.names().includes(name)) return false;
+    this.file.drop(name);
+    this.drop(name);
+    return true;
   }
 }

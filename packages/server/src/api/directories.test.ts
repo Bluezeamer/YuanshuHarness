@@ -373,8 +373,28 @@ describe("R11 规则 REST", () => {
       ws.id,
       "command",
       null,
-      "npm test",
+      JSON.stringify(["npm", "test"]),
       "2026-01-02T00:00:00.000Z",
+    );
+    ins.run(
+      "r3",
+      ws.id,
+      "command",
+      null,
+      JSON.stringify({
+        prefix: ["python3", "/w/x.py"],
+        sha256: "a".repeat(64),
+      }),
+      "2026-01-03T00:00:00.000Z",
+    );
+    // 旧版本留下的纯文本值：读不懂，原样显示，仍可删除
+    ins.run(
+      "r4",
+      ws.id,
+      "command",
+      null,
+      "npm run lint",
+      "2026-01-04T00:00:00.000Z",
     );
     db.close();
 
@@ -390,14 +410,35 @@ describe("R11 规则 REST", () => {
           kind: "path",
           access: "write",
           value: "/tmp/x",
+          label: "/tmp/x",
           createdAt: "2026-01-01T00:00:00.000Z",
         },
         {
           id: "r2",
           kind: "command",
           access: null,
-          value: "npm test",
+          value: JSON.stringify(["npm", "test"]),
+          label: "npm test …",
           createdAt: "2026-01-02T00:00:00.000Z",
+        },
+        {
+          id: "r3",
+          kind: "command",
+          access: null,
+          value: JSON.stringify({
+            prefix: ["python3", "/w/x.py"],
+            sha256: "a".repeat(64),
+          }),
+          label: "python3 /w/x.py（内容已钉住）",
+          createdAt: "2026-01-03T00:00:00.000Z",
+        },
+        {
+          id: "r4",
+          kind: "command",
+          access: null,
+          value: "npm run lint",
+          label: "npm run lint",
+          createdAt: "2026-01-04T00:00:00.000Z",
         },
       ],
     });
@@ -413,7 +454,7 @@ describe("R11 规则 REST", () => {
     const left = (await (
       await b.call("GET", `/api/v1/directories/${ws.id}/rules`)
     ).json()) as { rules: { id: string }[] };
-    expect(left.rules.map((r) => r.id)).toEqual(["r2"]);
+    expect(left.rules.map((r) => r.id)).toEqual(["r2", "r3", "r4"]);
     await b.stop();
   });
 });

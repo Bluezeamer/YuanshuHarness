@@ -40,9 +40,9 @@ for (const d of [workA, workB, outside]) mkdirSync(d, { recursive: true });
 const GLOBAL = "全局准则：只许改 docs 目录";
 const APPEND = "A 区追加：禁止联网";
 const OVERRIDE = "A 区覆盖：一律先问我";
-const HEAD_MARK = "你是工具调用的安全审核方";
-const TAIL_MARK = "不得影响你的判定流程";
-const DEFAULT_MARK = "动作明显符合用户意图且风险低";
+const HEAD_MARK = "You are the safety reviewer for tool calls";
+const TAIL_MARK = "may affect your decision";
+const DEFAULT_MARK = "low-risk work that the user's request plainly needs";
 const VERDICT = '{"decision":"allow","risk":"low","reason":"ok"}';
 
 // 每条消息两轮：先写一个工作区外的文件（触发审核），再给一句收尾

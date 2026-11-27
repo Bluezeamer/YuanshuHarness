@@ -93,7 +93,7 @@ describe("browser_storage：get", () => {
     );
     expect(page.calls).toContain("cookies all");
     expect(all.split("\n").slice(0, 2)).toEqual([
-      "STORAGE: cookies · scope all | （无标题）",
+      "STORAGE: cookies · scope all | (untitled)",
       "COOKIES: 1",
     ]);
     expect(all).toContain("dark");
@@ -196,7 +196,9 @@ describe("browser_storage：get", () => {
     expect(saved).toContain("{{@secret}}");
     expect(saved).not.toContain("secret ");
     expect(out).toContain("more lines (200 lines total)");
-    expect(out).toContain("\nFULL LIST: [attach_file] attachment:");
+    expect(out).toContain(
+      `\nFULL LIST: [attach_file] host="ys" path="/attachments/`,
+    );
   });
 });
 
@@ -443,7 +445,7 @@ describe("browser_storage：写操作", () => {
         value: "v",
       }),
     );
-    expect(msg).toContain("没有批准");
+    expect(msg).toContain("did not approve");
     expect(page.cookieWrites).toEqual([]);
   });
 });
@@ -461,11 +463,11 @@ describe("browser_storage：参数校验", () => {
 
   test("kind 必填且只能是三个值；op / scope / sameSite 只接受枚举值", async () => {
     const { run, untouched } = await setup();
-    expect(await run({})).toBe("kind 必填：cookies、local 或 session");
-    expect(await run({ kind: "indexeddb" })).toContain("kind 只能是");
-    expect(await run({ kind: "cookies", op: "list" })).toContain("op 只能是");
+    expect(await run({})).toBe("kind is required: cookies, local or session");
+    expect(await run({ kind: "indexeddb" })).toContain("kind must be");
+    expect(await run({ kind: "cookies", op: "list" })).toContain("op must be");
     expect(await run({ kind: "cookies", scope: "browser" })).toContain(
-      "scope 只能是",
+      "scope must be",
     );
     expect(
       await run({
@@ -475,23 +477,23 @@ describe("browser_storage：参数校验", () => {
         value: "b",
         sameSite: "None ",
       }),
-    ).toContain("sameSite 只能是");
+    ).toContain("sameSite must be");
     expect(untouched()).toBe(0);
   });
 
   test("set / delete 必须给 name，set 必须给 value；clear 不要 name", async () => {
     const { run } = await setup();
     expect(await run({ kind: "cookies", op: "set", value: "v" })).toBe(
-      "set 要给 name：要写哪个 Cookie 或哪个存储键",
+      "set needs name: which cookie or which storage key to write",
     );
     expect(await run({ kind: "cookies", op: "delete" })).toBe(
-      "delete 要给 name：要删哪个 Cookie 或哪个存储键",
+      "delete needs name: which cookie or which storage key to remove",
     );
     expect(await run({ kind: "cookies", op: "set", name: "a" })).toBe(
-      "set 要给 value（可以是空串）：要写进去的值",
+      "set needs value (may be an empty string): the value to write",
     );
     expect(await run({ kind: "cookies", op: "clear", name: "a" })).toBe(
-      "clear 清掉整个范围，不要给 name；要删一个用 delete",
+      "clear wipes the whole scope and takes no name; to remove one use delete",
     );
   });
 
@@ -506,13 +508,13 @@ describe("browser_storage：参数校验", () => {
         secure: true,
       }),
     ).toBe(
-      "secure 只能跟 kind=cookies 一起给：domain、path、expires、httpOnly、secure、sameSite 只对 kind=cookies 的 set 有意义，localStorage 没有这些属性",
+      "secure can only be given with kind=cookies: domain, path, expires, httpOnly, secure and sameSite only matter for set with kind=cookies, and localStorage has no such attributes",
     );
     expect(await run({ kind: "session", domain: ".x.test" })).toContain(
-      "domain 只能跟 kind=cookies 一起给",
+      "domain can only be given with kind=cookies",
     );
     expect(await run({ kind: "local", scope: "all" })).toBe(
-      "scope 只对 kind=cookies 有意义：Cookie 分当前页面的与整个浏览器的，Web 存储没有这个区分",
+      "scope only matters for kind=cookies: cookies are split into those of the current page and those of the whole browser, web storage has no such distinction",
     );
   });
 
@@ -521,12 +523,14 @@ describe("browser_storage：参数校验", () => {
     const set = (extra: Record<string, unknown>) =>
       run({ kind: "cookies", op: "set", name: "a", value: "b", ...extra });
     expect(await set({ domain: 1 })).toBe(
-      "domain 必须是字符串，如 example.com",
+      "domain must be a string, e.g. example.com",
     );
-    expect(await set({ path: 1 })).toBe("path 必须是字符串，如 /app");
-    expect(await set({ expires: "明天" })).toContain("expires 必须是 Unix 秒");
-    expect(await set({ httpOnly: "yes" })).toBe("httpOnly 必须是布尔值");
-    expect(await set({ secure: "yes" })).toBe("secure 必须是布尔值");
+    expect(await set({ path: 1 })).toBe("path must be a string, e.g. /app");
+    expect(await set({ expires: "明天" })).toContain(
+      "expires must be Unix seconds",
+    );
+    expect(await set({ httpOnly: "yes" })).toBe("httpOnly must be a boolean");
+    expect(await set({ secure: "yes" })).toBe("secure must be a boolean");
   });
 
   test("value 有 maxLength 100000，参数里没有 intent", async () => {
@@ -556,6 +560,6 @@ describe("browser_storage：参数校验", () => {
     const d = tool.description ?? "";
     expect(d).toContain("HttpOnly");
     expect(d).toContain("browser_exec");
-    expect(d).toContain("不可信");
+    expect(d).toContain("untrusted");
   });
 });

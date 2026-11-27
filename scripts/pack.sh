@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 把 server 打成 npm tarball，装包冒烟与镜像构建共用这一份。
-# 先清掉全部构建产物再构建，不依赖工作目录里的残留；顺序显式写出：先 web，后 server，再把 web 产物复制进 server 包。
+# 先清掉全部构建产物再构建，不依赖工作目录里的残留；顺序显式写出：先 web，后 server，再把 web 产物与随包文档复制进 server 包。
 #
 # 用法：scripts/pack.sh <输出目录>
 set -euo pipefail
@@ -11,10 +11,11 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 
 cd "$REPO"
-rm -rf packages/web/dist packages/server/dist packages/server/web packages/server/NOTICE packages/server/licenses
+rm -rf packages/web/dist packages/server/dist packages/server/web packages/server/ys/docs packages/server/NOTICE packages/server/licenses
 pnpm --filter yuanshu-harness-web build
 pnpm --filter yuanshu-harness-server build
 cp -R packages/web/dist packages/server/web
+scripts/sync-ys-docs.sh
 # Apache-2.0 要求随分发件附许可证副本与 NOTICE（bash.ts 改写自 openai/codex）。
 cp NOTICE packages/server/NOTICE
 cp -R licenses packages/server/licenses

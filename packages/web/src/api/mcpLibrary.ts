@@ -160,8 +160,17 @@ export interface McpBatchResult {
 const base = "/api/v1/mcp";
 const one = (name: string) => `${base}/${enc(name)}`;
 
+/** mcp.json 的现状：整个文件读不了的原因、读不了的条目（那一条没有加载）。 */
+export interface McpFileState {
+  broken: string | null;
+  problems: { name: string; messages: string[] }[];
+}
+
+export const listMcpState = (token: string | null) =>
+  request<{ servers: McpView[]; file: McpFileState }>("GET", base, token);
+
 export const listMcp = async (token: string | null) =>
-  (await request<{ servers: McpView[] }>("GET", base, token)).servers;
+  (await listMcpState(token)).servers;
 
 /** 编辑器边输入边校验：逐条诊断，不落库。editing 是正在编辑的现有条目（重名判断排除它自己）。 */
 export const validateMcp = (

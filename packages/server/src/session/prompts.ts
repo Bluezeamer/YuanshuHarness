@@ -75,7 +75,7 @@ const cutText = (s: string, max: number) =>
 
 /** 拒绝原因后面接用户写的话；没写就原样返回。审批的所有拒绝路径共用它。 */
 export const withUserNote = (reason: string, r: PromptResult): string =>
-  r.text?.trim() ? `${reason}\n用户补充：${r.text.trim()}` : reason;
+  r.text?.trim() ? `${reason}\nUser note: ${r.text.trim()}` : reason;
 
 // detail 是不透明展示数据：字符串逐个限长，保证快照有界。
 function boundDetail(

@@ -15,6 +15,7 @@ import {
   GLOBAL_EXTRA_TAG,
   PROJECT_AGENTSMD_TAG,
 } from "./preset-selection.js";
+import { REQUEST_PERMISSION } from "./request-permission.js";
 import {
   renderNotice,
   STATE_TYPE,
@@ -49,6 +50,10 @@ export const FRAMEWORK_ROOT = [
   ...GOAL_TOOLS,
   ...JOB_TOOLS,
 ];
+/** 定时任务运行出来的会话：根会话的框架工具去掉 ask_user（没有人能答复）。 */
+export const FRAMEWORK_SCHEDULED = FRAMEWORK_ROOT.filter(
+  (t) => t !== "ask_user",
+);
 /** 子代理交付工具：只在子代理会话里有；经占位通道的尾部通知给出签名（subagent.md §5）。 */
 export const DELIVER = "deliver";
 export const FRAMEWORK_CHILD = ["call_tool", ...JOB_TOOLS, DELIVER];
@@ -64,12 +69,17 @@ export interface DeliveryHost {
   modeCount(id: string): number;
   /** 会话在团队里（lead 有队，或自己是成员）：有 post 工具 */
   canPost(id: string): boolean;
+  /** 定时运行的会话在「模型」档下有 request_permission（申诉）；缺省没有 */
+  canAppeal?(id: string): boolean;
   /** 我们生成的系统段（身份与各段，不含 AGENTS.md） */
   promptSlots(id: string): Record<string, string>;
   /** 会话此刻生效的技能（已同步到当前所在环境）；不给就不管技能这一栏 */
-  skills?(
-    id: string,
-  ): { name: string; description: string; filePath: string }[];
+  skills?(id: string): {
+    name: string;
+    description: string;
+    scope: "global" | "project";
+    filePath: string;
+  }[];
   /** 技能集合变了就先同步到当前环境、更新 skills(id)；没变什么都不做 */
   refreshSkills?(id: string): Promise<void>;
 }
@@ -150,6 +160,8 @@ export function makeDelivery(
   spec?: SubagentSpec,
   /** 会话此刻生效的 MCP 登记；没有 MCP 时不给 */
   servers?: () => McpServerMeta[],
+  /** 定时任务运行出来的会话：无人值守的根会话，没有 ask_user 与 switch_mode */
+  scheduled = false,
 ): Delivery {
   // 缓存里有而 pi 没注册成的，不该通知给模型；没缓存而注册成了的，照常可用
   let live: McpToolDef[] | null = null;
@@ -157,9 +169,14 @@ export function makeDelivery(
   let plugin: string[] = [];
   const defs = () => live ?? mcpTools;
   const framework = () => [
-    ...(spec ? FRAMEWORK_CHILD : FRAMEWORK_ROOT),
-    ...(!spec && host.modeCount(id) > 0 ? [SWITCH_MODE] : []),
+    ...(spec
+      ? FRAMEWORK_CHILD
+      : scheduled
+        ? FRAMEWORK_SCHEDULED
+        : FRAMEWORK_ROOT),
+    ...(!spec && !scheduled && host.modeCount(id) > 0 ? [SWITCH_MODE] : []),
     ...(host.canPost(id) ? [POST] : []),
+    ...(host.canAppeal?.(id) ? [REQUEST_PERMISSION] : []),
   ];
   const registered = () => [
     ...TOOL_NAMES,
@@ -204,8 +221,13 @@ export function makeDelivery(
     refreshSkills: async () => {
       await host.refreshSkills?.(id);
     },
-    skillPath: (name) =>
-      host.skills?.(id).find((s) => s.name === name)?.filePath,
+    // 全局技能在 ys 主机上：写成工具参数的形状，模型原样抄进 read 调用
+    skillPath: (name) => {
+      const s = host.skills?.(id).find((k) => k.name === name);
+      return s?.scope === "global"
+        ? `host="ys" path="${s.filePath}"`
+        : s?.filePath;
+    },
     observe(infos) {
       if (servers)
         live = liveToolDefs(

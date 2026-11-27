@@ -3,7 +3,7 @@
 //  2) 目标：/goal 带一张图，只有第一轮请求带图，之后每轮只带 [attach_file] 路径；卡片注明附件名；右栏目标块列出附件
 //  3) 排队：agent 在跑时排的一条消息，编辑里加一张图并保存，轮到它时请求里带图
 //  4) 回退：POST /navigate 回填的 editor 里文字不含标记行、附件单列
-//  5) 审批：「拒绝并说明」写一句理由，模型收到的拒绝原因里带「用户补充」；一次点击的拒绝与批准不受影响
+//  5) 审批：「拒绝并说明」写一句理由，模型收到的拒绝原因里带「User note:」；一次点击的拒绝与批准不受影响
 //  6) 提问带选项时输入框始终在：写了字再点选项 = 选项 + 补充；不点选项直接提交文字 = 自己的话；模型收到的结果文字能区分
 //  7) 并行的两个提问合成一张卡：卡头「1 / 2」来回切换，答完一个切换器消失、显示剩下的
 // 前提：已构建 server 与 web（pnpm build），把 packages/web/dist 同步到 packages/server/web，并装好 Chromium（装法见 scripts/lib/playwright.mjs）。
@@ -394,8 +394,8 @@ async function main() {
     await page.getByText("DENYDONE").first().waitFor({ timeout: 60000 });
     const deniedBody = bodyText(mains().at(8));
     check(
-      "模型收到的拒绝原因里带「用户补充：别动生产目录」",
-      deniedBody.includes("用户补充：别动生产目录"),
+      "模型收到的拒绝原因里带「User note: 别动生产目录」",
+      deniedBody.includes("User note: 别动生产目录"),
     );
     const settledLine = await page
       .locator("section.ch-settled[data-state='denied']")

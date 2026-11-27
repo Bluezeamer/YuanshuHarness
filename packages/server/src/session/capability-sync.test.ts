@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeEach, expect, test } from "vitest";
 import { collector, waitFor } from "../../test/support/frames.js";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import {
   startStub,
   stubSessionFactory,
@@ -15,7 +16,6 @@ import {
 import { McpRuntime } from "../mcp/runtime.js";
 import { SkillRuntime } from "../skills/runtime.js";
 import { CapabilityStore } from "../store/capabilities.js";
-import { McpStore } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { SkillStore } from "../store/skills.js";
 
@@ -49,7 +49,7 @@ function boot(withMcp: boolean) {
   const data = testData(path.join(dir, "data"));
   const capabilities = new CapabilityStore(data.db);
   const skills = new SkillStore(data.db, path.join(dir, "skills"));
-  const mcpStore = new McpStore(data.db);
+  const mcpStore = testMcpStore(data.db);
   const mcp = new McpRuntime({
     mcp: mcpStore,
     secrets: new SecretStore(data.db, loadMasterKey(data.dir)),
@@ -101,11 +101,12 @@ test("会话开着时新增全局技能：先同步进环境，再用尾部通�
   const second = await say(entry, c, "two");
   expect(second).toContain("New skills are available");
   expect(second).toContain("ub-mode: 遵循精简原则");
-  expect(second).toContain("yuanshu/ub-mode/SKILL.md");
-  // 路径指向的文件真的已经同步到环境里
-  expect(
-    existsSync(path.join(home, ".agents/skills/yuanshu/ub-mode/SKILL.md")),
-  ).toBe(true);
+  // 全局技能在 ys 主机上：位置写成 read 的参数形状；不往环境里拷任何东西
+  expect(second).toContain('host=\\"ys\\" path=\\"/skills/ub-mode/SKILL.md\\"');
+  expect(existsSync(path.join(b.skills.skillDir("ub-mode"), "SKILL.md"))).toBe(
+    true,
+  );
+  expect(existsSync(path.join(home, ".agents/skills/yuanshu"))).toBe(false);
   expect(entry.skillsLoaded.map((s) => s.name)).toEqual(["ub-mode"]);
 
   // 再发一条：历史里那条通知还在，但不会再发第二条

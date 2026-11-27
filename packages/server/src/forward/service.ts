@@ -1,13 +1,16 @@
-// 服务转发出口的监听管理：每条转发一个 http server，绑在 Server 所在机器的独立端口上。
+// 服务转发出口的监听管理：每条转发一个监听（forward/listener.ts），绑在 Server 所在机器的独立端口上。
 // 端口分配要稳定（落库 + restore），因为用户会把地址收藏起来。
-import httpMod from "node:http";
-import type net from "node:net";
-import type { Duplex } from "node:stream";
-import { createSourceMatcher } from "../auth.js";
 import { uuidv7 } from "../id.js";
 import { HttpError } from "../lib/http-error.js";
 import type { ForwardRow, ForwardStore } from "../store/forwards.js";
 import type { ForwardHandler } from "./handler.js";
+import {
+  createListen,
+  type Listen,
+  type Listener,
+  type ListenerHandlers,
+  listenFree,
+} from "./listener.js";
 
 export interface ForwardView {
   id: string;
@@ -30,6 +33,8 @@ export interface ForwardServiceDeps {
   allow(workspaceKey: string, envId: string, port: number): boolean;
   /** Server 自己的端口，转发端口分配要避开；还没监听时为 null */
   serverPort(): number | null;
+  /** 同一段端口里已被别处（内部应用）占用的端口，分配要避开 */
+  reserved?(): Iterable<number>;
 }
 
 export interface ForwardService {
@@ -43,17 +48,11 @@ export interface ForwardService {
   stop(): Promise<void>;
 }
 
-interface Live {
-  server: httpMod.Server;
-  sockets: Set<Duplex>;
-}
-
 export function createForwardService(deps: ForwardServiceDeps): ForwardService {
-  const live = new Map<string, Live>();
+  const live = new Map<string, Listener>();
   // open 串行：并发打开同一目标（双击）时，后来的要看到先到的已落库的记录，不然会各占一个端口再撞唯一键
   let opening: Promise<unknown> = Promise.resolve();
-  const inSource =
-    deps.allowCidrs.length > 0 ? createSourceMatcher(deps.allowCidrs) : null;
+  const listen: Listen = createListen(deps);
   const inRange = (port: number) =>
     port >= deps.range.from && port <= deps.range.to;
 
@@ -65,54 +64,27 @@ export function createForwardService(deps: ForwardServiceDeps): ForwardService {
     listening: live.has(row.id),
   });
 
-  /** 在 row.localPort 上起监听；端口被占返回 null，由调用方决定跳过还是保留记录。 */
-  async function start(id: string, row: ForwardRow): Promise<Live | null> {
+  const handlersOf = (row: ForwardRow): ListenerHandlers => {
     const target = { envId: row.envId, port: row.port };
-    const server = httpMod.createServer((req, res) => {
-      try {
-        deps.handler.request(req, res, target);
-      } catch {
-        if (!res.headersSent) res.writeHead(502).end();
-        else res.destroy();
-      }
-    });
-    server.on("upgrade", (req, socket, head) => {
-      try {
-        deps.handler.upgrade(req, socket, head, target);
-      } catch {
-        socket.destroy();
-      }
-    });
-    const entry: Live = { server, sockets: new Set() };
-    server.on("connection", (socket: net.Socket) => {
-      // 来源网段不符的连接不给任何回应，直接断开（与 Server 的 allowCidrs 同一套判定）
-      if (inSource && !inSource(socket.remoteAddress)) {
-        socket.destroy();
-        return;
-      }
-      entry.sockets.add(socket);
-      socket.on("close", () => entry.sockets.delete(socket));
-    });
-    return await new Promise<Live | null>((done) => {
-      const onError = () => done(null);
-      server.once("error", onError);
-      server.listen(row.localPort, deps.host, () => {
-        server.off("error", onError);
-        // 监听后的运行期错误不该把整个 Server 带下去
-        server.on("error", () => {});
-        live.set(id, entry);
-        done(entry);
-      });
-    });
+    return {
+      request: (req, res) => deps.handler.request(req, res, target),
+      upgrade: (req, socket, head) =>
+        deps.handler.upgrade(req, socket, head, target),
+    };
+  };
+
+  /** 在 row.localPort 上起监听；端口被占返回 null，由调用方决定跳过还是保留记录。 */
+  async function start(id: string, row: ForwardRow): Promise<Listener | null> {
+    const listener = await listen(row.localPort, handlersOf(row));
+    if (listener !== null) live.set(id, listener);
+    return listener;
   }
 
   async function shutdown(id: string): Promise<void> {
     const entry = live.get(id);
     if (!entry) return;
     live.delete(id);
-    for (const socket of entry.sockets) socket.destroy();
-    entry.sockets.clear();
-    await new Promise<void>((done) => entry.server.close(() => done()));
+    await entry.close();
   }
 
   async function openOne(
@@ -135,24 +107,30 @@ export function createForwardService(deps: ForwardServiceDeps): ForwardService {
     }
 
     // 从 from 起找最小的、不在库里、不是 Server 端口、且真的能 listen 的端口
-    const used = new Set(deps.store.all().map((row) => row.localPort));
-    const serverPort = deps.serverPort();
+    const used = new Set([
+      ...deps.store.all().map((row) => row.localPort),
+      ...(deps.reserved?.() ?? []),
+    ]);
     const id = uuidv7();
-    for (
-      let localPort = deps.range.from;
-      localPort <= deps.range.to;
-      localPort++
-    ) {
-      if (used.has(localPort) || localPort === serverPort) continue;
-      const row: ForwardRow = {
-        id,
-        workspaceKey,
-        envId,
-        port,
-        localPort,
-        createdAt: new Date().toISOString(),
-      };
-      if ((await start(id, row)) === null) continue;
+    const row: ForwardRow = {
+      id,
+      workspaceKey,
+      envId,
+      port,
+      localPort: 0,
+      createdAt: new Date().toISOString(),
+    };
+    const listener = await listenFree(
+      listen,
+      deps.range,
+      used,
+      deps.serverPort(),
+      // 端口要等监听起来才知道；处理器只在请求到来时才读它的目标，不依赖 localPort
+      handlersOf(row),
+    );
+    if (listener !== null) {
+      row.localPort = listener.port;
+      live.set(id, listener);
       deps.store.insert(row);
       return view(row);
     }

@@ -44,6 +44,8 @@ export interface IndexRow {
   unreadError?: boolean;
   /** 置顶：左轨里排在同级会话之前；与生命周期一样只在读取时填充，写入走 setPinned */
   pinned?: boolean;
+  /** 定时任务运行出来的会话属于哪个任务；用户发过话（转正）后清空，只在新行插入时生效，之后走 setTaskId */
+  taskId?: string | null;
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -147,6 +149,7 @@ type Row = {
   unread_result: number;
   unread_error: number;
   pinned: number;
+  task_id: string | null;
 };
 const toRow = (r: Row): IndexRow => ({
   id: r.id,
@@ -169,6 +172,7 @@ const toRow = (r: Row): IndexRow => ({
   unreadResult: r.unread_result === 1,
   unreadError: r.unread_error === 1,
   pinned: r.pinned === 1,
+  taskId: r.task_id,
 });
 
 // 文件在 <数据根>/<X>/ 下、X 是合法工作区 id 且在 workspaces 表里时才归该工作区；顶层平铺的文件不带。
@@ -203,7 +207,7 @@ export class SessionStore {
       .get(row.id);
     this.db
       .prepare(
-        `INSERT INTO sessions (id, name, preview, created_at, updated_at, directory_id, prompt_text, prompt_preset_id, mode_preset_ids, active_mode_id, seq_no, workspace_id, parent_session_id, fork_entry_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO sessions (id, name, preview, created_at, updated_at, directory_id, prompt_text, prompt_preset_id, mode_preset_ids, active_mode_id, seq_no, workspace_id, parent_session_id, fork_entry_id, task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, preview = excluded.preview, updated_at = excluded.updated_at`,
       )
       .run(
@@ -223,7 +227,14 @@ export class SessionStore {
         row.workspaceId ?? null,
         row.parentSessionId ?? null,
         row.forkEntryId ?? null,
+        row.taskId ?? null,
       );
+  }
+
+  setTaskId(id: string, taskId: string | null): void {
+    this.db
+      .prepare("UPDATE sessions SET task_id = ? WHERE id = ?")
+      .run(taskId, id);
   }
 
   setWorkspace(id: string, workspaceId: string | null): void {

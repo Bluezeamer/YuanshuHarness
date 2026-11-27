@@ -3,6 +3,7 @@ import type { DistItem, SkillView } from "../../../../api/skillLibrary";
 import {
   inferInstall,
   matchesSkill,
+  originOf,
   pushTargets,
   scripts,
   statusOf,
@@ -25,15 +26,27 @@ const sk = (over: Partial<SkillView> = {}): SkillView => ({
   latestVersion: "1.0.0",
   enabled: true,
   status: "ready",
+  modified: false,
+  hasScripts: true,
+  scripts: "allow",
+  missing: false,
+  builtin: false,
   createdAt: "",
   updatedAt: "",
   dist: [d("a", "in-sync")],
   ...over,
 });
 
-test("状态优先级：同步中 > 已禁用 > 锁定 > 可更新 > 落后 > 待分发 > 一致", () => {
+test("状态优先级：同步中 > 缺失 > 已禁用 > 锁定 > 可更新 > 落后 > 待分发 > 一致", () => {
   const upd = { status: "update-available" as const };
   expect(statusOf(sk(upd), "同步中").key).toBe("busy");
+  expect(statusOf(sk({ ...upd, missing: true, enabled: false }), null)).toEqual(
+    {
+      key: "missing",
+      text: "缺失",
+      tone: "warn",
+    },
+  );
   expect(statusOf(sk({ ...upd, enabled: false }), null).key).toBe("off");
   expect(statusOf(sk({ lockedVersion: "1.0.0" }), null).text).toBe("锁定");
   expect(statusOf(sk(upd), null).key).toBe("update");
@@ -45,7 +58,15 @@ test("状态优先级：同步中 > 已禁用 > 锁定 > 可更新 > 落后 > �
 test("环境落后与未分发是两个概念：只有一个环境缺副本、另一个一致，不算落后也不算未分发", () => {
   const s = sk({ dist: [d("a", "in-sync"), d("b", "missing")] });
   expect(statusOf(s, null).key).toBe("ok");
-  expect(statusOf(sk({ dist: [] }), null).key).toBe("pending");
+});
+
+test("没有 dist（纯文档、项目级、或没有 ssh 主机）：没有落后与待分发可言，显示就绪", () => {
+  expect(statusOf(sk({ dist: [] }), null)).toMatchObject({
+    key: "ok",
+    text: "就绪",
+  });
+  // 全局但没有环境：同样不催着去分发
+  expect(statusOf(sk({ scope: "project", dist: [] }), null).key).toBe("ok");
 });
 
 test("锁定且环境落后：状态点名落后数，不催更新", () => {
@@ -56,11 +77,9 @@ test("锁定且环境落后：状态点名落后数，不催更新", () => {
   expect(statusOf(s, null).text).toBe("锁定 · 落后 2");
 });
 
-test("能推的环境：落后或缺副本，探测得到，且不是原件所在", () => {
+test("能推的环境：落后或缺副本，且探测得到", () => {
   const s = sk({
-    origin: { kind: "observed", hostId: "home", path: "/x" },
     dist: [
-      d("home", "missing"),
       d("a", "behind"),
       d("b", "missing"),
       { ...d("c", "missing"), error: "连接未激活" },
@@ -173,4 +192,11 @@ test("项目级技能不按环境分发：没有副本也不算待分发，落�
     "drift",
   );
   expect(statusOf(sk({ scope: "project", dist: behind }), null).key).toBe("ok");
+});
+
+test("内置技能的来源写「内置 · 随包发布」，并能按它搜到", () => {
+  const b = sk({ origin: null, builtin: true });
+  expect(originOf(b, {})).toEqual({ kind: "内置", name: "随包发布" });
+  expect(matchesSkill(b, "内置", {})).toBe(true);
+  expect(originOf(sk({ origin: null }), {}).kind).toBe("手写");
 });

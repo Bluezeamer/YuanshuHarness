@@ -148,14 +148,15 @@ describe("ask_user 端到端", () => {
       { mimeType: "image/jpeg", data: "REVG" },
     ];
     entry.answerPrompt(req?.data.promptId, {
-      text: "看图\n\n[attach_file] attachment:/2026-11-20/aaaaaaa1-a.png (image/png, 1 B)",
+      text: '看图\n\n[attach_file] host="ys" path="/attachments/2026-11-20/aaaaaaa1-a.png" (image/png, 1 B)',
       images,
     });
     await waitFor(endedN(c), "run.ended");
     const body = JSON.stringify(stub.requests.at(-1)?.body);
     // 工具结果里同时有文字与图片块
+    // JSON 里引号被转义
     expect(body).toContain(
-      "[attach_file] attachment:/2026-11-20/aaaaaaa1-a.png",
+      '[attach_file] host=\\"ys\\" path=\\"/attachments/2026-11-20/aaaaaaa1-a.png',
     );
     expect(body).toContain("看图");
     expect(body).toContain("data:image/png;base64,QUJD");

@@ -52,6 +52,9 @@ import {
 export interface SidebarActions {
   openDialog(spec: DialogSpec): void;
   openSettings(): void;
+  openApps(): void;
+  /** 应用页有没看过的失败或被拒动作（左轨入口上的小点） */
+  appsAttention: boolean;
   openOverview(): void;
   hostLabel(environmentId: string): string;
 }
@@ -551,6 +554,8 @@ export function useSidebarController(a: SidebarActions): SidebarController {
     pickWorkspace,
     newWorkspace: () => a.openDialog({ kind: "workspace", mode: "create" }),
     openSettings: a.openSettings,
+    openApps: a.openApps,
+    appsAttention: a.appsAttention,
     openOverview: a.openOverview,
     newSession,
     newSessionWith: (workspaceId) =>

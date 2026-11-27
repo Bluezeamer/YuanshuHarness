@@ -11,7 +11,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { LocalEnv } from "../env/local.js";
 import type { ExecEnv } from "../env/types.js";
-import { VirtualEnv } from "../env/virtual.js";
+import { YsEnv } from "../env/ys-env.js";
+import type { YsGrant } from "../env/ys-map.js";
 import { createAddressBook } from "../session/address.js";
 import {
   DETAIL_STRING_MAX,
@@ -19,7 +20,7 @@ import {
   type PromptSpec,
 } from "../session/prompts.js";
 import type { Directory } from "../store/directories.js";
-import { ATTACHMENT_ENV_ID, LOCAL_ENV_ID } from "../store/environments.js";
+import { LOCAL_ENV_ID, YS_ENV_ID } from "../store/environments.js";
 import type { RememberRule } from "./decide.js";
 import {
   type DirectoryCtx,
@@ -68,7 +69,15 @@ function ws(
     name,
     ref: `local:${name}`,
     where: {
-      env: over.virtual ? new VirtualEnv(cwd) : name === "dev" ? devEnv : env,
+      env: over.virtual
+        ? new YsEnv({
+            packageDir: path.join(root, "pkg"),
+            home: path.join(root, "home"),
+            attachmentsDir: ATT(),
+          })
+        : name === "dev"
+          ? devEnv
+          : env,
       cwd,
     },
     tier: over.tier ?? "rules",
@@ -89,17 +98,20 @@ interface Opts {
   policy?: Record<string, ToolPolicy>;
   answer?: PromptResult;
   review?: boolean;
+  /** 本会话已授权修改的 ys 子树（可在测试里读回新授权的）。 */
+  ysGrants?: Set<YsGrant>;
 }
 
-/** 附件区的根：一个真的目录，虚拟主机 attachment 指向它。 */
+/** 附件区的根：一个真的目录，ys 的 /attachments 指向它下面本会话属主（own）的那块。 */
 const ATT = () => path.join(root, "att");
+const OWNER = "own";
 
 function harness(o: Opts = {}) {
   const sides = {
     A: ws("A", A, o.a),
     B: ws("B", B, o.b),
     dev: ws("dev", DEV, o.dev),
-    ATT: ws("attachment", ATT(), { virtual: true, ...o.att }),
+    ATT: ws("ys", "/", { virtual: true, ...o.att }),
   };
   const dirs: Directory[] = [
     {
@@ -125,9 +137,9 @@ function harness(o: Opts = {}) {
     },
     {
       id: "id-ATT",
-      name: "attachment",
-      path: ATT(),
-      environmentId: ATTACHMENT_ENV_ID,
+      name: "ys",
+      path: "/",
+      environmentId: YS_ENV_ID,
       createdAt: "t",
     },
   ];
@@ -138,18 +150,20 @@ function harness(o: Opts = {}) {
     detail: Record<string, unknown>;
   }> = [];
   const reviewed: string[] = [];
+  const grants = o.ysGrants ?? new Set<YsGrant>();
   const cur = o.current === "B" ? 1 : 0;
   const book = createAddressBook({
     directories: () => dirs,
     primaryEnvId: () => LOCAL_ENV_ID,
     current: () => dirs[cur] as Directory,
     envOf: (d) =>
-      (d.environmentId === ATTACHMENT_ENV_ID
+      (d.environmentId === YS_ENV_ID
         ? sides.ATT.ctx.where.env
         : d.environmentId === "e1"
           ? devEnv
           : env) as unknown as ExecEnv,
     connectionName: (id) => (id === "e1" ? "dev1" : undefined),
+    attachmentOwner: () => OWNER,
   });
   // 两端各按归属目录的档位与规则判（两端与单端都是 judgeTarget 一个解法）
   const locate = async (
@@ -193,6 +207,7 @@ function harness(o: Opts = {}) {
     tier: () => "full",
     locate,
     ...(o.unattended ? { unattended: true } : {}),
+    ys: { granted: (g) => grants.has(g), grant: (g) => grants.add(g) },
     ...(o.policy ? { toolPolicy: (t: string) => o.policy?.[t] ?? null } : {}),
     ...(o.review
       ? {
@@ -297,8 +312,8 @@ describe("两端各自按「读」「写」与各自 cwd 判定（规则档，�
       const h = harness({ answer });
       const r = await h.call(between(X(A, "a.txt"), X(OUT, "n.txt")));
       expect(r?.block).toBe(true);
-      expect(r?.reason).toContain("用户拒绝了该操作");
-      expect(r?.reason).toContain("用户补充：别搬出去");
+      expect(r?.reason).toContain("The user denied this action");
+      expect(r?.reason).toContain("User note: 别搬出去");
       const audit = JSON.stringify(h.audits.at(-1));
       expect(audit).not.toContain("别搬出去");
     }
@@ -308,7 +323,7 @@ describe("两端各自按「读」「写」与各自 cwd 判定（规则档，�
     });
     expect(
       (await plain.call(between(X(A, "a.txt"), X(OUT, "n.txt"))))?.reason,
-    ).toBe("用户拒绝了该操作");
+    ).toBe("The user denied this action");
   });
 
   test("相对路径按会话当前目录解析，但判定按它归属的目录", async () => {
@@ -431,48 +446,72 @@ describe("档位与规则按各自归属目录，不取会话当前的", () => {
   });
 });
 
-describe("附件区一端：根内的路径直接放行（不看档位与敏感名），越界由地址解析拒绝", () => {
-  test("源端是附件区：根内放行（敏感文件名也不审批）", async () => {
-    mkdirSync(ATT(), { recursive: true });
-    writeFileSync(X(ATT(), ".env"), "SECRET=1");
+describe("ys 一端：读放行（附件区），写按子树判（附件区只读）", () => {
+  test("源端是 ys 的附件区：读放行（敏感文件名也不审批）", async () => {
+    mkdirSync(X(ATT(), OWNER), { recursive: true });
+    writeFileSync(X(ATT(), OWNER, ".env"), "SECRET=1");
     const h = harness();
     expect(
       await h.call({
-        from_host: "attachment",
-        from: "/.env",
+        from_host: "ys",
+        from: "/attachments/.env",
         to: X(B, "n.txt"),
       }),
     ).toBeUndefined();
     expect(h.asked).toEqual([]);
   });
 
-  test("源端是附件区且越界：在地址解析处拒绝", async () => {
-    const h = harness();
-    const r = await h.call({
-      from_host: "attachment",
-      from: "/../out/o.txt",
-      to: X(B, "n.txt"),
-    });
-    expect(r).toMatchObject({ block: true });
-    expect(r?.reason).toContain(
-      "Paths on the attachment host must stay inside it",
-    );
-    expect(h.asked).toEqual([]);
-  });
-
-  test("目标端是附件区：任何档位都拒（只读）", async () => {
+  test("目标端是 ys 的附件区：任何档位都拒（只读）", async () => {
     mkdirSync(ATT(), { recursive: true });
     for (const tier of ["rules", "full"] as const) {
       const h = harness({ att: { tier } });
       const r = await h.call({
         from: X(A, "a.txt"),
-        to_host: "attachment",
-        to: "/copy.txt",
+        to_host: "ys",
+        to: "/attachments/copy.txt",
       });
       expect(r).toMatchObject({ block: true });
-      expect(r?.reason).toContain("The attachment host is read-only.");
+      expect(r?.reason).toContain("ys:/attachments is read-only");
       expect(h.asked).toEqual([]);
     }
+  });
+});
+
+describe("ys 的可写子树做传输目标：要本会话授权（任何档位），无人值守拒绝", () => {
+  const toSkill = {
+    from: X(A, "a.txt"),
+    to_host: "ys",
+    to: "/skills/mine/SKILL.md",
+  };
+
+  test("授权卡片问一次，授权后同一子树不再问；拒绝则不放行也不记住", async () => {
+    for (const tier of ["rules", "full"] as const) {
+      const grants = new Set<YsGrant>();
+      const h = harness({ att: { tier }, ysGrants: grants });
+      expect(await h.call(toSkill)).toBeUndefined();
+      expect(h.asked).toHaveLength(1);
+      expect(h.asked[0]?.title).toContain("全局技能");
+      expect(grants.has("skills")).toBe(true);
+      expect(await h.call(toSkill)).toBeUndefined();
+      expect(h.asked).toHaveLength(1);
+    }
+    const denied = new Set<YsGrant>();
+    const h = harness({
+      ysGrants: denied,
+      answer: { outcome: "answered", optionId: "deny" },
+    });
+    expect(await h.call(toSkill)).toMatchObject({ block: true });
+    expect(denied.size).toBe(0);
+  });
+
+  test("无人值守的会话：直接拒绝，不弹卡片，也不授权", async () => {
+    const grants = new Set<YsGrant>();
+    const h = harness({ unattended: true, ysGrants: grants });
+    const r = await h.call(toSkill);
+    expect(r).toMatchObject({ block: true });
+    expect(r?.reason).toContain("cannot change ys");
+    expect(h.asked).toEqual([]);
+    expect(grants.size).toBe(0);
   });
 });
 
@@ -563,9 +602,15 @@ describe("审批结果与「记住」", () => {
     });
 
     for (const [answer, reason] of [
-      [{ outcome: "answered", optionId: "deny" }, "用户拒绝了该操作"],
-      [{ outcome: "timeout" }, "审批超时，已拒绝"],
-      [{ outcome: "cancelled" }, "审批已取消，已拒绝"],
+      [
+        { outcome: "answered", optionId: "deny" },
+        "The user denied this action",
+      ],
+      [{ outcome: "timeout" }, "The approval timed out, so it was refused"],
+      [
+        { outcome: "cancelled" },
+        "The approval was cancelled, so it was refused",
+      ],
     ] as const) {
       const h = harness({ answer });
       expect(await h.call(between(X(A, "a.txt"), X(OUT, "n.txt")))).toEqual({
@@ -586,7 +631,7 @@ describe("无人值守的子会话：拿不准一律拒绝", () => {
     const h = harness({ unattended: true });
     const r = await h.call(between(X(A, "a.txt"), X(OUT, "n.txt")));
     expect(r).toMatchObject({ block: true });
-    expect(r?.reason).toContain("子会话没有人工审批通道");
+    expect(r?.reason).toContain("A subagent has no human approval channel");
     expect(r?.reason).toContain("Destination needs approval");
     expect(h.asked).toEqual([]);
     expect(h.added).toEqual({ A: [], B: [], dev: [] });
@@ -603,7 +648,9 @@ describe("弹窗展示有上限", () => {
     const long = X(OUT, "d".repeat(DETAIL_STRING_MAX));
     const r = await h.call({ from: X(A, "a.txt"), to: long });
     expect(r).toMatchObject({ block: true });
-    expect(r?.reason).toContain("无法完整展示给用户审批");
+    expect(r?.reason).toContain(
+      "cannot be shown to the user in full for approval",
+    );
     expect(h.asked).toEqual([]);
   });
 });

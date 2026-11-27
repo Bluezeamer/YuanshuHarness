@@ -159,7 +159,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
     const timer = setTimeout(() => {
       reject(
         new Error(
-          `脚本 ${Math.round(timeoutMs / 1000)} 秒内没有返回（死循环，或一直在等什么？）。页面里的脚本可能还在跑，必要时关掉页面重开`,
+          `The script did not return within ${Math.round(timeoutMs / 1000)} seconds (an infinite loop, or waiting for something?). The script in the page may still be running; close and reopen the page if needed`,
         ),
       );
     }, timeoutMs);

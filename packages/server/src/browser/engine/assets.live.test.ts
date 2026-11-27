@@ -280,7 +280,7 @@ describe.skipIf(!enabled)("资源清单与取字节（真实 Chromium）", () =>
       {
         url: `http://${SITE}/s.mp3`,
         ok: false,
-        reason: "超过大小上限（1 KB）",
+        reason: "Above the size limit (1 KB)",
       },
     ]);
     await p.close();

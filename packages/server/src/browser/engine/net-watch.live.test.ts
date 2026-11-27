@@ -291,7 +291,7 @@ describe.skipIf(!enabled)("watchNetwork（真实 Chromium）", () => {
     // 没有请求体的 GET。
     expect(await net.body(find("/api/json").id, "request")).toEqual({
       ok: false,
-      reason: "这个请求没有请求体",
+      reason: "This request has no request body",
     });
 
     // 二进制响应体：字节原样。
@@ -313,7 +313,7 @@ describe.skipIf(!enabled)("watchNetwork（真实 Chromium）", () => {
     const abortedBody = await net.body(find("/abort").id, "response");
     expect(abortedBody?.ok).toBe(false);
     if (abortedBody?.ok !== false) throw new Error("失败的请求不该有响应体");
-    expect(abortedBody.reason).toContain("请求失败了");
+    expect(abortedBody.reason).toContain("The request failed");
 
     // 不存在的编号。
     expect(await net.body(9999, "response")).toBeNull();
@@ -352,7 +352,10 @@ describe.skipIf(!enabled)("watchNetwork（真实 Chromium）", () => {
       net.body(entry?.id as number, "response"),
       sleep(3000).then(() => "timeout" as const),
     ]);
-    expect(result).toEqual({ ok: false, reason: "请求还没有响应（pending）" });
+    expect(result).toEqual({
+      ok: false,
+      reason: "The request has no response yet (pending)",
+    });
     await other.close();
   });
 

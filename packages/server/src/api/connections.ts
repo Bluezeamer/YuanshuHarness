@@ -3,6 +3,7 @@ import { Activator } from "../env/activation.js";
 import { SERVER_HOST_ID } from "../env/host-id.js";
 import type { EnvHub } from "../env/hub.js";
 import { isObject, str } from "../lib/validate.js";
+import { isAddressableName, RESERVED_HOST_NAMES } from "../session/address.js";
 import { displayFingerprint } from "../ssh/fingerprint.js";
 import type { AuditLog } from "../store/audit.js";
 import {
@@ -123,6 +124,10 @@ export async function connectionsApi(
     if (!partial || body.label !== undefined) {
       const n = cleanName(body.label);
       if (n === null) return { ok: false, error: "invalid_label" };
+      if (RESERVED_HOST_NAMES.includes(n.toLowerCase()))
+        return { ok: false, error: "reserved_label" };
+      if (!isAddressableName(n))
+        return { ok: false, error: "unaddressable_label" };
       v.label = n;
     }
     if (!partial || body.host !== undefined) {
@@ -185,7 +190,7 @@ export async function connectionsApi(
     server: {
       host: SERVER_HOST_ID,
       environmentId: LOCAL_ENV_ID,
-      label: "本机",
+      label: SERVER_HOST_ID,
     },
     connections: connections.list().map(view),
   }));

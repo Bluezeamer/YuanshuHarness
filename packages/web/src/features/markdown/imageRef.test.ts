@@ -106,13 +106,17 @@ test("主机名：local 是会话主目录所在的主机，server 是 Server �
     env: "gpu",
     path: "/x.png",
   });
-  // 附件区：路径以附件区根为 /，环境固定 attachment
+  // 附件区在 ys 的 /attachments 下：路径换成以附件区根为 /，环境固定 attachment
   expect(
-    await at("file:attachment:/2026-11-16/ab12cd34-c.png", "s-ssh"),
+    await at("file:ys:/attachments/2026-11-16/ab12cd34-c.png", "s-ssh"),
   ).toEqual({
     env: "attachment",
     path: "/2026-11-16/ab12cd34-c.png",
   });
+  // ys 的其余部分不是主机文件树里的东西，对话里不引用
+  await expect(at("file:ys:/AGENTS.md", "s-ssh")).rejects.toThrow(
+    /attachments/,
+  );
 });
 
 test("相对路径落在会话主目录所在的主机上（主目录在 ssh 时不是 Server 本机）", async () => {

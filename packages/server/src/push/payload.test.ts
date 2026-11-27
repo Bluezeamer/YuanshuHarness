@@ -1,6 +1,11 @@
 // 载荷：tag 规则、按码点截断标题、恒 ≤ 2048 字节。
 import { expect, test } from "vitest";
-import { buildPayload, encodePayload } from "./payload.js";
+import {
+  buildAppPayload,
+  buildPayload,
+  buildTaskPayload,
+  encodePayload,
+} from "./payload.js";
 
 const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 
@@ -64,4 +69,31 @@ test("极端长标题也能压到预算内，且仍是合法 JSON", () => {
   const json = encodePayload(buildPayload("done", "abc", "x".repeat(5000)));
   expect(bytes(json)).toBeLessThanOrEqual(2048);
   expect(JSON.parse(json)).toMatchObject({ kind: "done", sid: "abc" });
+});
+
+test("任务类载荷：tag 按任务（同一任务的新通知替换旧的），sid 是运行出来的会话，脚本任务为空", () => {
+  const task = { id: "t1", name: "每日构建" };
+  expect(buildTaskPayload("task_done", task, "sess-1", "干完了")).toEqual({
+    v: 1,
+    kind: "task_done",
+    sid: "sess-1",
+    title: "每日构建",
+    tag: "t:t1",
+    body: "干完了",
+  });
+  const script = buildTaskPayload("task_failed", task, null, "");
+  expect(script.sid).toBe("");
+  expect(script).not.toHaveProperty("body");
+});
+
+test("应用停止：tag 按应用名，没有会话；正文为空时不带 body", () => {
+  expect(buildAppPayload("tech-digest", "exited with code 1")).toEqual({
+    v: 1,
+    kind: "app_stopped",
+    sid: "",
+    title: "tech-digest",
+    tag: "a:tech-digest",
+    body: "exited with code 1",
+  });
+  expect("body" in buildAppPayload("a", "")).toBe(false);
 });

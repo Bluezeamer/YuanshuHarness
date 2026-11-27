@@ -112,7 +112,11 @@ const tab = (over: Partial<Tab> = {}): Tab => ({
 });
 
 /** 终端要往创建请求里带工作区 id，所以挂在 LayoutProvider 里；setZoom 模拟 Ctrl+滚轮改了标签比例 */
-function mount(t: Tab, extra: { onManage?: () => void } = {}) {
+function mount(
+  t: Tab,
+  extra: { onManage?: () => void } = {},
+  hosts: { id: string; name: string }[] = [],
+) {
   const patchTab = vi.fn();
   const store = createLayoutStore({
     api: {
@@ -126,9 +130,9 @@ function mount(t: Tab, extra: { onManage?: () => void } = {}) {
     <LayoutProvider
       store={store}
       workspaceId="ws1"
-      directories={null}
+      directories={hosts.length > 0 ? [{ host: "server", path: "/w" }] : null}
       sessions={null}
-      hosts={[]}
+      hosts={hosts}
     >
       <TabZoomProvider value={zoom}>
         <TerminalTab
@@ -165,6 +169,18 @@ test("有 termId：按 id 接回并回放最近输出，不创建新终端", asy
   expect(document.querySelector(".ws-term-note")).toBeNull();
   expect(api.createTerminal).not.toHaveBeenCalled();
   expect(patchTab).not.toHaveBeenCalled();
+});
+
+test("终端的主机名按工作区的叫法：主目录所在的主机叫 local，其余是连接名", () => {
+  const hosts = [
+    { id: "server", name: "server" },
+    { id: "gpu-1", name: "gpu" },
+  ];
+  mount(tab({ termId: "t-1" }), {}, hosts);
+  expect(screen.getByLabelText("终端 local · /work/app")).toBeTruthy();
+  cleanup();
+  mount(tab({ termId: "t-2", host: "gpu-1" }), {}, hosts);
+  expect(screen.getByLabelText("终端 gpu · /work/app")).toBeTruthy();
 });
 
 test("键盘输入经 WebSocket 发往终端", async () => {

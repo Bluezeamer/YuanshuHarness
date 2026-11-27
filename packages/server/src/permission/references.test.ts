@@ -86,7 +86,7 @@ describe("引用记录：每种 result 各一条", () => {
     const h = harness({ vars: [meta({ policy: "deny" })] });
     const r = await h.run(CMD);
     expect(r?.block).toBe(true);
-    expect(r?.reason).toContain("策略为禁止");
+    expect(r?.reason).toContain("disabled by policy");
     expect(h.refs.map((x) => x.result)).toEqual(["denied"]);
     expect(h.refs[0]?.command).toBe(CMD);
   });
@@ -97,7 +97,7 @@ describe("引用记录：每种 result 各一条", () => {
     });
     const r = await h.run(CMD);
     expect(r?.block).toBe(true);
-    expect(r?.reason).toContain("已过期");
+    expect(r?.reason).toContain("have expired");
     expect(h.refs.map((x) => x.result)).toEqual(["expired"]);
     expect(h.refs[0]?.command).toBe(CMD);
   });

@@ -339,7 +339,7 @@ async function main() {
     const dialog = page.getByRole("dialog", { name: "浏览器页面" });
     await dialog.getByLabel("添加转发端口").waitFor();
     const portRow = dialog
-      .locator(".u-lrow", { hasText: `本机:${sitePort}` })
+      .locator(".u-lrow", { hasText: `local:${sitePort}` })
       .filter({ has: page.getByRole("button", { name: "在本机浏览器打开" }) });
     await portRow.hover();
     await sleep(300);
@@ -384,7 +384,7 @@ async function main() {
         (await forwards()).length === 1,
     );
     const siteRow = () =>
-      dialog.locator(".u-lrow", { hasText: `本机:${sitePort}` });
+      dialog.locator(".u-lrow", { hasText: `local:${sitePort}` });
     check(
       "页面列表里这一行变成「转发中」，写着转发端口",
       !!(await until(
@@ -513,7 +513,7 @@ async function main() {
     );
     await addInput.fill(String(sitePortB));
     await addInput.press("Enter");
-    const rowB = dialog.locator(".u-lrow", { hasText: `本机:${sitePortB}` });
+    const rowB = dialog.locator(".u-lrow", { hasText: `local:${sitePortB}` });
     check(
       "手动添加没被检测到的端口：这一行出现并写着转发端口，输入框清空，没有自动开窗口",
       !!(await until(

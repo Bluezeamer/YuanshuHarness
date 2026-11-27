@@ -56,6 +56,8 @@ export interface Tab {
    *  turn 有值 = 某一轮的改动（轮末卡片点文件名打开）；turn 为 null = 工作区 vs HEAD（git 面板打开）；
    *  team 为 true = 团队建队以来的改动（右侧状态的团队块打开，属于 sid 那个会话的团队） */
   diff?: { turn: number | null; path: string; team?: true };
+  /** app 标签显示的应用名 */
+  app?: string;
   /** web 标签当前显示的浏览器页面 id（浏览器跟工作区走，标签只记它此刻看哪一页） */
   page?: string;
   /** 扩展：服务端终端 id。刷新/重开后凭它接回同一终端（终端生命周期 R3/R5） */

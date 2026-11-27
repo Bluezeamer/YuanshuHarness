@@ -634,9 +634,6 @@ scenes.capabilities = async (browser) => {
       });
       if (GLOBAL.includes(name)) {
         await demo.api("PATCH", `/skills/${name}`, { scope: "global" });
-        await demo.api("POST", `/skills/${name}/distribute`, {
-          hostIds: ["local"],
-        });
       }
     }
     // MCP 服务：只登记不检测，页签上有数量

@@ -27,6 +27,9 @@ pnpm --dir "$ROOT" --filter yuanshu-harness-web build
 step "构建 server"
 pnpm --dir "$ROOT" --filter yuanshu-harness-server build
 
+step "同步随包文档到 server/ys/docs"
+"$SELF_DIR/sync-ys-docs.sh"
+
 step "同步 web 产物到 server/web"
 [[ -f "$WEB_DIST/index.html" ]] || die "$WEB_DIST/index.html 不存在"
 rm -rf "$SERVER_WEB"

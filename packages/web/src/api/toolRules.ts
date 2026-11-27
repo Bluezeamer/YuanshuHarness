@@ -18,6 +18,7 @@ export type ToolGroupKey =
   | "files"
   | "dirs"
   | "orchestrate"
+  | "automation"
   | "browser"
   | "devtools"
   | "framework";

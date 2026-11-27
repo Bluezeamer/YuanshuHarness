@@ -137,14 +137,14 @@ export function toChatMessage(
   };
 }
 
-// 后台任务回调、目标卡片这类 custom 消息才能出卡片：其余 custom 消息（含没带快照的）一律不下发。
+// 后台任务回调、目标卡片、定时唤醒这类 custom 消息才能出卡片：其余 custom 消息（含没带快照的）一律不下发。
 function noticeOf(
   message: { role?: unknown; customType?: unknown; details?: unknown },
   ts: string,
 ): ServerEvent | null {
   if (message.role !== "custom") return null;
   const details = message.details as
-    | { job?: unknown; goal?: unknown }
+    | { job?: unknown; goal?: unknown; schedule?: unknown }
     | undefined;
   if (message.customType === "yuanshu.subagent") {
     const job = details?.job;
@@ -157,6 +157,16 @@ function noticeOf(
     if (typeof goal !== "object" || goal === null || Array.isArray(goal))
       return null;
     return { type: "notice", data: { kind: "goal", goal, ts } };
+  }
+  if (message.customType === "yuanshu.schedule") {
+    const schedule = details?.schedule;
+    if (
+      typeof schedule !== "object" ||
+      schedule === null ||
+      Array.isArray(schedule)
+    )
+      return null;
+    return { type: "notice", data: { kind: "schedule", schedule, ts } };
   }
   return null;
 }

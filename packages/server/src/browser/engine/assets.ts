@@ -180,7 +180,7 @@ export async function fetchAssets(
           ? {
               url,
               ok: false,
-              reason: `超过大小上限（${formatSize(opts.maxBytes)}）`,
+              reason: `Above the size limit (${formatSize(opts.maxBytes)})`,
             }
           : {
               url,
@@ -194,7 +194,11 @@ export async function fetchAssets(
     }
     // data: / blob: 只在浏览器手里，缓存取不到就没有别处可取。
     if (!/^https?:/i.test(url)) {
-      await onResult({ url, ok: false, reason: "浏览器缓存里没有这份资源" });
+      await onResult({
+        url,
+        ok: false,
+        reason: "This resource is not in the browser cache",
+      });
       continue;
     }
     let res: APIResponse;
@@ -230,12 +234,13 @@ async function fromResponse(
   if (res.status() < 200 || res.status() > 299)
     return { url, ok: false, reason: `HTTP ${res.status()}` };
   const body = await res.body().catch(() => null);
-  if (body === null) return { url, ok: false, reason: "读取响应内容失败" };
+  if (body === null)
+    return { url, ok: false, reason: "Failed to read the response body" };
   if (body.length > maxBytes)
     return {
       url,
       ok: false,
-      reason: `超过大小上限（${formatSize(maxBytes)}）`,
+      reason: `Above the size limit (${formatSize(maxBytes)})`,
     };
   return { url, ok: true, mime: mimeOf(res), bytes: body, viaRequest: true };
 }

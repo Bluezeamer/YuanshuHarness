@@ -132,7 +132,7 @@ test("落点：跨主机写「传输」、同主机写「移动」（同一套�
   expect(target.dataset.dz).toBeUndefined();
   expect(rowOf(fmOf("server"), "docs").dataset.dz).toBe("移动");
   expect(ghost()?.querySelector(".ws-xg-to")?.textContent).toBe(
-    "移动到 Server:/w/docs",
+    "移动到 local:/w/docs",
   );
 });
 

@@ -31,7 +31,7 @@ export function openingBrief(o: {
     o.mode
       ? `- You work in the mode "${o.mode}", inherited from your caller; you cannot switch modes.`
       : null,
-    `- You work in the directory ${o.where.ref} (${o.where.path}). Relative paths and commands start there. You cannot switch directories, and you can reach only that directory's host and the read-only attachment host; the host parameter of the file tools may be omitted.`,
+    `- You work in the directory ${o.where.ref} (${o.where.path}). Relative paths and commands start there. You cannot switch directories, and you can reach only that directory's host and the ys host (read-only for you); the host parameter of the file tools may be omitted.`,
     o.collab
       ? `- Shared folder: the virtual host collab. You can write files under ${o.collab.ownPath}/ (write and edit with host="collab", no approval needed); every session in this tree can read all of it (read, ls, find and grep with host="collab"). Use it for material that is too long for your delivery summary.`
       : null,

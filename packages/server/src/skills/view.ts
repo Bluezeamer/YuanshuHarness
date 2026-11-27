@@ -4,7 +4,8 @@ import { HttpError } from "../lib/http-error.js";
 import type { SkillRecord } from "../store/skills.js";
 import type { DistItem } from "./dist.js";
 import { compareVersions, FetchError } from "./fetch.js";
-import { COMMIT_RE } from "./source.js";
+import { COMMIT_RE, isTracked } from "./source.js";
+import { needsCopy } from "./sync.js";
 
 export const reason = (e: unknown) =>
   e instanceof Error ? e.message : String(e);
@@ -59,6 +60,10 @@ export function statusOf(r: SkillRecord): SkillStatus {
   return "ready";
 }
 
+// 来自 git / npm 的技能，内容与安装 / 更新时不一样了：只提醒，不拦截（用户与 agent 的改动都在授权之内）。
+export const isModified = (r: SkillRecord): boolean =>
+  isTracked(r.origin) && r.pristineHash !== null && r.hash !== r.pristineHash;
+
 // 对外的技能形状：旧字段原样保留（source 仍是旧页面渲染的字符串），新字段追加；origin 才是结构化来源。
 export function skillView(r: SkillRecord, dist?: DistItem[]) {
   return {
@@ -75,6 +80,13 @@ export function skillView(r: SkillRecord, dist?: DistItem[]) {
     latestVersion: r.latestVersion,
     enabled: r.enabled,
     status: statusOf(r),
+    modified: isModified(r),
+    // 清单里有脚本 / 资源（非 Markdown）：才有脚本档位可调、ssh 主机上才有副本
+    hasScripts: needsCopy(r.files),
+    scripts: r.scripts,
+    missing: r.missing,
+    // 随包的内置技能：只读、不能卸载，只能启用 / 禁用
+    builtin: r.source === "builtin",
     ...(dist ? { dist } : {}),
   };
 }

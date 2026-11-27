@@ -40,6 +40,13 @@ export const HistoryIcon = make(
   "HistoryIcon",
   <path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3M8 5.5V8l1.8 1.2" />,
 );
+export const ClockIcon = make(
+  "ClockIcon",
+  <>
+    <circle cx="8" cy="8" r="5.5" />
+    <path d="M8 4.8V8l2.2 1.4" />
+  </>,
+);
 export const CheckIcon = make("CheckIcon", <path d="M3 8.5 6.5 12 13 4.5" />);
 export const ArrowUpIcon = make(
   "ArrowUpIcon",

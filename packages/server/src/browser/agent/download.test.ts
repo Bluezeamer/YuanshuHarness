@@ -75,7 +75,7 @@ function ctx(
         const size = Buffer.byteLength(`bytes of ${name}`);
         savedFiles.push({ name, size });
         return {
-          marker: `[attach_file] attachment:/d/${name} (text/csv, ${size} B)`,
+          marker: `[attach_file] host="ys" path="/attachments/d/${name}" (text/csv, ${size} B)`,
           size,
           sizeText: `${size} B`,
         };
@@ -91,7 +91,7 @@ test("存成功：给出带 [attach_file] 的两行，并写一条审计", async
   const c = ctx();
   const lines = await settleDownloads([d], 0, c.opts);
   expect(lines).toEqual([
-    "Downloaded: 报表.csv (19 B) -> [attach_file] attachment:/d/报表.csv (text/csv, 19 B)\nRead it with the file tools or copy it into a working directory with transfer_files.",
+    'Downloaded: 报表.csv (19 B) -> [attach_file] host="ys" path="/attachments/d/报表.csv" (text/csv, 19 B)\nRead it with the file tools or copy it into a working directory with transfer_files.',
   ]);
   expect(saved).toHaveLength(1);
   expect(c.audits).toEqual(["保存下载 报表.csv（19 B）"]);
@@ -104,7 +104,7 @@ test("用户拒绝：取消这次下载并告诉模型", async () => {
   });
   const lines = await settleDownloads([d], 0, c.opts);
   expect(lines).toEqual([
-    "用户没有批准下载 a.zip，已取消。\n用户补充：别下这个",
+    "The user did not approve the download of a.zip; cancelled.\nUser note: 别下这个",
   ]);
   expect(cancelled).toEqual(["用户没有批准"]);
   expect(saved).toEqual([]);
@@ -113,11 +113,13 @@ test("用户拒绝：取消这次下载并告诉模型", async () => {
 
 test("存失败：把 saveTo 的错误一行给模型", async () => {
   const { d } = fakeDownload("big.bin", {
-    fail: "文件太大（2 KB，上限 1 KB）",
+    fail: "File too large (2 KB, limit 1 KB)",
   });
   const c = ctx();
   const lines = await settleDownloads([d], 0, c.opts);
-  expect(lines).toEqual(["下载 big.bin 失败：文件太大（2 KB，上限 1 KB）"]);
+  expect(lines).toEqual([
+    "Downloading big.bin failed: File too large (2 KB, limit 1 KB)",
+  ]);
   expect(c.audits).toEqual([]);
 });
 
@@ -126,11 +128,11 @@ test("dropped：多出来的下载在最后提示一句", async () => {
   const c = ctx();
   const lines = await settleDownloads([d], 2, c.opts);
   expect(lines[1]).toBe(
-    "这次动作还触发了 2 个下载，一次最多处理 3 个，其余已取消。",
+    "This action also triggered 2 downloads; at most 3 are handled per action, the rest were cancelled.",
   );
   // 一个都没收到、只 dropped 时也提示
   expect(await settleDownloads([], 1, ctx().opts)).toEqual([
-    "这次动作还触发了 1 个下载，一次最多处理 3 个，其余已取消。",
+    "This action also triggered 1 downloads; at most 3 are handled per action, the rest were cancelled.",
   ]);
 });
 

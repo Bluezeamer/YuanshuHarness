@@ -77,10 +77,11 @@ export class SessionConfigService {
   }
 
   // 创建会话时的整份配置：base 是预设默认值，raw 是用户在面板上的覆盖。
-  parseNew(base: ConfigBody, raw: unknown): ConfigBody {
+  // scheduled：定时任务的会话配置，「模型」档没配审批模型也行（审核方退回会话自己的模型，schedule.md §5）。
+  parseNew(base: ConfigBody, raw: unknown, scheduled = false): ConfigBody {
     if (raw === undefined) return base;
     if (!isObject(raw)) return bad("bad_request", "config 必须是对象");
-    return this.merge(base, raw, false).body;
+    return this.merge(base, raw, false, scheduled).body;
   }
 
   // 乐观并发修改：baseRev 必须等于当前 rev（未落库为 0）。返回新配置与本次实际变动的分区。
@@ -112,6 +113,7 @@ export class SessionConfigService {
     base: ConfigBody,
     patch: Record<string, unknown>,
     existing: boolean,
+    scheduled = false,
   ): { body: ConfigBody; changed: ConfigSection[] } {
     const body: ConfigBody = structuredClone(base);
     for (const k of Object.keys(patch))
@@ -128,7 +130,7 @@ export class SessionConfigService {
       const v = patch[k];
       if (k === "model") body.model = this.model(v);
       else if (k === "capabilities") body.capabilities = this.capabilities(v);
-      else body.permissionTier = this.permissionTier(v);
+      else body.permissionTier = this.permissionTier(v, scheduled);
     }
     const changed = keys.filter(
       (k) => JSON.stringify(body[k]) !== JSON.stringify(base[k]),
@@ -178,11 +180,11 @@ export class SessionConfigService {
     return [...seen];
   }
 
-  private permissionTier(v: unknown): Tier | null {
+  private permissionTier(v: unknown, scheduled: boolean): Tier | null {
     if (v === null) return null;
     if (!isTier(v))
       return bad("bad_request", "permissionTier 只能是 rules / auto / full");
-    if (v === "auto" && this.deps.defaults.reviewModel() === null)
+    if (v === "auto" && !scheduled && this.deps.defaults.reviewModel() === null)
       return bad("review_model_missing", "「模型」档要先在设置里配审批模型");
     return v;
   }

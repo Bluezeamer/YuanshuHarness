@@ -61,14 +61,14 @@ export const BROWSER_TOOL_NAMES = [
 // 一行一个页面：编号、标题、地址、状态、操作者、与本会话的关系。
 function pageLine(page: PageView, sessionId: string): string {
   const flags = [
-    page.state === "active" ? "激活" : "休眠",
-    page.controller === "user" ? "用户操作" : "agent 操作",
-    ...(page.handoffPending ? ["等用户接管"] : []),
+    page.state === "active" ? "active" : "sleeping",
+    page.controller === "user" ? "user control" : "agent control",
+    ...(page.handoffPending ? ["waiting for user handoff"] : []),
     ...(page.dialog === null ? [] : [`DIALOG: ${page.dialog.type}`]),
-    ...(page.usedBy.includes(sessionId) ? ["本会话用过"] : []),
+    ...(page.usedBy.includes(sessionId) ? ["used by this session"] : []),
   ];
-  const title = page.title === "" ? "（无标题）" : page.title;
-  return `${page.id} · ${title} · ${page.url}（${flags.join("，")}）`;
+  const title = page.title === "" ? "(untitled)" : page.title;
+  return `${page.id} · ${title} · ${page.url} (${flags.join(", ")})`;
 }
 
 export function browserTools(
@@ -98,7 +98,7 @@ export function browserTools(
     pi.registerTool({
       name: "browser_open",
       label: "打开网页",
-      description: `在浏览器里打开一个地址，返回页面内容（默认是页面概览）。target 可以是网址（要带 http:// 或 https://）、绝对文件路径、或 host:port（本工作区与各环境的服务）。host 取 list_directories 里的主机名，local 是主目录所在的主机；裸 localhost:port 不接受。给了 pageId 就在那个页面里导航，不给就新开一个页面。访问外部站点、或打开没在命令输出里出现过的端口服务，需要用户批准。${UNTRUSTED}${DOWNLOAD_HINT}`,
+      description: `Open an address in the browser and return the page content (an overview by default). target can be a URL (must include http:// or https://), an absolute file path, or host:port (a service of this workspace or one of its environments). host is a host name from list_directories, local is the host holding the home directory; a bare localhost:port is not accepted. With pageId, navigate that page; without it, open a new page. Opening an external site, or a port service that has not shown up in command output, needs user approval.${UNTRUSTED}${DOWNLOAD_HINT}`,
       parameters: {
         type: "object",
         properties: {
@@ -107,11 +107,12 @@ export function browserTools(
             minLength: 1,
             maxLength: 4096,
             description:
-              "网址、绝对文件路径、或 host:port（host 见 list_directories，local 是主目录所在的主机）",
+              "A URL, an absolute file path, or host:port (host as in list_directories; local is the host holding the home directory)",
           },
           pageId: {
             type: "string",
-            description: "可选：在这个已有页面里导航；不给就新开页面",
+            description:
+              "Optional: navigate inside this existing page; without it a new page is opened",
           },
           intent: {
             type: "string",
@@ -130,7 +131,7 @@ export function browserTools(
         const raw = stringArg(
           p.target,
           "target",
-          "网址要带 http:// 或 https://；文件用绝对路径或 host:/绝对路径；服务写 host:port（host 见 list_directories；裸 localhost 不接受）",
+          "A URL must include http:// or https://; a file needs an absolute path or host:/absolute/path; a service is written host:port (host as in list_directories; a bare localhost is not accepted)",
         );
         const pageId = p.pageId === undefined ? null : pageIdArg(p.pageId);
         const intent = intentArg(p.intent);
@@ -164,7 +165,7 @@ export function browserTools(
             await deps.registry.close(opened.pageId, { session: sessionId });
             return text(
               [
-                `地址 ${target.url} 是文件下载，不是网页，没有打开页面。`,
+                `${target.url} is a file download, not a web page; no page was opened.`,
                 ...lines,
               ].join("\n"),
             );
@@ -177,7 +178,7 @@ export function browserTools(
           // 被网络层拒绝的那一支仍给现有的拒绝文字：页面上没有内容可以读。
           if (opened.deny !== null)
             return text(
-              `页面 ${opened.pageId} 已打开（HTTP ${opened.status ?? "无响应"}）\n${denyText(opened.deny)}。${lines.length === 0 ? "" : `\n${lines.join("\n")}`}`,
+              `Page ${opened.pageId} opened (HTTP ${opened.status ?? "no response"})\n${denyText(opened.deny)}.${lines.length === 0 ? "" : `\n${lines.join("\n")}`}`,
             );
           const handle = await deps.registry.use(
             opened.pageId,
@@ -205,14 +206,14 @@ export function browserTools(
       name: "browser_pages",
       label: "浏览器页面列表",
       description:
-        "列出本工作区的所有浏览器页面：页面编号、标题、地址、是否激活、谁在操作、是不是本会话用过的。休眠的页面也会列出（下次用会重新加载，页面里没提交的内容会丢）。",
+        "List all browser pages of this workspace: page id, title, address, whether it is active, who is controlling it, and whether this session has used it. Sleeping pages are listed too (using one reloads it, and unsaved content in the page is lost).",
       parameters: { type: "object", properties: {} } as never,
       async execute() {
         return guarded(async () => {
           const pages = deps.registry.list(deps.workspaceKey());
           if (pages.length === 0)
             return text(
-              "这个工作区还没有浏览器页面；用 browser_open 打开一个。",
+              "This workspace has no browser pages yet; open one with browser_open.",
             );
           return text(
             pages.map((page) => pageLine(page, sessionId)).join("\n"),
@@ -225,7 +226,7 @@ export function browserTools(
       name: "browser_close",
       label: "关闭页面",
       description:
-        "关闭一个浏览器页面并删掉它的记录。只能关自己打开或认领过的、且不是用户手动操作的页面。",
+        "Close a browser page and delete its record. Only pages you opened or claimed, and that are not being controlled by the user, can be closed.",
       parameters: {
         type: "object",
         properties: { pageId: { type: "string", minLength: 1 } },
@@ -236,7 +237,7 @@ export function browserTools(
         return guarded(async () => {
           await deps.registry.close(pageId, { session: sessionId });
           deps.audit?.({ tool: "browser_close", pageId, summary: "关闭页面" });
-          return text(`页面 ${pageId} 已关闭。`);
+          return text(`Page ${pageId} closed.`);
         });
       },
     });
@@ -244,7 +245,7 @@ export function browserTools(
     pi.registerTool({
       name: "browser_snapshot",
       label: "页面快照",
-      description: `重新读一遍页面。默认给一份页面概览（带元素编号），带了 intent 就按它从页面里提取相关内容；raw 为 true 时给完整原始快照（保底用，压缩或提取漏掉验证码、报错这类关键信息时看它）。这个工具永远走完整路径，不因页面没变而省掉内容，并且会重置后续动作的对比基线。要看图片 / 视频 / iframe 的地址、data-* 属性、表单 action 或 HTML 原貌，用 browser_dom。${UNTRUSTED}`,
+      description: `Read the page again. By default you get an overview of the page (with element ids); with intent, relevant content is extracted from the page according to it; with raw set to true you get the full raw snapshot (the fallback for when the compression or extraction misses key information such as captchas or errors). This tool always takes the full path, never skips content because the page did not change, and resets the comparison baseline of later actions. For addresses of images / videos / iframes, data-* attributes, form actions or the raw HTML, use browser_dom.${UNTRUSTED}`,
       parameters: {
         type: "object",
         properties: {
@@ -256,7 +257,7 @@ export function browserTools(
           },
           raw: {
             type: "boolean",
-            description: "true 时返回完整原始快照（保底）",
+            description: "true returns the full raw snapshot (fallback)",
           },
         },
         required: ["pageId"],
@@ -274,7 +275,7 @@ export function browserTools(
           if (p.raw === true) {
             const raw = await handle.snapshot();
             deps.cleaner.rebase(sessionId, pageId, raw, handle.url());
-            return text(`（原始快照，未压缩）\n${raw}`);
+            return text(`(raw snapshot, uncompressed)\n${raw}`);
           }
           return text(
             await content({

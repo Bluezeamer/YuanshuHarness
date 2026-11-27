@@ -422,7 +422,7 @@ export function makeToolHarness(
       const size = statSync(abs).size;
       preset.savedDownloads.push({ name, size });
       return {
-        marker: `[attach_file] attachment:/2026-01-01/00000000-${name} (application/octet-stream, ${size} B)`,
+        marker: `[attach_file] host="ys" path="/attachments/2026-01-01/00000000-${name}" (application/octet-stream, ${size} B)`,
         size,
         sizeText: `${size} B`,
       };
@@ -445,7 +445,7 @@ export function makeToolHarness(
     async saveAsset({ name, bytes }) {
       preset.saved.push({ name, bytes });
       return {
-        marker: `[attach_file] attachment:/2026-01-01/00000000-${name} (image, 1 KB)`,
+        marker: `[attach_file] host="ys" path="/attachments/2026-01-01/00000000-${name}" (image, 1 KB)`,
       };
     },
     async modelImage(bytes, mime) {

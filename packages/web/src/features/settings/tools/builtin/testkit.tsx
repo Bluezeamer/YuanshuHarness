@@ -12,6 +12,7 @@ const GROUP_NAME: Record<ToolGroupKey, string> = {
   files: "文件与命令",
   dirs: "目录与传输",
   orchestrate: "编排与委派",
+  automation: "自动化",
   browser: "浏览器",
   devtools: "开发调试",
   framework: "框架工具",

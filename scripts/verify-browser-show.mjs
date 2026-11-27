@@ -258,7 +258,7 @@ async function main() {
     await shot("show-1-toast");
     check(
       "show：模型收到「已向 1 个在线界面发出展示提示」",
-      !!(await until(() => sawResult("已向 1 个在线界面发出展示提示"))),
+      !!(await until(() => sawResult("Sent the show hint to 1 online UIs"))),
     );
     await showToast().getByRole("button", { name: "忽略" }).click();
     check(

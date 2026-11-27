@@ -41,13 +41,13 @@ describe("structureView", () => {
   test("标题整行保留；每段只留第一条 paragraph；其余写成声明", () => {
     expect(structureView(mech)).toBe(
       [
-        "      … L1–2（2 行未列出）",
+        "      … L1–2 (2 line(s) not listed)",
         '    3| - heading "Title" [level=1] [ref=e3]',
-        "      … L4–4（1 行未列出）",
+        "      … L4–4 (1 line(s) not listed)",
         "    5| - paragraph [ref=e4]: 第一段正文。",
-        "      … L6–6（1 行未列出）",
+        "      … L6–6 (1 line(s) not listed)",
         '    7| - heading "Part" [level=2] [ref=e6]',
-        "      … L8–8（1 行未列出）",
+        "      … L8–8 (1 line(s) not listed)",
         "    9| - paragraph [ref=e8]: Part 的第一段。",
       ].join("\n"),
     );
@@ -55,7 +55,7 @@ describe("structureView", () => {
 
   test("标题段里没有 paragraph 时整段是一条声明（行号是全页行号）", () => {
     expect(structureView('- heading "A" [level=1]\n- text: x')).toBe(
-      '    1| - heading "A" [level=1]\n      … L2–2（1 行未列出）',
+      '    1| - heading "A" [level=1]\n      … L2–2 (1 line(s) not listed)',
     );
   });
 
@@ -72,29 +72,29 @@ describe("structureView", () => {
     const out = structureView(mech, { maxChars: 200 });
     expect(out).toBe(
       [
-        "      … L1–2（2 行未列出）",
+        "      … L1–2 (2 line(s) not listed)",
         '    3| - heading "Title" [level=1] [ref=e3]',
-        "      … L4–6（3 行未列出）",
+        "      … L4–6 (3 line(s) not listed)",
         '    7| - heading "Part" [level=2] [ref=e6]',
-        "      … L8–9（2 行未列出）",
+        "      … L8–9 (2 line(s) not listed)",
       ].join("\n"),
     );
   });
 
   test("仍超限时从尾部按整行截断并声明", () => {
-    const out = structureView(mech, { maxChars: 60 });
+    const out = structureView(mech, { maxChars: 100 });
     expect(out).toBe(
       [
-        "      … L1–2（2 行未列出）",
-        "      … 结构视图在 L2 处截断（其余部分请用搜索）",
+        "      … L1–2 (2 line(s) not listed)",
+        "      … structure view truncated at L2 (use search for the rest)",
       ].join("\n"),
     );
-    expect(out.length).toBeLessThanOrEqual(60);
+    expect(out.length).toBeLessThanOrEqual(100);
   });
 
   test("连一条都放不下时只留截断声明", () => {
     expect(structureView(mech, { maxChars: 10 })).toBe(
-      "      … 结构视图在 L0 处截断（其余部分请用搜索）",
+      "      … structure view truncated at L0 (use search for the rest)",
     );
   });
 });

@@ -301,7 +301,7 @@ describe.skipIf(!enabled)("readDom（真实 Chromium）", () => {
       (e) => e,
     )) as Error;
     expect(err).toBeInstanceOf(Error);
-    expect(err.message.startsWith("选择器无法解析：")).toBe(true);
+    expect(err.message.startsWith("The selector cannot be parsed:")).toBe(true);
     // 只取 Playwright 报错的第一行。
     expect(err.message).toContain("while parsing css selector");
     expect(err.message).not.toContain("\n");

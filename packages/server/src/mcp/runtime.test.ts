@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,6 +14,7 @@ import { DirectoryStore } from "../store/directories.js";
 import { type McpConfig, type McpEntry, McpStore } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { WorkspaceStore } from "../store/workspaces.js";
+import { McpFile } from "./file.js";
 import { McpRuntime, resolveMcp } from "./runtime.js";
 import { buildToolDefs, toolName } from "./tools.js";
 
@@ -32,7 +33,7 @@ let wsId: string;
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "yuanshu-mcp-"));
   db = openDatabase(dir);
-  store = new McpStore(db);
+  store = new McpStore(db, new McpFile(path.join(dir, "mcp.json")));
   secrets = new SecretStore(db, loadMasterKey(dir));
   capabilities = new CapabilityStore(db);
   runtime = new McpRuntime({ mcp: store, secrets, capabilities });
@@ -131,9 +132,9 @@ describe("McpRuntime（真实 stdio server）", () => {
     );
     const res = await runtime.call("fx", "env", { name: "TOKEN" });
     expect(res.content).toEqual([{ type: "text", text: "Bearer s3cret" }]);
-    const raw = (
-      db.prepare("SELECT config FROM mcp_servers").get() as { config: string }
-    ).config;
+    // 落盘的是引用，不是明文
+    const raw = readFileSync(path.join(dir, "mcp.json"), "utf8");
+    expect(raw).toContain("${secret:");
     expect(raw).not.toContain("s3cret");
   });
 
@@ -268,5 +269,52 @@ describe("McpRuntime（真实 stdio server）", () => {
     await runtime.forget("fx");
     const res = await runtime.call("fx", "env", { name: "A" });
     expect(res.content).toEqual([{ type: "text", text: "1" }]);
+  });
+
+  test("applySync：新增与改动的在后台检测（记下三步与结果），已禁用的跳过，没了的丢掉连接", async () => {
+    store.create("fx", stdio());
+    store.create("off", stdio());
+    store.create("bad", {
+      transport: "stdio",
+      command: "/nonexistent/mcp-server",
+      args: [],
+      env: [],
+    });
+    store.patch("off", { enabled: false });
+    await runtime.applySync({
+      added: ["fx", "off", "bad"],
+      changed: [],
+      removed: ["gone"],
+    });
+    expect(store.get("fx")?.handshake).toMatchObject({ ok: true });
+    expect(runtime.lastSteps("fx")?.list.state).toBe("ok");
+    expect(runtime.isChecking("fx")).toBe(false);
+    expect(store.get("off")?.handshake).toBeNull();
+    // 起不来的不外抛，原因记在握手里
+    expect(store.get("bad")?.handshake).toMatchObject({ ok: false });
+    // 配置变了：旧连接丢掉，下次按新配置
+    store.update("fx", stdio([{ key: "A", value: "2" }]));
+    await runtime.applySync({ added: [], changed: ["fx"], removed: [] });
+    const res = await runtime.call("fx", "env", { name: "A" });
+    expect(res.content).toEqual([{ type: "text", text: "2" }]);
+  });
+
+  test("applySync：文件里没了的服务，连接与状态都丢掉", async () => {
+    store.create("fx", stdio());
+    await runtime.check("fx");
+    expect(runtime.status("fx")?.state).toBe("ok");
+    expect(runtime.lastSteps("fx")).toBeDefined();
+    store.remove("fx");
+    await runtime.applySync({ added: [], changed: [], removed: ["fx"] });
+    expect(runtime.status("fx")).toBeUndefined();
+    expect(runtime.lastSteps("fx")).toBeUndefined();
+  });
+
+  test("check 进行中 isChecking 为真，结束后复位", async () => {
+    store.create("fx", stdio());
+    const running = runtime.check("fx");
+    expect(runtime.isChecking("fx")).toBe(true);
+    await running;
+    expect(runtime.isChecking("fx")).toBe(false);
   });
 });

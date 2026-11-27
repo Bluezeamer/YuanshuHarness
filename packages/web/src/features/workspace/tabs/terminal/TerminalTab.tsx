@@ -3,7 +3,7 @@ import type { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import { subscribeFontSize } from "../../../../app/fontSize";
 import { InlineNotice } from "../../../../ui";
-import { useLayoutState } from "../../layoutContext";
+import { useHostName, useLayoutState } from "../../layoutContext";
 import { useTabZoomScale } from "../tabZoom";
 import { TerminalLink } from "./link";
 import { StatePanel } from "./StatePanel";
@@ -63,6 +63,7 @@ export function TerminalTab({
   onManage,
 }: TerminalTabProps & TerminalTabExtra) {
   const workspaceId = useLayoutState((s) => s.workspaceId);
+  const hostName = useHostName();
   const rootRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [state, setState] = useState<LinkState>(() =>
@@ -185,7 +186,7 @@ export function TerminalTab({
     };
   }, [box]);
 
-  const env = tab.host && tab.host !== "server" ? tab.host : "本机";
+  const env = hostName(tab.host ?? "server");
   const where = tab.cwd ? `${env} · ${tab.cwd}` : env;
   // 平时终端占满窗格、没有任何条；只有连接中 / 重连时顶上浮一行提示（浮着不占位，免得屏幕随它跳动）
   const connecting =

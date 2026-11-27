@@ -61,7 +61,8 @@ function writeSession(entries: Record<string, unknown>[]): {
 }
 
 const LONG_USER_TEXT = "很长的用户消息".repeat(30);
-const ATTACH_MARKER = "[attach_file] attachment:/shot.png (image/png, 1.0 KB)";
+const ATTACH_MARKER =
+  '[attach_file] host="ys" path="/attachments/shot.png" (image/png, 1.0 KB)';
 
 function fixture(): { file: string; dir: string; id: string } {
   return writeSession([

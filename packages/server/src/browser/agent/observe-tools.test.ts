@@ -57,12 +57,14 @@ describe("browser_screenshot", () => {
       { name: "screenshot.jpg", bytes: Buffer.from("jpeg") },
     ]);
     const line = r.content[1]?.text ?? "";
-    expect(line).toContain("截图：示例页 https://example.com/a");
-    expect(line).toContain("视口截图，坐标系：视口 1280×800，左上角为原点");
+    expect(line).toContain("Screenshot: 示例页 https://example.com/a");
     expect(line).toContain(
-      "图上的像素位置可直接用于 browser_click / browser_move / browser_drag 的 x、y",
+      "viewport screenshot, coordinate system: viewport 1280×800, origin at the top-left corner",
     );
-    expect(line).toContain("[attach_file] attachment:");
+    expect(line).toContain(
+      "pixel positions on the image can be used directly as the x, y of browser_click / browser_move / browser_drag",
+    );
+    expect(line).toContain('[attach_file] host="ys" path="/attachments/');
     expect(line).toContain("the address is shown above");
     expect(line).toContain("transfer_files");
     // 截图不写审计
@@ -83,12 +85,14 @@ describe("browser_screenshot", () => {
       mimeType: "image/png",
     });
     const line = r.content[1]?.text ?? "";
-    expect(line).toContain("元素截图 e12：");
-    expect(line).toContain("这不是视口截图");
-    expect(line).toContain("原图 300×120");
-    expect(line).toContain("图上的位置不能用于点击");
+    expect(line).toContain("Element screenshot e12:");
+    expect(line).toContain("this is not a viewport screenshot");
+    expect(line).toContain("original 300×120");
+    expect(line).toContain(
+      "positions on the image cannot be used for clicking",
+    );
     expect(line).not.toContain("坐标系");
-    expect(line).toContain("[attach_file] attachment:");
+    expect(line).toContain('[attach_file] host="ys" path="/attachments/');
     expect(h.audit.map((a) => a.tool)).not.toContain("browser_screenshot");
   });
 
@@ -99,9 +103,9 @@ describe("browser_screenshot", () => {
     const line =
       (await h.run("browser_screenshot", { pageId, ref: "e3" })).content[1]
         ?.text ?? "";
-    expect(line).toContain("元素截图 e3：");
+    expect(line).toContain("Element screenshot e3:");
     expect(line).not.toContain("原图");
-    expect(line).toContain("这不是视口截图");
+    expect(line).toContain("this is not a viewport screenshot");
   });
 
   test("整页截图：调 screenshotFull、走 modelImage、说明写原图尺寸与不能用于点击", async () => {
@@ -122,10 +126,14 @@ describe("browser_screenshot", () => {
       { mime: "image/jpeg", bytes: Buffer.from("fulljpeg") },
     ]);
     const line = r.content[1]?.text ?? "";
-    expect(line).toContain("整页截图：");
-    expect(line).toContain("这不是视口截图，原图 1280×2400");
-    expect(line).toContain("图上的位置不能用于点击");
-    expect(line).not.toContain("页面实际高");
+    expect(line).toContain("Full-page screenshot:");
+    expect(line).toContain(
+      "this is not a viewport screenshot, original 1280×2400",
+    );
+    expect(line).toContain(
+      "positions on the image cannot be used for clicking",
+    );
+    expect(line).not.toContain("the page is actually");
     // 模型尺寸与一致时不写那句话
     expect(line).not.toContain("给模型的是");
   });
@@ -142,7 +150,9 @@ describe("browser_screenshot", () => {
     const line =
       (await h.run("browser_screenshot", { pageId, fullPage: true })).content[1]
         ?.text ?? "";
-    expect(line).toContain("（页面实际高 35364px，只截了前 30000px）");
+    expect(line).toContain(
+      " (the page is actually 35364px tall, only the first 30000px were captured)",
+    );
   });
 
   test("尺寸声明：给模型的尺寸与原图不同时写出来（整页带看不清细节的提示）", async () => {
@@ -158,9 +168,9 @@ describe("browser_screenshot", () => {
     const line =
       (await h.run("browser_screenshot", { pageId, fullPage: true })).content[1]
         ?.text ?? "";
-    expect(line).toContain("原图 1280×4000");
+    expect(line).toContain("original 1280×4000");
     expect(line).toContain(
-      "；给模型的是 640×2000，看不清细节，要看细节用 ref 或视口截图",
+      "; the model gets 640×2000, details are lost, use ref or a viewport screenshot to inspect them",
     );
   });
 
@@ -172,8 +182,8 @@ describe("browser_screenshot", () => {
     const line =
       (await h.run("browser_screenshot", { pageId, ref: "e7" })).content[1]
         ?.text ?? "";
-    expect(line).toContain("原图 1200×900");
-    expect(line).toContain("；给模型的是 600×450");
+    expect(line).toContain("original 1200×900");
+    expect(line).toContain("; the model gets 600×450");
     expect(line).not.toContain("看不清细节");
   });
 
@@ -184,7 +194,7 @@ describe("browser_screenshot", () => {
     const line =
       (await h.run("browser_screenshot", { pageId, ref: "e7" })).content[1]
         ?.text ?? "";
-    expect(line).toContain("原图 800×600");
+    expect(line).toContain("original 800×600");
     expect(line).not.toContain("给模型的是");
   });
 
@@ -196,8 +206,10 @@ describe("browser_screenshot", () => {
     expect(h.modelImages).toEqual([]);
     expect(h.saved.map((s) => s.name)).toEqual(["screenshot.jpg"]);
     const line = textOf(r);
-    expect(line).toContain("图没有交给你；要看就用读文件工具读上面的文件");
-    expect(line).toContain("[attach_file] attachment:");
+    expect(line).toContain(
+      "The image was not handed to you; to see it, read the file above with the file tools",
+    );
+    expect(line).toContain('[attach_file] host="ys" path="/attachments/');
   });
 
   test("ref 与 fullPage 同给报错，说明三选一", async () => {
@@ -207,7 +219,7 @@ describe("browser_screenshot", () => {
       h.run("browser_screenshot", { pageId, ref: "e1", fullPage: true }),
     );
     expect(message).toContain(
-      "ref、fullPage、区域（fromX/fromY/toX/toY）只能给一个",
+      "Only one of ref, fullPage and a region (fromX/fromY/toX/toY) can be given",
     );
     expect(h.saved).toEqual([]);
   });
@@ -233,11 +245,11 @@ describe("browser_screenshot", () => {
       mimeType: "image/png",
     });
     const line = r.content[1]?.text ?? "";
-    expect(line).toContain("区域截图：示例页 https://example.com/a");
-    expect(line).toContain("视口坐标 (10,20)–(110,60) 的裁剪");
-    expect(line).toContain("原图 101×41");
+    expect(line).toContain("Region screenshot: 示例页 https://example.com/a");
+    expect(line).toContain("crop of viewport coordinates (10,20)-(110,60)");
+    expect(line).toContain("original 101×41");
     expect(line).toContain(
-      "图上位置加上 (10,20) 就是视口坐标，可用于 browser_click / browser_move 的 x、y",
+      "a position on the image plus (10,20) is its viewport coordinate, usable as the x, y of browser_click / browser_move",
     );
     // 模型尺寸与原图相同：不写缩小那句
     expect(line).not.toContain("给模型的是");
@@ -267,7 +279,7 @@ describe("browser_screenshot", () => {
           toY: 20,
         })
       ).content[1]?.text,
-    ).toContain("视口坐标 (10,20)–(110,60) 的裁剪");
+    ).toContain("crop of viewport coordinates (10,20)-(110,60)");
   });
 
   test("区域截图：同一个点给两次是 1×1，不是空区域", async () => {
@@ -299,9 +311,11 @@ describe("browser_screenshot", () => {
           toY: 399,
         })
       ).content[1]?.text ?? "";
-    expect(line).toContain("原图 1000×400");
-    expect(line).toContain("给模型的是 500×200，被缩小过，位置要按比例换算");
-    expect(line).not.toContain("加上 (0,0) 就是视口坐标");
+    expect(line).toContain("original 1000×400");
+    expect(line).toContain(
+      "the model gets 500×200, it was scaled down, so scale positions proportionally",
+    );
+    expect(line).not.toContain("plus (0,0) is its viewport coordinate");
   });
 
   test("区域截图：read: false 只存不给图、不调 modelImage", async () => {
@@ -318,7 +332,9 @@ describe("browser_screenshot", () => {
     expect(r.content.every((b) => b.type === "text")).toBe(true);
     expect(h.modelImages).toEqual([]);
     expect(h.saved.map((s) => s.name)).toEqual(["region-1-2-3x3.png"]);
-    expect(textOf(r)).toContain("图没有交给你；要看就用读文件工具读上面的文件");
+    expect(textOf(r)).toContain(
+      "The image was not handed to you; to see it, read the file above with the file tools",
+    );
   });
 
   test("区域只给部分角点报错", async () => {
@@ -328,7 +344,7 @@ describe("browser_screenshot", () => {
       await error(
         h.run("browser_screenshot", { pageId, fromX: 1, fromY: 2, toX: 3 }),
       ),
-    ).toContain("区域要同时给 fromX、fromY、toX、toY");
+    ).toContain("A region needs all of fromX, fromY, toX, toY");
     expect(page.calls).not.toContain("screenshotRect");
     expect(h.saved).toEqual([]);
   });
@@ -346,7 +362,7 @@ describe("browser_screenshot", () => {
         h.run("browser_screenshot", { pageId, ...corners, ...extra }),
       );
       expect(message, JSON.stringify(extra)).toContain(
-        "ref、fullPage、区域（fromX/fromY/toX/toY）只能给一个",
+        "Only one of ref, fullPage and a region (fromX/fromY/toX/toY) can be given",
       );
     }
     expect(h.saved).toEqual([]);
@@ -364,8 +380,8 @@ describe("browser_screenshot", () => {
         toY: 10,
       }),
     );
-    expect(message).toContain("x=1280 超出视口");
-    expect(message).toContain("应在 0–1279 之间");
+    expect(message).toContain("x=1280 is outside the viewport");
+    expect(message).toContain("x must be between 0 and 1279");
   });
 
   test("ref 格式不对直接拒", async () => {
@@ -373,7 +389,7 @@ describe("browser_screenshot", () => {
     const { pageId } = await openViaTool(h);
     expect(
       await error(h.run("browser_screenshot", { pageId, ref: "12" })),
-    ).toContain("ref 必须是最近一次快照里的元素编号");
+    ).toContain("ref must be an element id from the most recent snapshot");
     expect(h.saved).toEqual([]);
   });
 
@@ -382,7 +398,7 @@ describe("browser_screenshot", () => {
     const { pageId } = await openViaTool(h);
     await h.registry.sleep(pageId);
     const r = await h.run("browser_screenshot", { pageId });
-    expect(textOf(r)).toContain("截图：");
+    expect(textOf(r)).toContain("Screenshot:");
     expect(h.saved).toHaveLength(1);
   });
 
@@ -398,14 +414,16 @@ describe("browser_screenshot", () => {
         descriptions.set(t.name, t.description ?? ""),
     } as never);
     const d = descriptions.get("browser_screenshot") ?? "";
-    expect(d).toContain("视口截图");
+    expect(d).toContain("viewport screenshot");
     expect(d).toContain("fullPage");
-    expect(d).toContain("fromX、fromY、toX、toY");
-    expect(d).toContain("半个元素");
-    expect(d).toContain("ref、fullPage、区域三个只能给一个");
-    expect(d).toContain("只有视口截图与区域截图");
-    expect(d).toContain("read 为 false 只存附件不给图");
-    expect(d).toContain("元素编号来自最近一次快照");
+    expect(d).toContain("fromX, fromY, toX, toY");
+    expect(d).toContain("half an element");
+    expect(d).toContain("Only one of ref, fullPage and a region can be given");
+    expect(d).toContain("Only viewport and region screenshots have positions");
+    expect(d).toContain(
+      "read false only saves the attachment without the image",
+    );
+    expect(d).toContain("element ids come from the most recent snapshot");
   });
 });
 
@@ -478,7 +496,7 @@ describe("browser_console", () => {
     const { pageId } = await openViaTool(h);
     expect(
       await error(h.run("browser_console", { pageId, level: "info" })),
-    ).toContain("level 只能是 warn 或 error");
+    ).toContain("level must be warn or error");
   });
 
   test("有省略时把全文落成附件，结果里带 FULL LOG 行", async () => {
@@ -493,7 +511,9 @@ describe("browser_console", () => {
     expect(full).not.toContain("chars)");
     const out = textOf(r);
     expect(out).toContain("…(+100 chars)");
-    expect(out).toContain("\nFULL LOG: [attach_file] attachment:");
+    expect(out).toContain(
+      `\nFULL LOG: [attach_file] host="ys" path="/attachments/`,
+    );
   });
 
   test("没有省略就不落文件", async () => {

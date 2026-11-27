@@ -221,18 +221,20 @@ export class SubagentRuntime {
     const { presets } = this.deps;
     if (ref === undefined) {
       const own = this.presetOf(parent);
-      if (!own) throw new SubagentError("没有可用的 agent 预设");
+      if (!own) throw new SubagentError("No agent preset is available.");
       return own;
     }
     const all = presets.list("agent");
     const byId = all.find((p) => p.id === ref);
     const byName = all.filter((p) => p.name === ref);
     if (!byId && byName.length > 1)
-      throw new SubagentError(`agent 预设名称「${ref}」不唯一，请改用 id`);
+      throw new SubagentError(
+        `The agent preset name "${ref}" is ambiguous; use its id instead.`,
+      );
     const hit = byId ?? byName[0];
     if (!hit)
       throw new SubagentError(
-        `agent 预设不存在：${ref}。可用的：${all.map((p) => p.name).join("、")}`,
+        `There is no agent preset "${ref}". Available: ${all.map((p) => p.name).join(", ")}`,
       );
     return hit;
   }
@@ -246,7 +248,10 @@ export class SubagentRuntime {
       const cur = this.deps.pool
         .visibleDirectories(parent.id)
         .find((w) => w.id === parent.directoryId);
-      if (!cur) throw new SubagentError("父会话当前的 directory 不可用");
+      if (!cur)
+        throw new SubagentError(
+          "The current directory of the calling session is not available.",
+        );
       return cur;
     }
     // 地址簿的报错原文直接给模型看（它已列出这台会话有哪些目录）
@@ -267,7 +272,7 @@ export class SubagentRuntime {
     if (parent.activeModeId) {
       if (ref !== undefined)
         throw new SubagentError(
-          "子代理沿用你当前的模式，不能另外指定 mode 参数。",
+          "The subagent inherits your current mode, so mode cannot be given.",
         );
       return {
         id: parent.activeModeId,
@@ -280,7 +285,7 @@ export class SubagentRuntime {
     );
     if (!hit)
       throw new SubagentError(
-        `模式不存在：${ref}。可用的：${choices.map((m) => m.name).join("、") || "（没有）"}`,
+        `There is no mode "${ref}". Available: ${choices.map((m) => m.name).join(", ") || "(none)"}`,
       );
     return { id: hit.id, name: hit.name };
   }
@@ -295,7 +300,9 @@ export class SubagentRuntime {
     const provider = i > 0 ? ref.slice(0, i) : "";
     const model = i > 0 ? ref.slice(i + 1) : "";
     if (!provider || !model || !this.deps.hasModel(provider, model))
-      throw new SubagentError(`模型不存在：${ref}。写成「供应商id/模型id」。`);
+      throw new SubagentError(
+        `There is no model "${ref}". Write it as "provider-id/model-id".`,
+      );
     const same =
       parentModel.mode === "explicit" &&
       parentModel.provider === provider &&
@@ -389,26 +396,29 @@ export class SubagentRuntime {
     const reader = as?.kind === "reader" ? as : undefined;
     const uncounted = workflow !== undefined || reader !== undefined;
     const parent = pool.get(parentId);
-    if (!parent) throw new SubagentError("父会话不可用");
+    if (!parent)
+      throw new SubagentError("The calling session is not available.");
     const task = input.task.trim();
-    if (task === "") throw new SubagentError("task 不能为空");
+    if (task === "") throw new SubagentError("task must not be empty.");
     if (task.length > SUBAGENT_LIMITS.taskMax)
-      throw new SubagentError(`task 最多 ${SUBAGENT_LIMITS.taskMax} 个字符`);
+      throw new SubagentError(
+        `task must be at most ${SUBAGENT_LIMITS.taskMax} characters.`,
+      );
     const fork = input.context === "fork";
     if (fork && input.agent !== undefined)
       throw new SubagentError(
-        "context 为 fork 时不能指定 agent：fork 沿用你的 Agent。",
+        "agent cannot be given with context fork: a fork inherits your agent.",
       );
     if (fork && input.model !== undefined)
       throw new SubagentError(
-        "context 为 fork 时不能指定 model：fork 沿用你的模型。",
+        "model cannot be given with context fork: a fork inherits your model.",
       );
     const lim = this.deps.limits();
     const parentRow = store.get(parentId);
     const depth = (parentRow?.depth ?? 0) + 1;
     if (depth > lim.maxDepth)
       throw new SubagentError(
-        `已达子代理深度上限（${lim.maxDepth}），不能再派发；请自己完成这项任务，别重试。`,
+        `You are already at the subagent depth limit (${lim.maxDepth}), so you cannot dispatch more subagents. Do the work yourself and do not retry.`,
       );
     const root = store.rootOf(parentId);
     // 工作流与阅读 agent 不占存活名额
@@ -441,7 +451,7 @@ export class SubagentRuntime {
       const leaf = forkPoint(call.branch, call.toolCallId);
       if (leaf === null)
         throw new SubagentError(
-          "找不到 fork 的分叉点（这次调用之前没有历史）。",
+          "The fork point could not be found (there is no history before this call).",
         );
       resume = pool.forkFile(parentId, leaf);
     } else if (
@@ -540,7 +550,8 @@ export class SubagentRuntime {
 
     try {
       const child = pool.get(childId);
-      if (!child) throw new Error("子会话创建后不可用");
+      if (!child)
+        throw new Error("The child session is not available after creation.");
       const ctx: BriefContext = {
         childId,
         root,
@@ -570,9 +581,9 @@ export class SubagentRuntime {
     } catch (err) {
       this.finishRound(childId, {
         kind: "failed",
-        error: `启动失败：${String(err)}`,
+        error: `Failed to start: ${String(err)}`,
       });
-      throw new SubagentError("子会话启动失败");
+      throw new SubagentError("The child session failed to start.");
     }
     return { childId, handle, round, remindMs, outer: outer !== undefined };
   }
@@ -594,7 +605,7 @@ export class SubagentRuntime {
           task: args.task,
           agent: PAGE_READER_PRESET_ID,
           model: `${aux.provider}/${aux.model}`,
-          // 不带 directory：沿用调用方当前目录。页面正文以 attachment:/… 地址给进去，直接寻址读。
+          // 不带 directory：沿用调用方当前目录。页面正文以 ys 的 /attachments/… 地址给进去，直接寻址读。
         },
         { toolCallId: "", signal: args.signal, branch: [] },
         { kind: "reader", label: args.label },
@@ -766,7 +777,7 @@ export class SubagentRuntime {
       return;
     }
     if (outcome.error !== undefined) {
-      done({ kind: "failed", error: `运行失败：${outcome.error}` });
+      done({ kind: "failed", error: `The run failed: ${outcome.error}` });
       return;
     }
     // 名下还有在跑的任务，说明它在等回调，回调会再唤醒它；不提醒。
@@ -800,14 +811,15 @@ export class SubagentRuntime {
     input: { summary: string; report?: string },
   ): string {
     const round = this.rounds.get(childId);
-    if (!round) throw new SubagentError("现在没有需要交付的任务。");
+    if (!round)
+      throw new SubagentError("There is no task waiting for a delivery.");
     const running = this.runningJobs(childId);
     if (running.length > 0)
       throw new SubagentError(
         `You still have background jobs running: ${running.map((j) => `${j.id} "${j.label}"`).join(", ")}. Wait for them (you will be notified) or stop them with job_stop, then deliver. Nothing was delivered.`,
       );
     const summary = input.summary.trim();
-    if (summary === "") throw new SubagentError("summary 不能为空。");
+    if (summary === "") throw new SubagentError("summary must not be empty.");
     if (summary.length > SUBAGENT_LIMITS.summaryMax)
       throw new SubagentError(
         `summary is ${summary.length} characters; the limit is ${SUBAGENT_LIMITS.summaryMax}. Shorten it and put the long content in report.`,

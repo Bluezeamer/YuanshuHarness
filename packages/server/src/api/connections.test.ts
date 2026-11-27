@@ -251,7 +251,7 @@ describe("连接实体与引用约束", () => {
     expect(list.server).toEqual({
       host: "server",
       environmentId: "local",
-      label: "本机",
+      label: "server",
     });
     expect(list.connections).toHaveLength(1);
   });
@@ -279,6 +279,59 @@ describe("连接实体与引用约束", () => {
     });
     expect(again.statusCode).toBe(409);
     expect(again.json()).toEqual({ error: "name_exists" });
+  });
+
+  test("连接名不能含空白、冒号或斜杠（写不进 <host>:<目录名>），新建与改名都拒绝", async () => {
+    const secretId = newSecret("k4");
+    for (const label of ["my box", "a:b", "a/b", "a\\b", "tab\there"]) {
+      const r = await call("POST", "/api/v1/connections", {
+        label,
+        host: "h",
+        user: "u",
+        auth: { secretId },
+      });
+      expect([r.statusCode, r.json().error]).toEqual([
+        400,
+        "unaddressable_label",
+      ]);
+    }
+    const c = await create("fine2");
+    const r = await call("PATCH", `/api/v1/connections/${c.id}`, {
+      label: "has space",
+    });
+    expect([r.statusCode, r.json().error]).toEqual([
+      400,
+      "unaddressable_label",
+    ]);
+    // 中文名没有空白，照常可用
+    expect(
+      (
+        await call("POST", "/api/v1/connections", {
+          label: "训练机",
+          host: "h",
+          user: "u",
+          auth: { secretId },
+        })
+      ).statusCode,
+    ).toBe(201);
+  });
+
+  test("连接名不能是保留的主机名（大小写不敏感），新建与改名都拒绝", async () => {
+    const secretId = newSecret("k3");
+    for (const label of ["local", "Server", "YS", "collab"]) {
+      const r = await call("POST", "/api/v1/connections", {
+        label,
+        host: "h",
+        user: "u",
+        auth: { secretId },
+      });
+      expect([r.statusCode, r.json().error]).toEqual([400, "reserved_label"]);
+    }
+    const c = await create("fine");
+    const r = await call("PATCH", `/api/v1/connections/${c.id}`, {
+      label: "local",
+    });
+    expect([r.statusCode, r.json().error]).toEqual([400, "reserved_label"]);
   });
 
   test("跳板环路与自引用被拒绝，链深上限 4", async () => {

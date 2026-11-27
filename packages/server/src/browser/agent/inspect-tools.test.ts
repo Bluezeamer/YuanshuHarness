@@ -94,7 +94,7 @@ describe("browser_dom", () => {
     expect(
       await error(h.run("browser_dom", { pageId, selector: "img", ref: "e1" })),
     ).toBe(
-      "selector 与 ref 只能给一个：要查一类元素给 selector，要看某个快照元素的子树给 ref",
+      "Only one of selector and ref can be given: give selector to look for a class of elements, ref to look at the subtree of a snapshot element",
     );
   });
 
@@ -119,7 +119,9 @@ describe("browser_dom", () => {
     expect(full.split("\n")).toHaveLength(3 + 1 + 400);
     const out = textOf(r);
     expect(out).toContain("more lines (401 lines total)");
-    expect(out).toContain("\nFULL DOM: [attach_file] attachment:");
+    expect(out).toContain(
+      `\nFULL DOM: [attach_file] host="ys" path="/attachments/`,
+    );
   });
 
   test("工具结果里的文字原样（遮罩由扩展统一做），只有落文件的才自己遮", async () => {
@@ -157,13 +159,13 @@ describe("browser_dom", () => {
     expect(props.selector).toMatchObject({ type: "string", maxLength: 500 });
     expect(props).not.toHaveProperty("intent");
     const d = tool?.description ?? "";
-    expect(d).toContain("查漏补缺");
+    expect(d).toContain("fills in the gaps");
     expect(d).toContain("data-*");
     expect(d).toContain("@box");
     expect(d).toContain("@natural");
     expect(d).toContain("@src");
-    expect(d).toContain("不影响快照的对比基线");
-    expect(d).toContain("不可信");
+    expect(d).toContain("Does not affect the comparison baseline of snapshots");
+    expect(d).toContain("untrusted");
   });
 
   test("观察类只读：不调 cleaner、不写审计、不记回放", async () => {
@@ -272,22 +274,22 @@ describe("browser_network", () => {
     const { pageId, page } = await openViaTool(h);
     const before = page.calls.length;
     expect(await error(h.run("browser_network", { pageId, type: 1 }))).toBe(
-      "type 必须是字符串：如 xhr、image、document",
+      "type must be a string: e.g. xhr, image, document",
     );
     expect(await error(h.run("browser_network", { pageId, url: 1 }))).toBe(
-      "url 必须是字符串：要匹配的地址片段，如 api",
+      "url must be a string: an address fragment to match, e.g. api",
     );
     expect(await error(h.run("browser_network", { pageId, failed: "x" }))).toBe(
-      "failed 必须是布尔值：true 只看失败的与返回 4xx / 5xx 的请求",
+      "failed must be a boolean: true keeps only failed requests and those returning 4xx / 5xx",
     );
     expect(await error(h.run("browser_network", { pageId, after: -1 }))).toBe(
-      "after 必须是大于等于 0 的整数",
+      "after must be an integer >= 0",
     );
     expect(await error(h.run("browser_network", { pageId, after: 1.5 }))).toBe(
-      "after 必须是大于等于 0 的整数",
+      "after must be an integer >= 0",
     );
     expect(await error(h.run("browser_network", { pageId, id: 0 }))).toBe(
-      "id 必须是大于等于 1 的整数",
+      "id must be an integer >= 1",
     );
     expect(page.calls).toHaveLength(before);
   });
@@ -311,7 +313,7 @@ describe("browser_network", () => {
     expect(out).toContain("SIZE: response body 4.1 KB · request body 120 B");
 
     expect(await error(h.run("browser_network", { pageId, id: 99 }))).toBe(
-      "没有编号为 99 的请求：它可能已被挤出缓冲（每页只留最近 500 条）",
+      "There is no request with id 99: it may have been pushed out of the buffer (only the latest 500 per page are kept)",
     );
   });
 
@@ -321,13 +323,15 @@ describe("browser_network", () => {
     const before = page.calls.length;
     expect(
       await error(h.run("browser_network", { pageId, body: "request" })),
-    ).toBe("body 要和 id 一起给：先用列表找到请求编号");
+    ).toBe(
+      "body must be given together with id: find the request id in the list first",
+    );
     expect(
       await error(
         h.run("browser_network", { pageId, id: 41, body: "headers" }),
       ),
     ).toBe(
-      "body 只能是 request 或 response：要取请求体给 request，要取响应体给 response",
+      "body must be request or response: give request for the request body, response for the response body",
     );
     expect(page.calls).toHaveLength(before);
   });
@@ -340,19 +344,24 @@ describe("browser_network", () => {
       await error(
         h.run("browser_network", { pageId, id: 99, body: "response" }),
       ),
-    ).toBe("没有编号为 99 的请求：它可能已被挤出缓冲（每页只留最近 500 条）");
+    ).toBe(
+      "There is no request with id 99: it may have been pushed out of the buffer (only the latest 500 per page are kept)",
+    );
 
     page.networkBodies = {
       "41:response": {
         ok: false,
-        reason: "请求失败了（net::ERR_CONNECTION_RESET），没有响应体",
+        reason:
+          "The request failed (net::ERR_CONNECTION_RESET), there is no response body",
       },
     };
     expect(
       await error(
         h.run("browser_network", { pageId, id: 41, body: "response" }),
       ),
-    ).toBe("请求失败了（net::ERR_CONNECTION_RESET），没有响应体");
+    ).toBe(
+      "The request failed (net::ERR_CONNECTION_RESET), there is no response body",
+    );
     // 取不到就是取不到：不落附件、不调遮罩。
     expect(h.saved).toEqual([]);
     expect(h.masks).toEqual([]);
@@ -402,7 +411,7 @@ describe("browser_network", () => {
     expect(lines[2]?.startsWith('{"k":"{{@secret}}"')).toBe(true);
     expect(lines.at(-2)).toMatch(/^… \(\+\d+ chars not shown\)$/);
     expect(lines.at(-1)).toBe(
-      `FULL BODY: [attach_file] attachment:/2026-01-01/00000000-network-${pageId}-41-request.json (image, 1 KB)`,
+      `FULL BODY: [attach_file] host="ys" path="/attachments/2026-01-01/00000000-network-${pageId}-41-request.json" (image, 1 KB)`,
     );
     // 落文件前确实遮过：附件里也是遮罩后的字。
     expect(h.saved.map((s) => s.name)).toEqual([
@@ -450,7 +459,7 @@ describe("browser_network", () => {
       await error(
         h.run("browser_network", { pageId, id: 41, body: "response" }),
       ),
-    ).toBe("内容有 5 B，超过大小上限（4 B）");
+    ).toBe("The content is 5 B, above the size limit (4 B)");
     expect(h.saved).toEqual([]);
   });
 
@@ -472,7 +481,9 @@ describe("browser_network", () => {
     expect(full).toContain("#1 GET xhr");
     const out = textOf(r);
     expect(out).toContain("earlier entries omitted (200 shown in total)");
-    expect(out).toContain("\nFULL LOG: [attach_file] attachment:");
+    expect(out).toContain(
+      `\nFULL LOG: [attach_file] host="ys" path="/attachments/`,
+    );
   });
 
   test("参数与描述：url 有 maxLength 300、不带 intent，描述点明只读与能取请求体", async () => {
@@ -510,12 +521,14 @@ describe("browser_network", () => {
     expect(props.url).toMatchObject({ type: "string", maxLength: 300 });
     expect(props).not.toHaveProperty("intent");
     const d = tool?.description ?? "";
-    expect(d).toContain("只读观察，不发送也不修改请求");
-    expect(d).toContain("每页只留最近 500 条");
-    expect(d).toContain("请求体或响应体");
+    expect(d).toContain(
+      "read-only observation; no request is sent or modified",
+    );
+    expect(d).toContain("Only the latest 500 requests per page are kept");
+    expect(d).toContain("request or response body");
     expect(d).not.toContain("打码");
     expect(d).not.toContain("不含请求体");
-    expect(d).toContain("不可信");
+    expect(d).toContain("untrusted");
   });
 
   test("观察类只读：不调 cleaner、不写审计、不记回放", async () => {

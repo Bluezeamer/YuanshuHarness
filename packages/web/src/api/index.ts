@@ -13,6 +13,7 @@ export * from "./http";
 export * from "./jobs";
 export * from "./layout";
 export * from "./models";
+export * from "./schedule";
 export * from "./secrets";
 export * from "./sessions";
 export * from "./stream";

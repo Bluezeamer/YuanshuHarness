@@ -321,7 +321,7 @@ describe("renderBody", () => {
           text: "abc",
           shownChars: 3,
           totalChars: 9000,
-          marker: "[attach_file] attachment:/a.txt",
+          marker: '[attach_file] host="ys" path="/attachments/a.txt"',
         }),
         where,
       ).split("\n"),
@@ -330,7 +330,7 @@ describe("renderBody", () => {
       "MIME: application/json · SIZE: 12.3 KB · text",
       "abc",
       "… (+8997 chars not shown)",
-      "FULL BODY: [attach_file] attachment:/a.txt",
+      'FULL BODY: [attach_file] host="ys" path="/attachments/a.txt"',
     ]);
   });
 

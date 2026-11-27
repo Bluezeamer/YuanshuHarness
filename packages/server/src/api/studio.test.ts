@@ -743,7 +743,7 @@ test("内置预设的一切写操作都拒绝：改名改描述、改能力、�
     await call("GET", `/api/v1/studio/presets/${BASELINE_AGENT_ID}`)
   ).json().preset;
   expect(coder.name).toBe("coder-full");
-  expect(coder.nodes).toHaveLength(5);
+  expect(coder.nodes).toHaveLength(6);
   const plan = (
     await call("GET", `/api/v1/studio/presets/${BASELINE_MODE_ID}`)
   ).json().preset;

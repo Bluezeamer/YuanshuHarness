@@ -16,7 +16,7 @@ export const environmentIdOf = (hostId: string): string =>
 export function hostsOf(list: ConnectionList | null): HostInfo[] {
   const server: HostInfo = {
     id: SERVER_HOST,
-    name: list?.server.label || "Server",
+    name: list?.server.label || SERVER_HOST,
   };
   const rest = (list?.connections ?? [])
     .filter((c) => c.status === "active")

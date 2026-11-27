@@ -252,6 +252,8 @@ export function useDemoRail(
     editGroup: noop,
     askRemoveGroup: noop,
     openSettings: noop,
+    openApps: noop,
+    appsAttention: false,
     openOverview: noop,
     newSession: noop,
     refreshContext: noop,

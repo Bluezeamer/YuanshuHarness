@@ -21,11 +21,10 @@ describe("「子代理与模式」内置段", () => {
     expect(delegationSection(input({}))).toBeNull();
   });
 
-  test("能派发：写明默认阻塞、并行、反轮询、fresh 与 fork，并列出可派发的 Agent（描述压成一行）", () => {
+  test("能派发：写明默认阻塞、并行、fresh 与 fork，并列出可派发的 Agent（描述压成一行）", () => {
     const t = delegationSection(input({ canSpawn: true })) as string;
     expect(t).toContain("waits until the subagent delivers");
     expect(t).toContain("several spawn_subagent calls in the same message");
-    expect(t).toContain("Do NOT poll");
     expect(t).toContain('context "fresh"');
     expect(t).toContain('context "fork"');
     expect(t).toContain("  - coder: Writes and edits code. Use for changes.");

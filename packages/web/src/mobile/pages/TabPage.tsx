@@ -12,7 +12,8 @@ import { useTabDef } from "./tabDefs";
 // 标签自己的字段（路径、终端 id…）在 URL 里，patchTab 就是换掉当前这条历史；界面状态（右栏展开之类）只活在这一页。
 export function TabPage({ tab }: { tab: Tab }) {
   if (tab.type === "web") return <BrowserPage tab={tab} />;
-  if (tab.type === "chat") return null;
+  // 聊天与应用没有手机上的标签页（应用在 /m/apps 里直接在新窗口打开）
+  if (tab.type === "chat" || tab.type === "app") return null;
   return <RegisteredTab tab={tab} type={tab.type} />;
 }
 
@@ -21,7 +22,7 @@ function RegisteredTab({
   type,
 }: {
   tab: Tab;
-  type: Exclude<Tab["type"], "chat" | "web">;
+  type: Exclude<Tab["type"], "chat" | "web" | "app">;
 }) {
   const nav = useNav();
   const def = useTabDef(type);

@@ -74,5 +74,5 @@ export type { ToastAction, ToastOptions, ToastTone } from "./Toast";
 export { clearToasts, dismissToast, ToastHost, toast } from "./Toast";
 export type { TreeNode, TreeProps } from "./Tree";
 export { Tree } from "./Tree";
-export { fmtDateTime } from "./time";
+export { fmtDateTime, relTime, toLocalInput } from "./time";
 export { leafOf, parentOf } from "./treeModel";

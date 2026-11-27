@@ -88,7 +88,7 @@ describe("workflow_run 要人批", () => {
     });
     expect(ok.asked[0]?.options?.map((o) => o.id)).toEqual(["allow", "deny"]);
     expect(ok.asked[0]?.body).toContain(
-      "每个 agent() 是一个完整的模型会话，数量由脚本决定",
+      "Every agent() call is a full model session",
     );
     expect(ok.audits.at(-1)?.detail).toMatchObject({
       tool: "workflow_run",
@@ -114,10 +114,10 @@ describe("workflow_run 要人批", () => {
   test("拒绝后告诉模型不要原样重试，先向用户确认", async () => {
     const h = harness("rules", { outcome: "answered", optionId: "deny" });
     const r = await h.call({ script: SCRIPT });
-    expect(r?.reason).toContain("用户拒绝了这次运行");
-    expect(r?.reason).toContain("不要原样重试");
+    expect(r?.reason).toContain("The user denied this run");
+    expect(r?.reason).toContain("Do not retry it unchanged");
     // 没写文字时不追加
-    expect(r?.reason).not.toContain("用户补充");
+    expect(r?.reason).not.toContain("User note:");
   });
 
   test("拒绝时把用户写的话带给模型（选 deny + 文字，或只写文字）", async () => {
@@ -128,8 +128,8 @@ describe("workflow_run 要人批", () => {
       const h = harness("rules", answer);
       const r = await h.call({ script: SCRIPT });
       expect(r?.block).toBe(true);
-      expect(r?.reason).toContain("用户拒绝了这次运行");
-      expect(r?.reason).toContain("用户补充：只跑前两个");
+      expect(r?.reason).toContain("The user denied this run");
+      expect(r?.reason).toContain("User note: 只跑前两个");
       // 审计不记理由
       expect(JSON.stringify(h.audits.at(-1))).not.toContain("只跑前两个");
     }
@@ -144,15 +144,15 @@ describe("workflow_run 要人批", () => {
       args: { files: ["a.txt"] },
     });
     const body = h.asked[0]?.body ?? "";
-    expect(body).toContain("标签：review-all");
-    expect(body).toContain("并发数：4");
-    expect(body).toContain('args：{"files":["a.txt"]}');
+    expect(body).toContain("Label: review-all");
+    expect(body).toContain("Concurrency: 4");
+    expect(body).toContain('args: {"files":["a.txt"]}');
 
     const long = harness("rules", allow);
     const big = { text: "x".repeat(400) };
     await long.call({ script: SCRIPT, args: big });
     const shown = long.asked[0]?.body ?? "";
-    expect(shown).toContain("已截断");
+    expect(shown).toContain("truncated");
     // 完整内容仍在 summary 里：脚本之后空一行接 args 的 JSON
     expect(long.asked[0]?.detail?.summary).toBe(
       `${SCRIPT}\n\n--- args ---\n${JSON.stringify(big)}`,
@@ -163,8 +163,8 @@ describe("workflow_run 要人批", () => {
     const h = harness("rules", allow);
     const r = await h.call({ script: "x".repeat(DETAIL_STRING_MAX + 1) });
     expect(r).toMatchObject({ block: true });
-    expect(r?.reason).toContain("脚本过长无法完整展示审批");
-    expect(r?.reason).toContain("在 args 里传路径");
+    expect(r?.reason).toContain("The script is too long to be shown");
+    expect(r?.reason).toContain("pass their paths in args");
     expect(h.asked).toHaveLength(0);
     expect(h.audits.at(-1)?.detail).toMatchObject({
       tool: "workflow_run",
@@ -196,7 +196,7 @@ describe("workflow_run 要人批", () => {
     const h = harness("rules", allow, { unattended: true });
     const r = await h.call({ script: SCRIPT });
     expect(r).toMatchObject({ block: true });
-    expect(r?.reason).toContain("没有人工审批通道");
+    expect(r?.reason).toContain("A subagent has no human approval channel");
     expect(h.asked).toHaveLength(0);
     expect(h.audits.at(-1)?.detail).toMatchObject({
       tool: "workflow_run",
@@ -224,7 +224,7 @@ describe("workflow_run 要人批", () => {
     expect(await h.call(input)).toBeUndefined();
     expect(h.resolved).toEqual([{ name: "review", args: { limit: 2 } }]);
     // 弹窗正文点名了命名流程与层，summary 是脚本（与运行时同一份）
-    expect(h.asked[0]?.body).toContain("命名流程：review（project）");
+    expect(h.asked[0]?.body).toContain("Named workflow: review (project)");
     expect(h.asked[0]?.detail?.summary).toBe(
       `${NAMED_SCRIPT}\n\n--- args ---\n{"scope":"week","limit":2}`,
     );

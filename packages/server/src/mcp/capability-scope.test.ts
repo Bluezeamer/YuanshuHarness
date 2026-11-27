@@ -1,10 +1,7 @@
-// 能力分发接进真实会话池：全局项每个会话默认带上，工作区分配只在勾了它的会话里生效。
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { collector, waitFor } from "../../test/support/frames.js";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import {
   startStub,
   stubSessionFactory,
@@ -12,7 +9,6 @@ import {
   testPool,
 } from "../../test/support/stub.js";
 import { CapabilityStore } from "../store/capabilities.js";
-import { McpStore } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { McpRuntime } from "./runtime.js";
 
@@ -36,7 +32,7 @@ afterEach(async () => {
 
 async function setup() {
   const data = testData();
-  const mcpStore = new McpStore(data.db);
+  const mcpStore = testMcpStore(data.db);
   const capabilities = new CapabilityStore(data.db);
   const mcp = new McpRuntime({
     mcp: mcpStore,

@@ -103,7 +103,7 @@ describe("R6 审批弹窗", () => {
     await answer(x, "deny");
     await waitFor(ended(x.c), "run.ended", 8000);
     expect(existsSync(f)).toBe(false);
-    expect(toolResults()).toContain("用户拒绝");
+    expect(toolResults()).toContain("The user denied this action");
   });
 
   test.each([
@@ -119,8 +119,8 @@ describe("R6 审批弹窗", () => {
     await waitFor(ended(x.c), "run.ended", 8000);
     expect(existsSync(f)).toBe(false);
     const results = toolResults();
-    expect(results).toContain("用户拒绝了该操作");
-    expect(results).toContain("用户补充：别写到外面");
+    expect(results).toContain("The user denied this action");
+    expect(results).toContain("User note: 别写到外面");
   });
 
   test("remember：写入目录规则，同目录第二次不再弹", async () => {
@@ -145,24 +145,108 @@ describe("R6 审批弹窗", () => {
     ]);
   });
 
-  test("命令 remember：完全相同的命令不再弹，变体仍弹", async () => {
+  test("命令 remember：记下的是词前缀，同前缀的变体不再弹（空白不同、后接只读命令都算），换了词仍弹", async () => {
     const x = await setup();
     const m = path.join(x.outside, "m1");
     CALLS.push(
       { tool: "bash", args: { command: `mkdir ${m}` } },
       { tool: "bash", args: { command: `mkdir  ${m}` } },
       { tool: "bash", args: { command: `mkdir ${m} && ls` } },
+      { tool: "bash", args: { command: `mkdir ${m}-2` } },
     );
     x.entry.send("go");
     await answer(x, "remember");
     await answer(x, "deny", 1);
     await waitFor(ended(x.c), "run.ended", 8000);
     expect(prompts(x.c)).toHaveLength(2);
+    // 选项写明以后放行的范围
+    expect(
+      prompts(x.c)[0]?.data.options.find(
+        (o: { id: string }) => o.id === "remember",
+      )?.label,
+    ).toContain(`以后以 mkdir ${m} 开头的命令不再询问`);
     expect(x.data.rules.list(x.ws.id)[0]).toMatchObject({
+      kind: "command",
+      access: null,
+      value: JSON.stringify(["mkdir", m]),
+    });
+  });
+
+  test("库里读不懂的命令规则（旧版纯文本）不参与匹配，也不报错：照常弹窗", async () => {
+    const x = await setup();
+    const m = path.join(x.outside, "m9");
+    x.data.rules.add(x.ws.id, {
       kind: "command",
       access: null,
       value: `mkdir ${m}`,
     });
+    CALLS.push({ tool: "bash", args: { command: `mkdir ${m}` } });
+    x.entry.send("go");
+    await answer(x, "deny");
+    await waitFor(ended(x.c), "run.ended", 8000);
+    expect(prompts(x.c)).toHaveLength(1);
+  });
+
+  test("脚本文件：记住时钉住内容；内容没变不再弹，agent 用 write 改了内容就重新问", async () => {
+    const x = await setup();
+    const script = path.join(x.ws.path, "run.sh");
+    writeFileSync(script, "echo one\n");
+    CALLS.push(
+      { tool: "bash", args: { command: "bash run.sh" } },
+      { tool: "bash", args: { command: "bash run.sh" } },
+      { tool: "write", args: { path: "run.sh", content: "echo two\n" } },
+      { tool: "bash", args: { command: "bash run.sh" } },
+    );
+    x.entry.send("go");
+    await answer(x, "remember");
+    await answer(x, "deny", 1);
+    await waitFor(ended(x.c), "run.ended", 8000);
+    expect(prompts(x.c)).toHaveLength(2);
+    expect(readFileSync(script, "utf8")).toBe("echo two\n");
+    const first = prompts(x.c)[0]?.data.options.find(
+      (o: { id: string }) => o.id === "remember",
+    )?.label as string;
+    expect(first).toContain("记住这个脚本");
+    expect(first).toContain(script);
+    const rule = JSON.parse(x.data.rules.list(x.ws.id)[0]?.value ?? "null");
+    expect(rule.prefix).toEqual(["bash", script]);
+    expect(rule.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("记住选项的文字：前缀很长时截断，不撑破卡片", async () => {
+    const x = await setup();
+    const long = `mkdir ${x.outside}/${"d".repeat(150)}`;
+    CALLS.push({ tool: "bash", args: { command: long } });
+    x.entry.send("go");
+    await answer(x, "deny");
+    await waitFor(ended(x.c), "run.ended", 8000);
+    const label = prompts(x.c)[0]?.data.options.find(
+      (o: { id: string }) => o.id === "remember",
+    )?.label as string;
+    expect(label).toContain("…");
+    expect(label.length).toBeLessThan(160);
+  });
+
+  test("读不到的脚本文件只交人工：没有 remember 选项", async () => {
+    const x = await setup();
+    CALLS.push({ tool: "bash", args: { command: "bash missing.sh" } });
+    x.entry.send("go");
+    await answer(x, "deny");
+    await waitFor(ended(x.c), "run.ended", 8000);
+    expect(
+      prompts(x.c)[0]?.data.options.map((o: { id: string }) => o.id),
+    ).toEqual(["allow", "deny"]);
+  });
+
+  test("解释器后面的文件读不到（不是 shell 也一样）：只交人工", async () => {
+    const x = await setup();
+    CALLS.push({ tool: "bash", args: { command: "python3 missing.py" } });
+    x.entry.send("go");
+    await answer(x, "deny");
+    await waitFor(ended(x.c), "run.ended", 8000);
+    expect(
+      prompts(x.c)[0]?.data.options.map((o: { id: string }) => o.id),
+    ).toEqual(["allow", "deny"]);
   });
 
   test("敏感路径 cwd 内也弹，且没有 remember 选项", async () => {
@@ -213,7 +297,7 @@ describe("R8 失败一律拒绝", () => {
     x.entry.send("go");
     await waitFor(ended(x.c), "run.ended", 8000);
     expect(existsSync(f)).toBe(false);
-    expect(toolResults()).toContain("超时");
+    expect(toolResults()).toContain("The approval timed out");
   });
 
   test("stop 撤销：block，文件未写", async () => {

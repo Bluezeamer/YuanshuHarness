@@ -11,8 +11,10 @@ export function createReviewerFactory(deps: {
   reviewModel: () => ReviewModel | null;
   limiter?: RequestLimiter;
 }): ReviewerFactory {
-  return async ({ systemPrompt }) => {
-    const rm = deps.reviewModel();
+  return async ({ systemPrompt, fallbackModel }) => {
+    const rm =
+      deps.reviewModel() ??
+      (fallbackModel ? { ...fallbackModel, thinking: null } : null);
     if (!rm) throw new Error("没有配置审批模型");
     return createOneShot(deps, rm, systemPrompt, "审批模型");
   };

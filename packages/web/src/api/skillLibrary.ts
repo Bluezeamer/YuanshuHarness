@@ -3,8 +3,11 @@ import { enc, request } from "./http";
 // 技能库：与服务端 api/skills-library.ts、skills/view.ts、skills/source.ts 对应。
 // 旧的 capabilities.ts 里的 skill 是旧形状，新界面不用；这里不声明 source 字段。
 
-/** global = 每个会话都带上，镜像到主机的全局技能目录；project = 只在被勾给的工作区里生效。 */
+/** global = 每个会话都带上，内容经 ys 读取；project = 只在被勾给的工作区里生效。 */
 export type SkillScope = "global" | "project";
+
+/** 技能自带的脚本：allow = 清单内、内容与库一致的脚本运行时不再询问；ask = 按普通命令规则。 */
+export type ScriptPolicy = "allow" | "ask";
 
 export type SkillOrigin =
   | { kind: "npm"; pkg: string }
@@ -36,6 +39,15 @@ export interface SkillView {
   latestVersion: string | null;
   enabled: boolean;
   status: SkillStatus;
+  /** 来自 git / npm 的技能，内容与安装 / 更新时不同了：只提醒，不拦截。 */
+  modified: boolean;
+  /** 清单里有脚本 / 资源（非 Markdown 文件）：才有脚本档位，ssh 主机上才有副本。 */
+  hasScripts: boolean;
+  scripts: ScriptPolicy;
+  /** SKILL.md 不在了：技能已退出会话，记录留着等处理。 */
+  missing: boolean;
+  /** 随包的内置技能：只读、不能卸载、作用域固定为全局，只能启用 / 禁用。 */
+  builtin: boolean;
   createdAt: string;
   updatedAt: string;
   dist?: DistItem[];
@@ -110,11 +122,12 @@ export const getSkill = (token: string | null, name: string) =>
 export const installSkill = (token: string | null, source: InstallSource) =>
   request<SkillView>("POST", `${base}/install`, token, { source });
 
-export const patchSkillScope = (
+/** 详情页的设置：是否全局、脚本是否自动放行；只传改了的。observed 改全局 409。 */
+export const patchSkill = (
   token: string | null,
   name: string,
-  scope: SkillScope,
-) => request<SkillView>("PATCH", one(name), token, { scope });
+  patch: { scope?: SkillScope; scripts?: ScriptPolicy },
+) => request<SkillView>("PATCH", one(name), token, patch);
 
 export const getSkillVersions = (token: string | null, name: string) =>
   request<SkillVersions>("GET", `${one(name)}/versions`, token);

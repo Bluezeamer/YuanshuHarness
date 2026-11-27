@@ -282,7 +282,7 @@ async function main() {
     await page.getByRole("button", { name: "新建标签页" }).first().click();
     await page.getByRole("menuitem", { name: "终端" }).click();
     // 菜单可能还要选主机（只有一台时直接建）
-    const hostPick = page.getByRole("menuitem", { name: /本机|Server/ });
+    const hostPick = page.getByRole("menuitem", { name: /^(local|server)$/ });
     if (await hostPick.count()) await hostPick.first().click();
     await page.waitForSelector(".xterm-rows", { timeout: 15000 });
     await sleep(1200);

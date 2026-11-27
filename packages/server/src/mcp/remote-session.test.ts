@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { collector, waitFor } from "../../test/support/frames.js";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import { hasSshd, startSshd, type TestSshd } from "../../test/support/sshd.js";
 import {
   startStub,
@@ -16,7 +17,6 @@ import {
 import { EnvHub } from "../env/hub.js";
 import { CapabilityStore } from "../store/capabilities.js";
 import { EnvironmentStore } from "../store/environments.js";
-import { McpStore } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { McpRuntime } from "./runtime.js";
 
@@ -62,7 +62,7 @@ test.skipIf(!hasSshd)(
     const secrets = new SecretStore(data.db, loadMasterKey(data.dir));
     const environments = new EnvironmentStore(data.db);
     const hub = new EnvHub(environments, secrets);
-    const mcpStore = new McpStore(data.db);
+    const mcpStore = testMcpStore(data.db);
     const capabilities = new CapabilityStore(data.db);
     const mcp = new McpRuntime({ mcp: mcpStore, secrets, capabilities });
     const t = testPool(stubSessionFactory(stub, {}, true), data, {

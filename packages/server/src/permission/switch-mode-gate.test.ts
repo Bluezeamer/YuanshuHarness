@@ -75,14 +75,16 @@ describe("switch_mode 要人批", () => {
       const h = harness("rules", answer);
       const r = await h.call("Plan");
       expect(r?.block).toBe(true);
-      expect(r?.reason).toContain("用户拒绝了切换模式");
-      expect(r?.reason).toContain("用户补充：先别切，看看现有工具");
+      expect(r?.reason).toContain("The user denied the mode switch");
+      expect(r?.reason).toContain("User note: 先别切，看看现有工具");
       // 审计不记理由
       expect(JSON.stringify(h.audits.at(-1))).not.toContain("先别切");
     }
     // 没写文字时保持原句
     const plain = harness("rules", { outcome: "answered", optionId: "deny" });
-    expect((await plain.call("Plan"))?.reason).toBe("用户拒绝了切换模式");
+    expect((await plain.call("Plan"))?.reason).toBe(
+      "The user denied the mode switch",
+    );
   });
 
   test("退出模式也要批（退出会恢复被限制的工具）", async () => {

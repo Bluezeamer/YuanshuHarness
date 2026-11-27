@@ -196,9 +196,15 @@ importers:
       better-sqlite3:
         specifier: 13.0.3
         version: 13.0.3
+      croner:
+        specifier: 11.0.1
+        version: 11.0.1
       fastify:
         specifier: 5.12.7
         version: 5.12.7
+      ignore:
+        specifier: 7.0.8
+        version: 7.0.8
       mime-types:
         specifier: 3.0.2
         version: 3.0.2
@@ -223,6 +229,9 @@ importers:
       web-tree-sitter:
         specifier: 0.27.1
         version: 0.27.1
+      yaml:
+        specifier: 2.9.0
+        version: 2.9.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -1819,6 +1828,10 @@ packages:
 
   crelt@1.0.7:
     resolution: {integrity: sha512-aK6BbWfhf4U/wCcLHKPJl/xa6VkVstRaPywWtMKGwuOLc/wZTyQYuoxgvZnNsBvv7Kg3YTBQYYBCggcviQczuA==}
+
+  croner@11.0.1:
+    resolution: {integrity: sha512-/fmHcoczPy5cMcmJ6ex7J7LAwb545V1dNmRrdDGP3hwStg/06IYP56YgBySCSdWGDz2PJYQyDukaR8b8R5o2HA==}
+    engines: {node: '>=18.0'}
 
   cross-spawn@7.0.6:
     resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
@@ -5392,6 +5405,8 @@ snapshots:
   crc-32@1.2.2: {}
 
   crelt@1.0.7: {}
+
+  croner@11.0.1: {}
 
   cross-spawn@7.0.6:
     dependencies:

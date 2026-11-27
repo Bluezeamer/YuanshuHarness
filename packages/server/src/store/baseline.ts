@@ -7,7 +7,7 @@ CREATE TABLE sessions (
          created_at TEXT NOT NULL,
          updated_at TEXT NOT NULL
        , directory_id TEXT, prompt_text TEXT, active_mode_id TEXT, seq_no INTEGER, lifecycle TEXT NOT NULL DEFAULT 'active', prompt_preset_id TEXT, mode_preset_ids TEXT
-       , workspace_id TEXT, parent_session_id TEXT, fork_entry_id TEXT, unread_result INTEGER NOT NULL DEFAULT 0, unread_error INTEGER NOT NULL DEFAULT 0, preview TEXT, pinned INTEGER NOT NULL DEFAULT 0);
+       , workspace_id TEXT, parent_session_id TEXT, fork_entry_id TEXT, unread_result INTEGER NOT NULL DEFAULT 0, unread_error INTEGER NOT NULL DEFAULT 0, preview TEXT, pinned INTEGER NOT NULL DEFAULT 0, task_id TEXT);
 
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
@@ -68,7 +68,7 @@ CREATE TABLE skills (
          hash TEXT NOT NULL,
          created_at TEXT NOT NULL,
          updated_at TEXT NOT NULL
-       , version TEXT, locked_version TEXT, origin TEXT, enabled INTEGER NOT NULL DEFAULT 1, latest_version TEXT, versions TEXT, checked_at TEXT);
+       , version TEXT, locked_version TEXT, origin TEXT, enabled INTEGER NOT NULL DEFAULT 1, latest_version TEXT, versions TEXT, checked_at TEXT, files TEXT NOT NULL DEFAULT '[]', pristine_hash TEXT, scripts TEXT NOT NULL DEFAULT 'allow');
 
 CREATE TABLE workspace_capabilities (
          workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -79,7 +79,7 @@ CREATE TABLE workspace_capabilities (
 
 CREATE TABLE mcp_servers (
          name TEXT PRIMARY KEY,
-         config TEXT NOT NULL,
+         conf_hash TEXT NOT NULL,
          tools TEXT,
          tools_at TEXT,
          created_at TEXT NOT NULL,
@@ -331,14 +331,16 @@ CREATE TABLE tool_descriptions (
          updated_at TEXT NOT NULL
        );
 
--- 同一主机上目录名唯一（host:name 是 agent 的标识符）；附件区的行都叫 attachment，排除在外。
-CREATE UNIQUE INDEX directories_name ON directories(environment_id, name) WHERE environment_id != 'attachment';
+-- 同一主机上目录名唯一（host:name 是 agent 的标识符）。
+CREATE UNIQUE INDEX directories_name ON directories(environment_id, name);
 
 CREATE INDEX audit_log_session ON audit_log(session_id, id);
 
 CREATE INDEX sessions_workspace ON sessions(workspace_id);
 
 CREATE INDEX sessions_parent ON sessions(parent_session_id);
+
+CREATE INDEX sessions_task ON sessions(task_id);
 
 CREATE INDEX workspace_variables_variable ON workspace_variables(variable_id);
 
@@ -448,6 +450,57 @@ CREATE TABLE forwards (
          local_port INTEGER NOT NULL UNIQUE,
          created_at TEXT NOT NULL,
          UNIQUE (workspace_key, env_id, port)
+       );
+
+-- 定时任务（docs/model/schedule.md §2）：schedule / spec / origin 是 JSON，时间一律 ISO 字符串。
+CREATE TABLE tasks (
+         id TEXT PRIMARY KEY,
+         name TEXT NOT NULL,
+         description TEXT NOT NULL DEFAULT '',
+         kind TEXT NOT NULL,
+         schedule TEXT NOT NULL,
+         enabled INTEGER NOT NULL DEFAULT 1,
+         paused_reason TEXT,
+         app TEXT,
+         spec TEXT NOT NULL,
+         notify TEXT NOT NULL DEFAULT 'failure',
+         catch_up TEXT NOT NULL DEFAULT 'none',
+         next_at TEXT,
+         last_run_at TEXT,
+         failures INTEGER NOT NULL DEFAULT 0,
+         origin TEXT NOT NULL,
+         workspace_id TEXT,
+         created_at TEXT NOT NULL,
+         updated_at TEXT NOT NULL
+       );
+
+CREATE UNIQUE INDEX tasks_name ON tasks(lower(name));
+
+CREATE TABLE task_runs (
+         id TEXT PRIMARY KEY,
+         task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+         trigger TEXT NOT NULL,
+         due_at TEXT NOT NULL,
+         started_at TEXT NOT NULL,
+         ended_at TEXT,
+         status TEXT NOT NULL,
+         session_id TEXT,
+         exit_code INTEGER,
+         log_path TEXT,
+         summary TEXT NOT NULL DEFAULT '',
+         denials TEXT NOT NULL DEFAULT '[]'
+       );
+
+CREATE INDEX task_runs_task ON task_runs(task_id, started_at);
+
+-- 内部应用（docs/model/apps.md §2）：内容与自述在 ysHome 的 apps/<名>/，库里只有登记、转发端口与来源。
+CREATE TABLE apps (
+         name TEXT PRIMARY KEY,
+         kind TEXT NOT NULL,
+         local_port INTEGER NOT NULL UNIQUE,
+         enabled INTEGER NOT NULL DEFAULT 1,
+         origin TEXT NOT NULL,
+         created_at TEXT NOT NULL
        );
 
 INSERT INTO meta (key, value) VALUES ('session_seq', '0');

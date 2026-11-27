@@ -102,7 +102,7 @@ describe("browser_exec", () => {
       await h.run("browser_exec", { pageId, script: "alert(1)" }),
     );
     expect(out.split("\n")[0]).toBe(
-      "EXEC: （页面在等对话框） | https://example.com/a",
+      "EXEC: (page is waiting on a dialog) | https://example.com/a",
     );
   });
 
@@ -112,7 +112,7 @@ describe("browser_exec", () => {
     const out = textOf(await h.run("browser_exec", { pageId, script: "1" }));
     expect(page.execScripts[0]).toEqual({ script: "1", ref: null });
     expect(out.split("\n")).toEqual([
-      "EXEC: （无标题） | https://example.com/a",
+      "EXEC: (untitled) | https://example.com/a",
       "RESULT: undefined",
     ]);
   });
@@ -154,7 +154,9 @@ describe("browser_exec", () => {
     expect(saved).toContain("{{@secret}}");
     expect(saved).not.toContain('"secret ');
     expect(out).toContain("more lines (400 lines total)");
-    expect(out).toContain("\nFULL RESULT: [attach_file] attachment:");
+    expect(out).toContain(
+      `\nFULL RESULT: [attach_file] host="ys" path="/attachments/`,
+    );
   });
 
   test("参数：script 必填、有 maxLength 20000、不带 intent", async () => {
@@ -162,9 +164,9 @@ describe("browser_exec", () => {
     const props = tool.parameters?.properties ?? {};
     expect(props.script).toMatchObject({ type: "string", maxLength: 20_000 });
     expect(props).not.toHaveProperty("intent");
-    expect(tool.description ?? "").toContain("不可信");
+    expect(tool.description ?? "").toContain("untrusted");
     expect(tool.description ?? "").toContain("THREW:");
-    expect(tool.description ?? "").toContain("30 秒");
+    expect(tool.description ?? "").toContain("30 seconds");
   });
 
   test("缺 script、script 不是字符串、超长、ref 格式不对都报错，不碰页面", async () => {
@@ -172,19 +174,19 @@ describe("browser_exec", () => {
     const { pageId, page } = await openViaTool(h);
     const before = page.calls.length;
     expect(await error(h.run("browser_exec", { pageId }))).toContain(
-      "script 必须是字符串",
+      "script must be a string",
     );
     expect(await error(h.run("browser_exec", { pageId, script: 1 }))).toContain(
-      "script 必须是字符串",
+      "script must be a string",
     );
     expect(
       await error(
         h.run("browser_exec", { pageId, script: "x".repeat(20_001) }),
       ),
-    ).toContain("script 最长 20000 字符");
+    ).toContain("script allows at most 20000 characters");
     expect(
       await error(h.run("browser_exec", { pageId, script: "x", ref: "zz" })),
-    ).toContain("ref 必须是最近一次快照里的元素编号");
+    ).toContain("ref must be an element id from the most recent snapshot");
     expect(page.calls).toHaveLength(before);
   });
 
@@ -211,7 +213,7 @@ describe("browser_exec", () => {
     const msg = await error(
       h.run("browser_exec", { pageId, script: "return 1" }),
     );
-    expect(msg).toContain("没有批准");
+    expect(msg).toContain("did not approve");
     expect(page.execScripts).toEqual([]);
   });
 

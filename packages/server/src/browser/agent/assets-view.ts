@@ -29,7 +29,7 @@ export interface SaveRow {
   reason?: string;
 }
 
-/** 一行资源：`#1 image image/png 70 B 40×40 alt「普通图」 http://host/a.png`。 */
+/** 一行资源：`#1 image image/png 70 B 40×40 alt"普通图" http://host/a.png`。 */
 function assetLine(n: number, a: PageAsset): string {
   const mime = a.mime === "" ? "-" : a.mime;
   const size = a.size === null ? "-" : sizeText(a.size);
@@ -38,7 +38,7 @@ function assetLine(n: number, a: PageAsset): string {
     a.width === undefined || a.height === undefined
       ? "-"
       : `${a.width}×${a.height}`;
-  const alt = a.alt === undefined || a.alt === "" ? "" : ` alt「${a.alt}」`;
+  const alt = a.alt === undefined || a.alt === "" ? "" : ` alt"${a.alt}"`;
   const where = a.frame === "sub" ? " [iframe]" : "";
   return `#${n} ${a.type} ${mime} ${size} ${dims}${alt} ${describeSrc(a.url)}${where}`;
 }

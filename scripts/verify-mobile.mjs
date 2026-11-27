@@ -347,14 +347,18 @@ async function main() {
     );
     await sleep(400);
     await shot("5-status");
-    // 说明是伪元素生成的内容，不在 innerText 里
-    const sheetNote = await page
-      .locator(".u-sheet-body")
-      .evaluate((el) => getComputedStyle(el, "::before").content);
+    // 内置技能每个会话都加载：抽屉里至少有「已加载能力」，并且撑满抽屉宽度（不是桌面右栏的 232）
+    const sheetBox = await page.locator(".u-sheet-body").evaluate((el) => ({
+      body: el.getBoundingClientRect().width,
+      panel: el.querySelector(".ch-status")?.getBoundingClientRect().width,
+      text: el.textContent,
+    }));
     check(
-      "状态抽屉没有内容时不是空白，有一句说明",
-      sheetNote.includes("目前没有"),
-      sheetNote,
+      "状态抽屉里有「已加载能力」，宽度撑满",
+      sheetBox.text.includes("已加载能力") &&
+        sheetBox.panel !== undefined &&
+        sheetBox.panel >= sheetBox.body - 16,
+      JSON.stringify(sheetBox),
     );
     await page.goBack();
     await sleep(400);

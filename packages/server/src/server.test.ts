@@ -149,7 +149,7 @@ describe("静态托管（R6）", () => {
     expect(await res.text()).toContain("PLACEHOLDER-INDEX");
   });
 
-  test.each(["/settings", "/settings/providers"])(
+  test.each(["/settings", "/settings/providers", "/apps", "/apps/tasks"])(
     "前端路由 %s 刷新时返回 index.html",
     async (p) => {
       const { url } = await launch();

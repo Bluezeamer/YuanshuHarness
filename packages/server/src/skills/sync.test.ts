@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +27,12 @@ import { type Db, openDatabase } from "../store/db.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import type { SkillMeta, SkillScope } from "../store/skills.js";
 import { hashFiles, SKILL_FILE, type SkillFile } from "./spec.js";
-import { type SyncInput, syncSkills } from "./sync.js";
+import {
+  needsCopy,
+  type SyncInput,
+  syncGlobalCopies,
+  syncSkills,
+} from "./sync.js";
 
 const md = (name: string, body = "正文") =>
   `---\nname: ${name}\ndescription: 测试 ${name}\n---\n\n${body}\n`;
@@ -81,6 +87,19 @@ function behaviors(make: () => Promise<ExecEnv>) {
     );
     const [again] = await syncSkills(env, ws, [i]);
     expect(again).toMatchObject({ status: "unchanged", dir: at("alpha") });
+  });
+
+  test("脚本的可执行位带到环境里", async () => {
+    const i = input("exec");
+    i.files.push({
+      path: "scripts/run.sh",
+      content: Buffer.from("echo hi\n"),
+      mode: 0o755,
+    });
+    i.meta.hash = hashFiles(i.files);
+    await syncSkills(env, ws, [i]);
+    expect(statSync(at("exec", "scripts/run.sh")).mode & 0o777).toBe(0o755);
+    expect(statSync(at("exec", SKILL_FILE)).mode & 0o111).toBe(0);
   });
 
   test("库更新后覆盖，库里删掉的文件也从环境清掉", async () => {
@@ -140,25 +159,6 @@ function behaviors(make: () => Promise<ExecEnv>) {
 describe("同步到本机环境", () => {
   behaviors(async () => new LocalEnv());
 
-  test("全局 skill 写到用户目录的命名空间里", async () => {
-    const home = mkdtempSync(path.join(tmpdir(), "yuanshu-home-"));
-    const real = process.env.HOME;
-    process.env.HOME = home;
-    try {
-      const ws = mkdtempSync(path.join(tmpdir(), "yuanshu-ws-"));
-      const [r] = await syncSkills(new LocalEnv(), ws, [
-        input("glob", {}, undefined, "global"),
-      ]);
-      expect(r?.dir).toBe(path.join(home, ".agents/skills/yuanshu/glob"));
-      expect(existsSync(path.join(r?.dir ?? "", SKILL_FILE))).toBe(true);
-      rmSync(ws, { recursive: true, force: true });
-    } finally {
-      if (real === undefined) delete process.env.HOME;
-      else process.env.HOME = real;
-      rmSync(home, { recursive: true, force: true });
-    }
-  });
-
   test("环境不可用时全部标 failed，不抛出", async () => {
     class Broken {
       readonly id = "broken";
@@ -170,6 +170,103 @@ describe("同步到本机环境", () => {
     }
     const out = await syncSkills(new Broken() as never, "/tmp", [input("x")]);
     expect(out).toMatchObject([{ name: "x", status: "failed", dir: null }]);
+    expect(out[0]?.message).toContain("连接失败");
+  });
+});
+
+// home 指到临时目录的本机环境：全局技能的副本落在 <home>/.ys/skills 下
+class HomeEnv extends LocalEnv {
+  constructor(private readonly home: string) {
+    super();
+  }
+  override homedir = async () => this.home;
+}
+
+describe("全局技能在主机上的副本", () => {
+  let home: string;
+  let env: HomeEnv;
+  beforeEach(() => {
+    home = mkdtempSync(path.join(tmpdir(), "yuanshu-home-"));
+    env = new HomeEnv(home);
+  });
+  afterEach(() => rmSync(home, { recursive: true, force: true }));
+  const copy = (name: string, ...rest: string[]) =>
+    path.join(home, ".ys/skills", name, ...rest);
+  const withScript = (name: string, body = "echo hi\n"): SyncInput => {
+    const i = input(name, {}, undefined, "global");
+    i.files.push({
+      path: "bin/run.sh",
+      content: Buffer.from(body),
+      mode: 0o755,
+    });
+    i.meta.hash = hashFiles(i.files);
+    return i;
+  };
+
+  test("needsCopy：清单里有非 Markdown 文件才要副本", () => {
+    expect(needsCopy([{ path: "SKILL.md" }, { path: "ref/a.MD" }])).toBe(false);
+    expect(needsCopy([{ path: "SKILL.md" }, { path: "run.sh" }])).toBe(true);
+    expect(needsCopy([{ path: "SKILL.md" }, { path: "ref/a.json" }])).toBe(
+      true,
+    );
+  });
+
+  test("写到 ~/.ys/skills/<名字>，带可执行位；条目的目录是 ys 上的路径", async () => {
+    const [r] = await syncGlobalCopies(env, [withScript("glob")]);
+    expect(r).toMatchObject({
+      name: "glob",
+      scope: "global",
+      status: "added",
+      dir: "/skills/glob",
+    });
+    expect(statSync(copy("glob", "bin/run.sh")).mode & 0o777).toBe(0o755);
+    expect(existsSync(copy("glob", SKILL_FILE))).toBe(true);
+    // 再同步：没变就跳过；内容变了整目录重写
+    const [again] = await syncGlobalCopies(env, [withScript("glob")]);
+    expect(again?.status).toBe("unchanged");
+    const [changed] = await syncGlobalCopies(env, [
+      withScript("glob", "echo changed\n"),
+    ]);
+    expect(changed?.status).toBe("updated");
+    expect(readFileSync(copy("glob", "bin/run.sh"), "utf8")).toBe(
+      "echo changed\n",
+    );
+  });
+
+  test("只改了可执行位也算变化，副本跟着更新", async () => {
+    await syncGlobalCopies(env, [withScript("bit")]);
+    const i = withScript("bit");
+    const f = i.files.find((x) => x.path === "bin/run.sh");
+    if (f) f.mode = 0o644;
+    i.meta.hash = hashFiles(i.files);
+    const [r] = await syncGlobalCopies(env, [i]);
+    expect(r?.status).toBe("updated");
+    expect(statSync(copy("bit", "bin/run.sh")).mode & 0o111).toBe(0);
+  });
+
+  test("同名目录不是同步产物：不覆盖，状态 conflict，技能照样可读（目录仍是 ys 路径）", async () => {
+    mkdirSync(copy("mine"), { recursive: true });
+    writeFileSync(copy("mine", "keep.txt"), "keep");
+    const [r] = await syncGlobalCopies(env, [withScript("mine")]);
+    expect(r).toMatchObject({ status: "conflict", dir: "/skills/mine" });
+    expect(readFileSync(copy("mine", "keep.txt"), "utf8")).toBe("keep");
+  });
+
+  test("环境不可用：每项 failed、目录仍是 ys 路径，不抛出", async () => {
+    class Broken {
+      readonly id = "broken";
+      readonly kind = "ssh" as const;
+      readonly os = "posix" as const;
+      homedir(): Promise<string> {
+        return Promise.reject(new Error("连接失败"));
+      }
+    }
+    const out = await syncGlobalCopies(new Broken() as never, [
+      withScript("x"),
+    ]);
+    expect(out).toMatchObject([
+      { name: "x", status: "failed", dir: "/skills/x" },
+    ]);
     expect(out[0]?.message).toContain("连接失败");
   });
 });

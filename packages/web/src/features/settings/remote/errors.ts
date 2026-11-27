@@ -11,6 +11,9 @@ export interface ActionError {
 // 服务端校验与冲突码 → 可读提示。码是稳定契约，文案在这里统一。
 const CODE_TEXT: Record<string, string> = {
   invalid_label: "名称不能为空，最多 64 个字符",
+  unaddressable_label: "名称不能包含空格、冒号和斜杠（agent 要用它写主机地址）",
+  reserved_label:
+    "这个名称是系统保留的（local、server、attachment、collab），换一个",
   invalid_host: "主机名或 IP 无效：不能为空，最多 253 个字符",
   invalid_user: "登录用户无效：不能为空，最多 64 个字符",
   invalid_port: "端口必须是 1–65535 的整数",

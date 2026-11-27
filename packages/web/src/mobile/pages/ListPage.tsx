@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { loadToken } from "../../api/http";
 import { createSessionWithConfig } from "../../api/sessionConfig";
 import { patchLibrarySession, sessionAction } from "../../api/sessionLibrary";
+import { useTasksAttention } from "../../features/apps/tasks/attention";
 import { useNow } from "../../features/chat/status/useNow";
 import {
   useCurrentWorkspace,
@@ -20,6 +21,8 @@ import {
 } from "../../ui";
 import {
   ArchiveIcon,
+  BlocksIcon,
+  ClockIcon,
   PinIcon,
   PlusIcon,
   SlidersIcon,
@@ -138,6 +141,7 @@ function RowSheet({ sid }: { sid: string }) {
 export function ListPage() {
   const nav = useNav();
   const route = useRoute();
+  const tasksAttention = useTasksAttention();
   const workspaces = useLibraryState((s) => s.workspaces);
   const groups = useLibraryState((s) => s.groups);
   const sessions = useLibraryState((s) => s.sessions);
@@ -202,6 +206,23 @@ export function ListPage() {
         end={
           <>
             <IconButton label="新建会话" icon={<PlusIcon />} onClick={onNew} />
+            <IconButton
+              label="应用"
+              icon={<BlocksIcon />}
+              onClick={() => nav.push({ name: "apps" })}
+            />
+            <IconButton
+              label="定时任务"
+              icon={
+                <span className="m-ico">
+                  <ClockIcon />
+                  {tasksAttention && (
+                    <Dot tone="warn" size="sm" label="有没看过的失败运行" />
+                  )}
+                </span>
+              }
+              onClick={() => nav.push({ name: "tasks" })}
+            />
             <IconButton
               label="设置"
               icon={<SlidersIcon />}

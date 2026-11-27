@@ -265,14 +265,14 @@ test("上传期间在共用作业卡片里显示进度，结束后变成结果�
   dropFiles(listOf(fmOf("server")), { "slow.txt": "zz" });
 
   // 与主机间互传共用同一套作业卡片（.ws-xfer），不再另造进度组件
-  await screen.findByText("上传到 Server");
+  await screen.findByText("上传到 local");
   expect(screen.getByText(/0\/1 个文件|1\/1 个文件/)).toBeTruthy();
   expect(screen.getByRole("progressbar", { name: "进度" })).toBeTruthy();
   world.uploadGate = null;
   release();
   // 传完先变成结果卡片，随后自动收起，不留一条常驻的假状态
-  await screen.findByText("已上传到 Server");
-  await waitFor(() => expect(screen.queryByText("已上传到 Server")).toBeNull());
+  await screen.findByText("已上传到 local");
+  await waitFor(() => expect(screen.queryByText("已上传到 local")).toBeNull());
   expect(world.has("local", "/w/slow.txt")).toBe(true);
 });
 
@@ -302,5 +302,5 @@ test("并发上传：多个文件同时在飞，不是逐个等", async () => {
   await waitFor(() => expect(world.uploading).toBeGreaterThan(1));
   world.uploadGate = null;
   release();
-  await screen.findByText(/已上传到 Server/);
+  await screen.findByText(/已上传到 local/);
 });

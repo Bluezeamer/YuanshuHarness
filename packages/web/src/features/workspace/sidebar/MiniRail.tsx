@@ -101,6 +101,12 @@ export function MiniRail({
         <Button variant="ghost" size="sm" onClick={c.openSettings}>
           设置
         </Button>
+        <Button variant="ghost" size="sm" onClick={c.openApps}>
+          应用
+          {c.appsAttention && (
+            <Dot tone="warn" size="sm" label="有没看过的失败运行" />
+          )}
+        </Button>
       </footer>
     </aside>
   );

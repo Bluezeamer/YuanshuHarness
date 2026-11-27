@@ -13,6 +13,7 @@
 | 监听地址 | `--host` | `YUANSHU_HOST` | `127.0.0.1` |
 | 监听端口 | `--port` | `YUANSHU_PORT` | `7420` |
 | 数据目录 | `--data-dir` | `YUANSHU_DATA_DIR` | `~/.yuanshu` |
+| 配置目录（ysHome：全局约定、技能、MCP 登记等你和 agent 创作与配置的文件） | 无 | `YS_HOME` | `~/.ys` |
 | 访问令牌 | `--token` | `YUANSHU_TOKEN` | 无（仅回环监听时可不设） |
 | 允许的来源网段 | `--allow-cidr`（逗号分隔） | `YUANSHU_ALLOW_CIDR` | 不限制 |
 | 额外放行的页面来源 | `--trusted-origin`（逗号分隔，形如 `https://ys.example.com`） | `YUANSHU_TRUSTED_ORIGINS` | 无 |
@@ -30,7 +31,7 @@
 
 ## Docker
 
-镜像尚未发布，需要在仓库根目录本地构建：`docker build -t yuanshu .`。镜像以 `node` 用户（uid 1000）运行，数据目录固定为 `/data`，监听 `0.0.0.0:7420`。
+镜像尚未发布，需要在仓库根目录本地构建：`docker build -t yuanshu .`。镜像以 `node` 用户（uid 1000）运行，数据目录固定为 `/data`、配置目录固定为 `/data/ys`（都在数据卷上，备份与迁移只拷 `/data` 一个卷），监听 `0.0.0.0:7420`。
 
 ```bash
 docker run -d --name yuanshu -p 7420:7420 -e YUANSHU_TOKEN -v yuanshu-data:/data yuanshu

@@ -57,7 +57,8 @@ export class RequestJars {
       const deny = res.headers()["x-yuanshu-deny"];
       if (deny !== undefined) return { ok: false, reason: denyText(deny) };
       const bytes = await res.body().catch(() => null);
-      if (bytes === null) return { ok: false, reason: "读取响应内容失败" };
+      if (bytes === null)
+        return { ok: false, reason: "Failed to read the response body" };
       const headers = (await res.headersArray()).map((h): [string, string] => [
         h.name.toLowerCase(),
         h.value,
@@ -97,7 +98,7 @@ export class RequestJars {
     if (existing !== undefined) return existing;
     if (this.identities.size >= IDENTITY_MAX)
       throw new Error(
-        `最多 ${IDENTITY_MAX} 个命名身份：换一个已有的名字，或不用 identity`,
+        `At most ${IDENTITY_MAX} named identities: use an existing name, or omit identity`,
       );
     const api = await httpClient.newContext({
       proxy: this.proxy,

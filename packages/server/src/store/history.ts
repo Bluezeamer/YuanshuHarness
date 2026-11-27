@@ -4,6 +4,7 @@ import {
   sessionEntryToContextMessages,
 } from "@earendil-works/pi-coding-agent";
 import type { JobSnapshot } from "../job/messages.js";
+import type { ScheduleNotice } from "../schedule/types.js";
 import type { AttachmentRef } from "../session/attachments.js";
 import { splitAttachmentMarkers } from "../session/attachments.js";
 import {
@@ -91,9 +92,22 @@ const noticeGoal = (e: Entry): GoalNotice | undefined => {
   return asRecord(asRecord(e.data)?.goal) as GoalNotice | undefined;
 };
 
+// 定时唤醒卡片：注入的消息是 custom_message（进模型上下文），卡片数据在 details。
+const noticeSchedule = (e: Entry): ScheduleNotice | undefined => {
+  if (e.type !== "custom_message" || e.customType !== "yuanshu.schedule")
+    return undefined;
+  return asRecord(asRecord(e.details)?.schedule) as ScheduleNotice | undefined;
+};
+
 export type NoticeInfo =
   | { afterIndex: number; ts?: string; kind: "job"; job: JobSnapshot }
-  | { afterIndex: number; ts?: string; kind: "goal"; goal: GoalNotice };
+  | { afterIndex: number; ts?: string; kind: "goal"; goal: GoalNotice }
+  | {
+      afterIndex: number;
+      ts?: string;
+      kind: "schedule";
+      schedule: ScheduleNotice;
+    };
 
 // 当前分支上的卡片锚点（界面按 afterIndex 在对话流里插入）；两种持久化形态都认。
 export function projectNotices(path: Entry[]): NoticeInfo[] {
@@ -103,8 +117,11 @@ export function projectNotices(path: Entry[]): NoticeInfo[] {
     const ts = e.timestamp ? { ts: e.timestamp } : {};
     const job = noticeJob(e);
     const goal = job ? undefined : noticeGoal(e);
+    const schedule = job || goal ? undefined : noticeSchedule(e);
     if (job) out.push({ afterIndex: count, ...ts, kind: "job", job });
     else if (goal) out.push({ afterIndex: count, ...ts, kind: "goal", goal });
+    else if (schedule)
+      out.push({ afterIndex: count, ...ts, kind: "schedule", schedule });
     if (projected(e)) count += 1;
   }
   return out;

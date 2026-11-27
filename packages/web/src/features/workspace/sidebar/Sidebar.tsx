@@ -240,11 +240,17 @@ export function Sidebar({
           <Button variant="ghost" size="sm" onClick={c.openSettings}>
             设置
           </Button>
+          <Button variant="ghost" size="sm" onClick={c.openApps}>
+            应用
+            {c.appsAttention && (
+              <Dot tone="warn" size="sm" label="有没看过的失败运行" />
+            )}
+          </Button>
           <Button variant="ghost" size="sm" onClick={c.openOverview}>
             总览
             <span className="t-mono"> {liveCount}</span>
           </Button>
-          <span className="rl-host t-aux">本机</span>
+          <span className="rl-host t-aux">server</span>
         </div>
       </footer>
 

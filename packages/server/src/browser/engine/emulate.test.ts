@@ -303,17 +303,17 @@ describe("Emulation", () => {
   test("校验：cpuSlowdown < 1、throttle 里有负数或非有限数", async () => {
     const { emu, sent } = make();
     await expect(emu.apply({ cpuSlowdown: 0.5 })).rejects.toThrow(
-      "cpuSlowdown 必须 ≥ 1",
+      "cpuSlowdown must be >= 1",
     );
     await expect(emu.apply({ throttle: { latencyMs: -1 } })).rejects.toThrow(
-      "latencyMs 必须是 ≥ 0 的有限数",
+      "latencyMs must be a finite number >= 0",
     );
     await expect(
       emu.apply({ throttle: { downloadKbps: Number.NaN } }),
-    ).rejects.toThrow("downloadKbps 必须是 ≥ 0 的有限数");
+    ).rejects.toThrow("downloadKbps must be a finite number >= 0");
     await expect(
       emu.apply({ throttle: { uploadKbps: Number.POSITIVE_INFINITY } }),
-    ).rejects.toThrow("uploadKbps 必须是 ≥ 0 的有限数");
+    ).rejects.toThrow("uploadKbps must be a finite number >= 0");
     expect(sent).toEqual([]);
   });
 });

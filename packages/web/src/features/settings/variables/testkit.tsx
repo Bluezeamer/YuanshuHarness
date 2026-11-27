@@ -130,7 +130,7 @@ const ws = (id: string, name: string, path: string, archived = false) => ({
 });
 
 export const seedConnections = () => ({
-  server: { host: "server", environmentId: "local", label: "本机" },
+  server: { host: "server", environmentId: "local", label: "server" },
   connections: [
     {
       id: "prod-gpu",

@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import {
   type PackageInfo,
   ResolveError,
@@ -16,7 +17,7 @@ import { McpRuntime } from "../mcp/runtime.js";
 import { CapabilityStore } from "../store/capabilities.js";
 import { type Db, openDatabase } from "../store/db.js";
 import { DirectoryStore } from "../store/directories.js";
-import { type McpConfig, McpStore } from "../store/mcp.js";
+import type { McpConfig, McpStore } from "../store/mcp.js";
 import { PromptPresetStore } from "../store/prompt-presets.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { WorkspaceStore } from "../store/workspaces.js";
@@ -53,7 +54,7 @@ const resolver: VersionResolver = {
 beforeEach(async () => {
   dir = mkdtempSync(path.join(tmpdir(), "yuanshu-mcp-v2-"));
   db = openDatabase(dir);
-  mcp = new McpStore(db);
+  mcp = testMcpStore(db);
   secrets = new SecretStore(db, loadMasterKey(dir));
   capabilities = new CapabilityStore(db);
   presets = new PromptPresetStore(db);

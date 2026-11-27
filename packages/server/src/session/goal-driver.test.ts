@@ -121,14 +121,18 @@ describe("目标附件", () => {
     h.driver.create("看图", { attachments: files, images });
     await h.tick();
     expect(h.injected()[0]?.images).toEqual(images);
-    expect(h.injected()[0]?.text).toContain("[attach_file] attachment:");
+    expect(h.injected()[0]?.text).toContain(
+      '[attach_file] host="ys" path="/attachments/',
+    );
     expect(h.state.goal?.attachments).toEqual(files);
     expect(h.notes()[0]).toMatchObject({ notice: { files: ["a.png"] } });
 
     round(h);
     await h.tick();
     expect(h.injected()[1]?.images).toBeUndefined();
-    expect(h.injected()[1]?.text).toContain("[attach_file] attachment:");
+    expect(h.injected()[1]?.text).toContain(
+      '[attach_file] host="ys" path="/attachments/',
+    );
     await h.driver.pause();
   });
 
@@ -144,7 +148,9 @@ describe("目标附件", () => {
     h.driver.edit({ text: "换个说法" });
     await h.tick();
     expect(h.injected()[2]?.images).toBeUndefined();
-    expect(h.injected()[2]?.text).toContain("[attach_file] attachment:");
+    expect(h.injected()[2]?.text).toContain(
+      '[attach_file] host="ys" path="/attachments/',
+    );
     expect(h.state.goal?.attachments).toEqual(files);
 
     // 换附件：下一轮再带一次图

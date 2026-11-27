@@ -1,10 +1,11 @@
 // 标签类型的真实渲染器按需加载：终端、CodeMirror、画布、PDF 这些重依赖不进手机入口的主包，打开那一类标签页时才取。
-// 加载后注册进桌面同一份注册表（registerXxxTab 幂等）；浏览器标签不走注册表，手机用自己的只读画面页（BrowserPage）。
+// 加载后注册进桌面同一份注册表（registerXxxTab 幂等）；浏览器标签不走注册表，手机用自己的只读画面页（BrowserPage）；
+// 应用不嵌进标签页：手机上直接在新窗口打开（pages/AppsPage）。
 import { useEffect, useState } from "react";
 import type { TabType } from "../../features/workspace/model/types";
 import { getTabDef, type TabDef } from "../../features/workspace/tabs/registry";
 
-type Loadable = Exclude<TabType, "chat" | "web">;
+type Loadable = Exclude<TabType, "chat" | "web" | "app">;
 
 const LOADERS: Record<Loadable, () => Promise<void>> = {
   sub: () => import("../../features/chat/exec").then((m) => m.registerSubTab()),

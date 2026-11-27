@@ -250,7 +250,7 @@ test("不带 overwrite：目标已存在被拒，原文件不动、错误原样�
   ]);
   expect(readFileSync(path.join(b.dir, "b.txt"), "utf8")).toBe("old");
   expect(r.results[0]).toContain(
-    `目标已存在 1 个文件：${path.join(b.dir, "b.txt")}`,
+    `1 files already exist at the destination: ${path.join(b.dir, "b.txt")}`,
   );
   expect(transferAudit(r.audit)).toMatchObject([
     {
@@ -280,7 +280,9 @@ test("源不存在：报错给模型，审计记 src_missing", async () => {
   const r = await run([
     transfer(between({ from: "nope.txt", to: path.join(b.dir, "x.txt") })),
   ]);
-  expect(r.results[0]).toContain(`源不存在：${path.join(a.dir, "nope.txt")}`);
+  expect(r.results[0]).toContain(
+    `Source does not exist: ${path.join(a.dir, "nope.txt")}`,
+  );
   expect(existsSync(path.join(b.dir, "x.txt"))).toBe(false);
   expect(transferAudit(r.audit)).toMatchObject([
     { detail: { outcome: "src_missing" } },
@@ -340,7 +342,7 @@ test("规则档：拒绝审批则不写入；源端在源 directory 的 cwd 之�
   expect(r.prompts[0]?.body).toContain("Source needs approval");
   expect(r.prompts[0]?.body).not.toContain("Destination needs approval");
   expect(existsSync(path.join(a.dir, "x.txt"))).toBe(false);
-  expect(r.results[0]).toContain("用户拒绝了该操作");
+  expect(r.results[0]).toContain("The user denied this action");
 });
 
 test("两端都在 cwd 外：仍只弹一个审批；记住后记到归属目录（不属于任何登记目录 → 当前目录），再传不再弹", async () => {

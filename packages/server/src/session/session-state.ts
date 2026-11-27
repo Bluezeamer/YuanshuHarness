@@ -175,7 +175,7 @@ export class SessionStateHolder {
     if (!Array.isArray(raw) || raw.length > TODO_MAX)
       throw new StateError(
         "bad_request",
-        `todos 必须是不超过 ${TODO_MAX} 项的数组`,
+        `todos must be an array of at most ${TODO_MAX} items`,
       );
     this.s.todo = raw.map((r) => {
       const t = r as { content?: unknown; status?: unknown };
@@ -186,7 +186,7 @@ export class SessionStateHolder {
       )
         throw new StateError(
           "bad_request",
-          "每项需要非空的 content 和 status（pending / in_progress / completed）",
+          "each item needs a non-empty content and a status (pending / in_progress / completed)",
         );
       return {
         content: cut(t.content.trim(), TODO_CONTENT_MAX),
@@ -225,7 +225,7 @@ export function todoWriteExtension(
       name: "todo_write",
       label: "更新任务清单",
       description:
-        "维护本次工作的任务清单（整份替换）。多步骤任务开始前列出步骤，推进时更新状态；同一时刻只让一项处于 in_progress。",
+        "Maintain the todo list of this work (each call replaces the whole list). Before starting a multi-step task, list the steps, and update their status as you go; keep exactly one item in_progress at a time.",
       parameters: {
         type: "object",
         properties: {
@@ -256,7 +256,9 @@ export function todoWriteExtension(
         write(todos);
         const list = todos as Todo[];
         const done = list.filter((t) => t.status === "completed").length;
-        return text(`任务清单已更新：${list.length} 项，${done} 项已完成`);
+        return text(
+          `Todo list updated: ${list.length} items, ${done} completed`,
+        );
       },
     });
   };

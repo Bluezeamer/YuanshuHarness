@@ -11,8 +11,9 @@ import {
   installSkill,
   listSkills,
   lockSkill,
-  patchSkillScope,
+  patchSkill,
   readSkillFile,
+  type ScriptPolicy,
   type SkillFile,
   type SkillScope,
   type SkillVersions,
@@ -177,10 +178,13 @@ export function createSkillsStore(deps: StoreDeps = {}) {
         return v;
       }),
 
-    /** 详情页「设置」的保存：是否全局。接口返回的视图不带分发状态，改完整体刷新一次。 */
-    setScope: (name: string, scope: SkillScope) =>
+    /** 详情页「设置」的保存：是否全局、脚本是否自动放行。接口返回的视图不带分发状态，改完整体刷新一次。 */
+    saveSettings: (
+      name: string,
+      patch: { scope?: SkillScope; scripts?: ScriptPolicy },
+    ) =>
       write(async () => {
-        const v = await patchSkillScope(token(), name, scope);
+        const v = await patchSkill(token(), name, patch);
         put(v);
         await store.load();
         return v;

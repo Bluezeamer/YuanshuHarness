@@ -6,6 +6,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { CANVAS_DIR } from "../canvas/layout.js";
 import type { ExecEnv } from "../env/types.js";
+import { type YsGrant, ysAccessOf } from "../env/ys-map.js";
 import {
   DETAIL_STRING_MAX,
   type PromptResult,
@@ -13,21 +14,26 @@ import {
   withUserNote,
 } from "../session/prompts.js";
 import { TRANSFER_TOOL } from "../session/transfer-tool.js";
-import { COLLAB_ENV_ID } from "../store/environments.js";
+import {
+  COLLAB_ENV_ID,
+  LOCAL_ENV_ID,
+  YS_ENV_ID,
+} from "../store/environments.js";
 import { expiresAt, isExpired, type VariableMeta } from "../store/secrets.js";
 import type { NamedRun } from "../workflow/named.js";
 import {
   analyzeCommand,
-  isReadOnlyCommand,
+  commandSegments,
   isSudoWord,
-  normalizeCommand,
   operandsInside,
-  parseCommand,
   rememberable,
 } from "./bash.js";
+import type { CommandRule } from "./command-rules.js";
 import {
   type Access,
   type Action,
+  type CommandSegmentInfo,
+  commandRemember,
   type Decision,
   decide,
   type RememberRule,
@@ -43,6 +49,13 @@ import {
 import { bracedNames } from "./placeholders.js";
 import { INPUT_MAX as REVIEW_INPUT_MAX } from "./review.js";
 import {
+  type Appeal,
+  callKey,
+  type RunAppeals,
+  scheduledRefusal,
+} from "./scheduled.js";
+import { lookupScript, type ScriptEnv, type ScriptRef } from "./script.js";
+import {
   isRootShell,
   mentionsSudo,
   probeCommandLine,
@@ -56,6 +69,8 @@ import {
   type ToolPolicy,
 } from "./tool-matrix.js";
 import { effectiveTier, variableUses } from "./variables.js";
+import { ysGrantCard, ysWriteVerdict } from "./ys-gate.js";
+import { expandKnownVars, type YsHomeGuard, ysHomeGuard } from "./ys-home.js";
 
 const READ_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const WRITE_TOOLS = new Set(["edit", "write"]);
@@ -64,6 +79,9 @@ const COMMAND_TOOLS = new Set(["bash", "powershell"]);
 // 其余只动调用方自己名下的任务。todo_write 只写会话自己的任务清单。
 // browser_open 自己审批：要不要问取决于目标是公网、本工作区文件还是自起的服务，只有工具解析完才知道。
 // browser_upload 自己审批：卡片要写明文件与目标站点，目标站点取自页面此刻的真实地址，工具解析完才知道。
+// skill_install 自己审批：卡片要写明来源、版本、大小与是否含可执行内容，取回之后才知道。
+// app_register / app_create / app_delete 自己审批：登记的卡片要写明草稿位置、文件数与大小，新建的卡片要写明空壳与类型，删除的卡片要写明挂着的任务，检查做完才知道。app_restart 不在这里：它不审批，只重跑创建时已批准的命令，前提是本会话已有该应用的写授权（工具里查）。
+// task_create / task_update / task_delete / task_run 自己审批：卡片要写明触发与内容，一次性的自唤醒免批准，工具解析完才知道。
 const SELF_GATED = new Set<string>([
   "ask_user",
   "todo_write",
@@ -73,8 +91,17 @@ const SELF_GATED = new Set<string>([
   "update_goal",
   "browser_open",
   "browser_upload",
+  "skill_install",
+  "task_create",
+  "task_update",
+  "task_delete",
+  "task_run",
+  "app_register",
+  "app_create",
+  "app_delete",
   // 框架工具：自身放行，审批发生在 call_tool 包着的内层调用上。
   "call_tool",
+  "request_permission",
   "job_start",
   "job_list",
   "job_stop",
@@ -85,11 +112,12 @@ const SELF_GATED = new Set<string>([
 // 只改变工具落点的 directory 工具：无人值守时放行，可切换的范围由池限定在子会话的子集内。
 const DIRECTORY_TOOLS = new Set(["list_directories", "switch_directory"]);
 const SUMMARY_MAX = 300;
-// 附件区（虚拟主机 attachment）：只放行它根内的路径，不看档位、规则与敏感文件名；越界已在地址解析里报错。
-const ATTACHMENT_OUTSIDE = "Paths on the attachment host must stay inside it.";
-// 附件区对 agent 只读：写与改一律拒绝（任何档位），读与作为传输源照常。
-const ATTACHMENT_READONLY =
-  "The attachment host is read-only. Copy the file into a directory first (transfer_files), then change the copy.";
+// ys 主机：读一律放行（不看档位、规则与敏感文件名），写按子树判（ys-gate.ts）。
+// 指向 ys 之外的符号链接当不存在：越界的路径解析不出来。
+const YS_OUTSIDE =
+  "That path leaves ys (a symbolic link points outside it), so it cannot be used.";
+// 其他虚拟主机一律只读（不应出现；出现了就拒，不放行）。
+const VIRTUAL_READONLY = "This virtual host is read-only.";
 // 协作区（虚拟主机 collab）：同一棵树的会话都能读，子代理只写自己的子目录。
 const COLLAB_DENIED =
   "That path in the collab host is not yours to change. Subagents can write only under their own folder; everything in the tree can be read.";
@@ -100,10 +128,11 @@ const CANVAS_GUARDED =
 /** 自动审核结论；`ask` 表示降级给用户。 */
 export type ReviewVerdict =
   | { decision: "allow" }
-  | { decision: "ask"; reason?: string }
+  /** prefix：审核方建议的「以后不再问」前缀（未经校验，由 prefix.ts 把关）。 */
+  | { decision: "ask"; reason?: string; prefix?: string[] }
   | { decision: "deny"; reason: string };
 
-/** 硬拦截：不进档位与规则判定，也没有审批出口（附件区的路径护栏）。 */
+/** 硬拦截：不进档位与规则判定，也没有审批出口（虚拟主机的路径护栏）。 */
 export type Blocked = { verdict: "deny"; reason: string };
 
 /** 会话此刻所在的环境与工作目录；每次工具调用即时读取，切换 directory 立刻生效。 */
@@ -121,7 +150,10 @@ export interface DirectoryCtx {
   where: Where;
   /** 生效的档位（含会话配置与子会话上限）。 */
   tier: Tier;
-  rules: { path: { access: Access; value: string }[]; command: string[] };
+  rules: {
+    path: { access: Access; value: string }[];
+    command: readonly CommandRule[];
+  };
   /** 记住的规则落在这个 directory 上；子会话不产生新规则。 */
   addRule: (r: RememberRule) => void;
 }
@@ -168,6 +200,12 @@ export interface PermissionDeps {
     tool: string;
     summary: string;
     input: Record<string, unknown>;
+    /** 命令里要运行的脚本文件（审核方据内容判断，而不是只看命令行）。 */
+    scripts?: ScriptRef[];
+    /** 这个会话没有人能回答弹窗：`ask` 等于拒绝。 */
+    unattended?: boolean;
+    /** request_permission 带来的申诉文字（模型自己的陈述，不可信）。 */
+    appeal?: Appeal;
   }) => Promise<ReviewVerdict>;
   /**
    * 无人值守（subagent 子会话，ADR-0060）：没有弹窗通道。需要人工的动作（root shell、
@@ -175,13 +213,40 @@ export interface PermissionDeps {
    */
   unattended?: boolean;
   /**
+   * 定时运行（schedule.md §5）：无人值守的根会话。被拒的动作记进这份账，被拒消息说明能不能申诉。
+   * 每次调用即时读取：用户在会话里发话（转正）之后为 undefined，恢复弹窗。
+   */
+  run?: RunAppeals;
+  /**
    * 协作区（subagent.md §8）：同一棵树的会话都能读，子代理只写自己的子目录。
    * 只对虚拟主机 collab 上的目标生效，不看档位、不弹审批。
    */
   collab?: { allows: (access: "read" | "write", absPath: string) => boolean };
   /**
+   * ys 主机的写授权（本会话内、按子树；ys-gate.ts）：granted 查是否已授权，grant 记下一次授权。
+   * 缺省视为没有授权记录（每次写都要问；测试用）。
+   */
+  ys?: {
+    granted: (grant: YsGrant) => boolean;
+    grant: (grant: YsGrant) => void;
+    /** 应用是否已登记（未登记的应用不弹授权卡片，直接拒绝）；缺省视为都存在。 */
+    appExists?: (name: string) => boolean;
+    /** 放行了对某个应用的写：服务据此记下是哪个会话在改，去抖后提交。 */
+    appWritten?: (name: string) => void;
+  };
+  /** Server 本机上的 ysHome：文件工具不许直接碰它的真实路径，命令碰它（skills/ 之外、非只读）要人工批准。缺省不保护（测试用）。 */
+  ysHome?: string;
+  /**
+   * 全局技能的脚本（permission-rules.md §7）：dir 是 `$YS_SKILLS` 在这台主机上的值（分析命令前先展开），
+   * trusts 判断一个脚本是不是已安装、没被动过的技能脚本（是就免审批）。缺省没有技能脚本信任（测试用）。
+   */
+  skillScripts?: {
+    dir: (env: ExecEnv) => Promise<string | null>;
+    trusts: (env: ExecEnv, abs: string, sha256: string) => Promise<boolean>;
+  };
+  /**
    * 内置工具的出厂规则矩阵（当前生效值，cwd 内/外 × 放行/审批）；缺省按出厂默认。
-   * 「放行」不越过敏感路径、解释器前缀不可记住等不变式。
+   * 「放行」不越过敏感路径、解释器与包装器前缀不吃放行等不变式。
    */
   toolPolicy?: (tool: string) => ToolPolicy | null;
   /** MCP 工具的审批档（按服务一档，不分 cwd 内外）；tool 不是已注册的 MCP 工具时返回 null。 */
@@ -225,6 +290,17 @@ const clip = (s: string) =>
 const strOr = (v: unknown): string | undefined =>
   typeof v === "string" ? v : undefined;
 
+/** 「通过并记住」选项的文字：命令写明以后放行的范围，脚本写明内容被钉住。 */
+function rememberLabel(r: RememberRule): string {
+  if (r.kind !== "command") return "通过并记住";
+  // 前缀最多 16 个词、词长不限：选项只写个大概，完整内容在上面的命令块里
+  const joined = r.rule.prefix.join(" ");
+  const words = joined.length > 100 ? `${joined.slice(0, 100)}…` : joined;
+  return r.rule.sha256 === undefined
+    ? `通过，并且以后以 ${words} 开头的命令不再询问`
+    : `通过，并记住这个脚本（${words}；内容变了会重新询问）`;
+}
+
 /** 记住时的目录：目标是目录取自身，否则取父目录。 */
 async function dirOf(p: string, env: PathEnv): Promise<string> {
   if ((await env.stat(p).catch(() => null))?.isDirectory) return p;
@@ -236,29 +312,98 @@ async function classifyCommand(
   input: Record<string, unknown>,
   { env, cwd }: Where,
   // 用了隐私变量的命令不走只读白名单：`echo @tok | rev` 之类会把编码后的值带进输出。
-  extra: { usesVars: boolean; rootShell: boolean },
-): Promise<{ action: Action; summary: string; full: string }> {
+  extra: {
+    usesVars: boolean;
+    rootShell: boolean;
+    /** 本机 ysHome 的保护；只在 Server 本机的环境上给。 */
+    home: YsHomeGuard | null;
+    /** 命令里已知变量的值（`$YS_SKILLS`、本机的 `$YS_HOME`）：分析前先展开。 */
+    vars: Readonly<Record<string, string>>;
+    /** 这个脚本是不是受信的技能脚本。 */
+    skillScript: (abs: string, sha256: string) => Promise<boolean>;
+  },
+): Promise<{
+  action: Extract<Action, { kind: "command" }>;
+  summary: string;
+  full: string;
+  /** 命令里要运行的脚本文件（给审核方看）。 */
+  scripts: ScriptRef[];
+}> {
   const line = typeof input.command === "string" ? input.command : "";
-  const { words, opaque } = await analyzeCommand(line);
-  const segs = await parseCommand(line);
-  const operands = await operandsInside(line, cwd, env);
+  // 摘要、审计与卡片用原文；分析用展开了已知变量的文本（shell 执行时展开的就是这个值）
+  const text = expandKnownVars(line, extra.vars);
+  const { words, opaque, bareShells } = await analyzeCommand(text);
+  const parsed = await commandSegments(text);
+  const operands = await operandsInside(text, cwd, env);
+  // 接线给的 env 是真的 ExecEnv（PathEnv 只是判定用的窄视图）；每一段各查一次脚本文件。
+  const found = await Promise.all(
+    (parsed ?? []).map((s) =>
+      lookupScript(s.words, cwd, env as unknown as ScriptEnv),
+    ),
+  );
+  // 读不到的脚本、以及不带 -c 又不是脚本文件的 shell（标准输入、裸解释器）只交人工。
+  const unknownScript =
+    found.some((f) => f.kind === "unreadable") ||
+    bareShells.some((i) => found[i]?.kind !== "script");
+  const scripts = found.flatMap((f) => (f.kind === "script" ? [f.ref] : []));
+  // 非只读的命令碰到 ysHome 里受保护的路径：只交人工（ys-home.md §3）。
+  // 含重定向（`echo x > ~/.ys/AGENTS.md`）、子 shell 等解析不了的命令没有结构化的操作数，
+  // 把整行的词（与敏感名检查同一批）逐个当路径解析；解析不了的词（变量展开等）不处理。
+  const touched =
+    extra.home === null
+      ? []
+      : parsed !== null
+        ? operands.resolved
+        : (
+            await Promise.all(
+              [...new Set(words)].map((w) => resolveTarget(w, cwd, env)),
+            )
+          ).filter((p): p is string => p !== null);
+  const protectedHit =
+    extra.home !== null &&
+    !(parsed?.every((s) => s.readOnly) ?? false) &&
+    (await Promise.all(touched.map((p) => extra.home?.protects(p)))).some(
+      Boolean,
+    );
+  // 脚本在已安装技能的清单里、内容与库里一致：这一段免审批
+  const trusted = await Promise.all(
+    found.map(async (f) =>
+      f.kind === "script"
+        ? await extra.skillScript(f.ref.path, f.ref.sha256)
+        : false,
+    ),
+  );
+  const segments: CommandSegmentInfo[] | null = parsed
+    ? parsed.map((s, i) => {
+        const f = found[i];
+        // 只读白名单还要求这一段的路径操作数都在 cwd 内、没用隐私变量；出界的转规则外审批（可按规则记住）
+        const readOnly =
+          !extra.usesVars && s.readOnly && operands.segmentInside[i] === true;
+        if (f?.kind !== "script") return { words: s.words, readOnly };
+        return {
+          words: s.words.map((w, k) => (k === f.ref.at ? f.ref.path : w)),
+          readOnly,
+          script: { at: f.ref.at, sha256: f.ref.sha256 },
+          ...(trusted[i] ? { skillScript: true } : {}),
+        };
+      })
+    : null;
   return {
     summary: clip(line),
     full: line,
+    scripts,
     action: {
       kind: "command",
       line,
       words,
       resolved: operands.resolved,
       inside: operands.inside,
-      opaque,
-      // 只读白名单还要求路径操作数都在 cwd 内；出界的转规则外审批（可按原规则记住）
-      readOnly:
-        !extra.usesVars && operands.inside && (await isReadOnlyCommand(line)),
-      normalized: await normalizeCommand(line),
-      rememberable: await rememberable(line),
-      sudo: segs
-        ? segs.some((s) => s.some(isSudoWord))
+      opaque: opaque || unknownScript,
+      ...(protectedHit ? { protectedHit } : {}),
+      segments,
+      eligible: await rememberable(text),
+      sudo: parsed
+        ? parsed.some((s) => s.words.some(isSudoWord))
         : words.some(isSudoWord),
       ...(extra.rootShell ? { rootShell: true } : {}),
     },
@@ -309,7 +454,8 @@ async function judgeTarget(
       ? `${located.host}:/${pm.relative(cwd, p)}`
       : `${located.host}:${p}`;
   const fallback = located.shown;
-  // 两个虚拟主机的护栏都在 full 档放行之前判（不看档位）：附件区只读，协作区按会话所在的那棵树判读写。
+  // 虚拟主机的护栏都在 full 档放行之前判（不看档位）：协作区按会话所在的那棵树判读写，
+  // ys 的读写与越界在 ysGate 里判过。
   if (virtual) {
     const real = await resolveTarget(located.path, cwd, env);
     const shown = real === null ? fallback : shownOf(real);
@@ -323,20 +469,12 @@ async function judgeTarget(
           : { verdict: "deny", reason: COLLAB_DENIED },
       };
     }
-    if (access === "write")
-      return {
-        d: { verdict: "deny", reason: ATTACHMENT_READONLY },
-        shown: fallback,
-      };
-    if (ctx.tier === "full")
-      return { d: { verdict: "allow" }, shown: fallback };
-    // 只放行它自己根内的路径，不看规则与敏感文件名（越界已在 locate 里报错）。
-    const inside = real !== null && isInside(cwd, real, pm);
+    // ys：越界与读写授权在 ysGate 里判过，到这里一律放行
+    if (env.id === YS_ENV_ID)
+      return { shown: fallback, d: { verdict: "allow" } };
     return {
-      shown,
-      d: inside
-        ? { verdict: "allow" }
-        : { verdict: "deny", reason: ATTACHMENT_OUTSIDE },
+      d: { verdict: "deny", reason: VIRTUAL_READONLY },
+      shown: fallback,
     };
   }
   if (ctx.tier === "full") return { d: { verdict: "allow" }, shown: fallback };
@@ -396,6 +534,8 @@ function redact(
 }
 
 export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
+  // 本机 ysHome 的保护（缺省不保护）
+  const home = deps.ysHome ? ysHomeGuard(deps.ysHome) : null;
   // 审计失败不能改变裁决：这里是 fail-closed 路径，审计抛错不得变成拒绝。
   const note = (
     actor: "user" | "system",
@@ -432,24 +572,132 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
     } catch {}
   };
   // 无人值守的拒绝：记审计（拓扑上的被拒计数由此而来），并让模型把缺少的权限写进最终结果。
+  // 定时运行里的拒绝（schedule.md §5）：记进这次运行的账，并按能不能申诉告诉模型怎么办。
+  // review 有值表示审核方看过：能申诉（appealed 为真则这次本身就是申诉，终局）；没有值的是必须有人在场的动作。
+  const refuseScheduled = (
+    run: RunAppeals,
+    tool: string,
+    summary: string,
+    why: string,
+    review?: { key: string; appealed: boolean },
+  ) => {
+    const d = { tool, summary, reason: why };
+    if (review?.appealed) run.appealEnded(d, review.key, "denied");
+    else run.refused(d, review?.key);
+    const kind =
+      review === undefined
+        ? "final"
+        : review.appealed
+          ? "appealed"
+          : "appealable";
+    return { block: true as const, reason: scheduledRefusal(why, kind) };
+  };
   const denyUnattended = (
     tool: string,
     summary: string,
     why: string,
     environmentId?: string,
+    review?: { key: string; appealed: boolean },
   ) => {
     note("system", "deny", "unattended", tool, summary, why, environmentId);
+    const run = deps.run;
+    if (run) return refuseScheduled(run, tool, summary, why, review);
     return {
       block: true,
-      reason: `子会话没有人工审批通道，操作已拒绝（${why}）。请改用允许范围内的做法；确实需要这项权限时，不要重试，在最终结果里写明缺少什么，由父会话决定。`,
+      reason: `A subagent has no human approval channel, so the action was refused (${why}). Use an approach that stays within what is allowed; if this permission is really needed, do not retry: state in your final result what is missing, and let the session that dispatched you decide.`,
     };
   };
-  // 虚拟主机的写护栏：附件区一律只读，协作区交给 collabAllows 判（同树可读、只写自己那份）。
+  // 本机 ysHome 的真实路径不给文件工具直接碰（读写都拒，任何档位）：指回 ys，不留绕过校验与授权的路
+  // （docs/model/ys-home.md §3「真实路径上的保护」）。返回要 block 的结果；不相干时返回 null。
+  const homeDenied = async (
+    located: Located,
+    tool: string,
+  ): Promise<ToolCallEventResult | null> => {
+    if (!home || located.env.id !== LOCAL_ENV_ID) return null;
+    const at = await resolveTarget(
+      located.path,
+      located.ctx.where.cwd,
+      located.env,
+    );
+    if (at === null || !(await home.inside(at))) return null;
+    const why = await home.redirect(at);
+    note("system", "deny", "rule", tool, clip(located.shown), why);
+    return { block: true, reason: why };
+  };
+  // ys 主机的访问（docs/model/ys-home.md §3）：越界的路径拒绝；读放行；写则只读的部分拒绝、
+  // 可写的部分按子树要本会话授权一次。不看档位：全局配置的改动影响所有会话。
+  // 返回要 block 的结果；放行时返回 null。
+  const ysGate = async (
+    located: Located,
+    tool: string,
+    access: Access,
+  ): Promise<ToolCallEventResult | null> => {
+    if (located.env.id !== YS_ENV_ID) return null;
+    const summary = clip(located.shown);
+    const real = await resolveTarget(
+      located.path,
+      located.ctx.where.cwd,
+      located.env,
+    );
+    const deny = (why: string) => {
+      note("system", "deny", "rule", tool, summary, why);
+      return { block: true as const, reason: why };
+    };
+    if (real === null) return deny(YS_OUTSIDE);
+    if (access === "read") return null;
+    const v = ysWriteVerdict(real, {
+      granted: (g) => deps.ys?.granted(g) ?? false,
+      unattended: deps.unattended === true,
+      ...(deps.ys?.appExists ? { appExists: deps.ys.appExists } : {}),
+    });
+    const written = () => {
+      const g = ysAccessOf(real);
+      if (g.kind === "grant" && g.grant.startsWith("app:"))
+        deps.ys?.appWritten?.(g.grant.slice("app:".length));
+    };
+    if (v.verdict === "allow") {
+      written();
+      return null;
+    }
+    if (v.verdict === "deny")
+      return v.unattended
+        ? denyUnattended(tool, summary, v.reason)
+        : deny(v.reason);
+    const r = await deps.ask(ysGrantCard(v.grant, tool, located.shown));
+    if (r.outcome === "timeout") {
+      note("system", "deny", "timeout", tool, summary);
+      return {
+        block: true,
+        reason: "The approval timed out, so it was refused",
+      };
+    }
+    if (r.outcome === "cancelled") {
+      note("system", "deny", "cancelled", tool, summary);
+      return {
+        block: true,
+        reason: "The approval was cancelled, so it was refused",
+      };
+    }
+    if (r.optionId === "allow") {
+      deps.ys?.grant(v.grant);
+      note("user", "allow", "user", tool, summary);
+      written();
+      return null;
+    }
+    note("user", "deny", "user", tool, summary);
+    return {
+      block: true,
+      reason: withUserNote("The user denied this action", r),
+    };
+  };
+  // 虚拟主机的写护栏：协作区交给 collabAllows 判（同树可读、只写自己那份），其余（ys 除外）一律只读。
   // 返回要 block 的结果；放行时返回 null。
   const virtualWriteDenied = async (
     located: Located,
     tool: string,
   ): Promise<ToolCallEventResult | null> => {
+    // ys 在这之前已经由 ysGate 判过
+    if (located.env.id === YS_ENV_ID) return null;
     if (located.env.id !== COLLAB_ENV_ID) {
       note(
         "system",
@@ -457,9 +705,9 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
         "rule",
         tool,
         clip(located.shown),
-        ATTACHMENT_READONLY,
+        VIRTUAL_READONLY,
       );
-      return { block: true, reason: ATTACHMENT_READONLY };
+      return { block: true, reason: VIRTUAL_READONLY };
     }
     if (!deps.collab) return { block: true, reason: COLLAB_DENIED };
     const real = await resolveTarget(
@@ -515,6 +763,16 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
             : "Transfer endpoints could not be resolved.",
       };
     }
+    // ysHome 的真实路径与 ys 的读写判定（授权卡片、拒绝）先于两端的常规判定；通过后 judgeTarget 对 ys 一律放行
+    for (const [at, access] of [
+      [src, "read"],
+      [dst, "write"],
+    ] as const) {
+      const blocked =
+        (await homeDenied(at, TRANSFER_TOOL)) ??
+        (await ysGate(at, TRANSFER_TOOL, access));
+      if (blocked) return blocked;
+    }
     const side = async (
       label: string,
       verb: string,
@@ -550,7 +808,7 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
       ({ s }) => `${s.label} needs approval: ${s.verb} ${at(s)}`,
     );
     if (deps.unattended)
-      return denyUnattended(TRANSFER_TOOL, summary, notes.join("；"));
+      return denyUnattended(TRANSFER_TOOL, summary, notes.join("; "));
     // 弹窗展示有上限：看不全的内容不让批准
     if (full.length > DETAIL_STRING_MAX) {
       note(
@@ -563,7 +821,7 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
       );
       return {
         block: true,
-        reason: `路径过长，超过 ${DETAIL_STRING_MAX} 个字符，无法完整展示给用户审批。请换更短的路径。`,
+        reason: `The path is longer than ${DETAIL_STRING_MAX} characters, so it cannot be shown to the user in full for approval. Use a shorter path.`,
       };
     }
     // 要审批的每一端都有可记住的规则才提供「记住」，各记到各自的 directory
@@ -582,11 +840,17 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
     });
     if (r.outcome === "timeout") {
       note("system", "deny", "timeout", TRANSFER_TOOL, summary);
-      return { block: true, reason: "审批超时，已拒绝" };
+      return {
+        block: true,
+        reason: "The approval timed out, so it was refused",
+      };
     }
     if (r.outcome === "cancelled") {
       note("system", "deny", "cancelled", TRANSFER_TOOL, summary);
-      return { block: true, reason: "审批已取消，已拒绝" };
+      return {
+        block: true,
+        reason: "The approval was cancelled, so it was refused",
+      };
     }
     if (r.optionId === "remember" && canRemember) {
       for (const { s, remember } of asks) if (remember) s.ctx.addRule(remember);
@@ -595,7 +859,10 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
       note("user", "allow", "user", TRANSFER_TOOL, summary);
     } else {
       note("user", "deny", "user", TRANSFER_TOOL, summary);
-      return { block: true, reason: withUserNote("用户拒绝了该操作", r) };
+      return {
+        block: true,
+        reason: withUserNote("The user denied this action", r),
+      };
     }
   };
   // 单开关工具的当前策略；非单开关工具返回 null。deps.toolPolicy 缺省（测试）时按出厂值。
@@ -627,11 +894,17 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
     });
     if (r.outcome === "timeout") {
       note("system", "deny", "timeout", "switch_mode", summary);
-      return { block: true, reason: "审批超时，已拒绝" };
+      return {
+        block: true,
+        reason: "The approval timed out, so it was refused",
+      };
     }
     if (r.outcome === "cancelled") {
       note("system", "deny", "cancelled", "switch_mode", summary);
-      return { block: true, reason: "审批已取消，已拒绝" };
+      return {
+        block: true,
+        reason: "The approval was cancelled, so it was refused",
+      };
     }
     if (r.optionId === "allow") {
       note("user", "allow", "user", "switch_mode", summary);
@@ -640,7 +913,7 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
     note("user", "deny", "user", "switch_mode", summary);
     return {
       block: true,
-      reason: withUserNote("用户拒绝了切换模式", r),
+      reason: withUserNote("The user denied the mode switch", r),
     };
   };
   // workflow_run：一次运行可能启动几十到上千个模型会话，数量由脚本决定、事前估不出来，
@@ -693,7 +966,11 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
     const full =
       argsJson === "" ? script : `${script}\n\n--- args ---\n${argsJson}`;
     if (deps.unattended)
-      return denyUnattended("workflow_run", summary, "运行工作流需要人工批准");
+      return denyUnattended(
+        "workflow_run",
+        summary,
+        "running a workflow needs a human approval",
+      );
     if (full.length > DETAIL_STRING_MAX) {
       note(
         "system",
@@ -705,23 +982,24 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
       );
       return {
         block: true,
-        reason: `脚本过长无法完整展示审批：脚本只做编排，请把大块数据写进文件、在 args 里传路径（展示上限 ${DETAIL_STRING_MAX} 个字符）。`,
+        reason: `The script is too long to be shown for approval in full: a script only orchestrates, so write bulk data into files and pass their paths in args (the display limit is ${DETAIL_STRING_MAX} characters).`,
       };
     }
     const label = typeof input.label === "string" ? input.label.trim() : "";
     const shownArgs =
       argsJson.length > SUMMARY_MAX
-        ? `${argsJson.slice(0, SUMMARY_MAX)}…（已截断，完整内容见下方）`
+        ? `${argsJson.slice(0, SUMMARY_MAX)}… (truncated; the full content is below)`
         : argsJson;
     const facts = [
-      ...(name === "" ? [] : [`命名流程：${name}（${layer}）`]),
-      ...(label === "" || label === name ? [] : [`标签：${label}`]),
+      ...(name === "" ? [] : [`Named workflow: ${name} (${layer})`]),
+      ...(label === "" || label === name ? [] : [`Label: ${label}`]),
       ...(typeof input.concurrency === "number"
-        ? [`并发数：${input.concurrency}`]
+        ? [`Concurrency: ${input.concurrency}`]
         : []),
-      ...(argsJson === "" ? [] : [`args：${shownArgs}`]),
+      ...(argsJson === "" ? [] : [`args: ${shownArgs}`]),
     ];
-    const noteAbout = "每个 agent() 是一个完整的模型会话，数量由脚本决定。";
+    const noteAbout =
+      "Every agent() call is a full model session; how many there are is decided by the script.";
     const r = await deps.ask({
       source: "approval",
       input: "text",
@@ -736,11 +1014,17 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
     });
     if (r.outcome === "timeout") {
       note("system", "deny", "timeout", "workflow_run", summary);
-      return { block: true, reason: "审批超时，已拒绝" };
+      return {
+        block: true,
+        reason: "The approval timed out, so it was refused",
+      };
     }
     if (r.outcome === "cancelled") {
       note("system", "deny", "cancelled", "workflow_run", summary);
-      return { block: true, reason: "审批已取消，已拒绝" };
+      return {
+        block: true,
+        reason: "The approval was cancelled, so it was refused",
+      };
     }
     if (r.optionId === "allow") {
       note("user", "allow", "user", "workflow_run", summary);
@@ -750,7 +1034,7 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
     return {
       block: true,
       reason: withUserNote(
-        "用户拒绝了这次运行。不要原样重试：请先向用户确认想要的范围，或换别的做法。",
+        "The user denied this run. Do not retry it unchanged: first confirm the scope the user wants, or take another approach.",
         r,
       ),
     };
@@ -850,8 +1134,19 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
             : null;
         ref.at = refAt;
         const envIdOf = refAt?.hostId;
+        // ysHome 的真实路径与 ys 的读写判定都在 full 档放行之前（不看档位）
+        if (located !== null) {
+          const blocked =
+            (await homeDenied(located, e.toolName)) ??
+            (await ysGate(
+              located,
+              e.toolName,
+              WRITE_TOOLS.has(e.toolName) ? "write" : "read",
+            ));
+          if (blocked) return blocked;
+        }
         if (WRITE_TOOLS.has(e.toolName) && located !== null) {
-          // 虚拟主机的写护栏：附件区只读、协作区按子树判，都是任何档位都拦，
+          // 虚拟主机的写护栏：ys 按子树要授权、协作区按子树判，都是任何档位都拦，
           // 所以不能等 decide（full 档在下面直接放行）。
           if (located.env.kind === "virtual") {
             const reason = await virtualWriteDenied(located, e.toolName);
@@ -910,11 +1205,11 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
           ref.done = true;
           const names = expiredUses.map((u) => {
             const at = expiresAt(u.meta);
-            return `{{@${u.meta.name}}}（${at ? new Date(at).toISOString().split("T")[0] : ""}）`;
+            return `{{@${u.meta.name}}} (${at ? new Date(at).toISOString().split("T")[0] : ""})`;
           });
           return {
             block: true,
-            reason: `隐私变量已过期：${names.join("、")}`,
+            reason: `These private variables have expired: ${names.join(", ")}`,
           };
         }
         const denied = uses.filter((u) => u.meta.policy === "deny");
@@ -925,7 +1220,7 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
           ref.done = true;
           return {
             block: true,
-            reason: `隐私变量策略为禁止：${denied.map((u) => `{{@${u.meta.name}}}`).join("、")}`,
+            reason: `These private variables are disabled by policy: ${denied.map((u) => `{{@${u.meta.name}}}`).join(", ")}`,
           };
         }
         const rootShell = isCommand && (await isRootShell(line));
@@ -947,6 +1242,11 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
         let summary: string;
         let full: string;
         let sudoNote = "";
+        let homeNote = "";
+        // 命令类：审核方给出前缀建议后，按它重算「记住」的规则；脚本文件交给审核方看。
+        let rememberWith: ((suggested: unknown) => RememberRule | null) | null =
+          null;
+        let scripts: ScriptRef[] = [];
         if (located) {
           // 文件类工具：按目标地址的归属目录判，规则与「记住」都落在那个目录上。
           const access: Access = WRITE_TOOLS.has(e.toolName) ? "write" : "read";
@@ -976,9 +1276,20 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
         } else if (cmd) {
           // 命令类工具：按命令实际所在的目录判（bash 的 host 只选目录），规则与「记住」都落在那个目录上。
           const ctx = cmd.ctx;
+          const wenv = ctx.where.env as ExecEnv;
+          const skillsDir = (await deps.skillScripts?.dir(wenv)) ?? null;
           const r = await classifyCommand(input, ctx.where, {
             usesVars: gating.length > 0,
             rootShell,
+            home: ctx.where.env.id === LOCAL_ENV_ID ? home : null,
+            vars: {
+              ...(skillsDir === null ? {} : { YS_SKILLS: skillsDir }),
+              ...(wenv.id === LOCAL_ENV_ID && deps.ysHome
+                ? { YS_HOME: deps.ysHome }
+                : {}),
+            },
+            skillScript: async (abs, sha256) =>
+              (await deps.skillScripts?.trusts(wenv, abs, sha256)) ?? false,
           });
           summary = r.summary;
           full = r.full;
@@ -990,6 +1301,12 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
             pm: pathOf(ctx.where.env),
             ...(policy ? { policy } : {}),
           });
+          scripts = r.scripts;
+          if (r.action.protectedHit)
+            homeNote =
+              "This command changes Yuanshu's own configuration directory (outside the skills directory): only the user can approve it, it cannot be remembered, and it is not sent to the reviewer.";
+          rememberWith = (suggested) =>
+            commandRemember(r.action, ctx.rules.command, suggested);
         } else {
           // 未知工具（自定义/MCP）视为规则外，不可记住；无能力信息，auto 档也只交人工。
           summary = clip(JSON.stringify(input));
@@ -1028,11 +1345,12 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
             return {
               block: true,
               reason: names.length
-                ? `sudo 需要密码，这条命令没有提供。可用的 sudo 密码变量：${names.join("、")}。写成：printf '%s\\n' ${names[0]} | sudo -S -p '' <命令>`
-                : "sudo 需要密码，但没有登记 sudo 范围的隐私变量。请让用户在设置里登记 sudo 密码，或为这条命令配置 NOPASSWD 免密。",
+                ? `sudo needs a password and this command does not provide one. Available sudo password variables: ${names.join(", ")}. Write it as: printf '%s\\n' ${names[0]} | sudo -S -p '' <command>`
+                : "sudo needs a password, but no private variable with sudo scope is registered. Ask the user to register the sudo password in the settings, or configure NOPASSWD for this command.",
             };
           }
-          if (state === "nopasswd") sudoNote = "sudo 免密可用（NOPASSWD）。";
+          if (state === "nopasswd")
+            sudoNote = "sudo works without a password (NOPASSWD).";
         }
         if (d.verdict === "allow") {
           if (cmd) deps.sudo?.invalidate(cmd.ctx.where.env.id);
@@ -1040,6 +1358,11 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
         }
 
         let downgrade = "";
+        // 定时运行：申诉（request_permission 包着的内层调用）带着申诉文字送审；只有审核方看过的才能申诉
+        const run = deps.run;
+        const key = callKey(e.toolName, input);
+        const appeal = run?.appealOf(e.parentToolCallId);
+        let reviewed = false;
         if (tier === "auto" && d.reviewable && deps.review) {
           const reviewInput = redact(e.toolName, input);
           // 审核方只看得到被截短的输入；命令超出就不让它凭前半段放行。
@@ -1047,12 +1370,26 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
             isCommand &&
             JSON.stringify(reviewInput).length > REVIEW_INPUT_MAX
           ) {
-            downgrade = "命令太长，自动审核看不全，交由你决定";
+            downgrade =
+              "The command is too long for the reviewer to see in full, so the decision is yours";
           } else {
+            // 同一个调用只能申诉一次
+            if (run && appeal && !run.useAppeal(key))
+              return {
+                block: true,
+                reason: scheduledRefusal(
+                  "this exact call was already appealed",
+                  "appealed",
+                ),
+              };
+            reviewed = true;
             const v = await deps.review({
               tool: e.toolName,
               summary,
               input: reviewInput,
+              ...(scripts.length > 0 ? { scripts } : {}),
+              ...(deps.unattended ? { unattended: true } : {}),
+              ...(appeal ? { appeal } : {}),
             });
             if (v.decision === "allow") {
               note(
@@ -1064,6 +1401,12 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
                 undefined,
                 envIdOf,
               );
+              if (appeal)
+                run?.appealEnded(
+                  { tool: e.toolName, summary, reason: "" },
+                  key,
+                  "allowed",
+                );
               return;
             }
             if (v.decision === "deny") {
@@ -1076,9 +1419,23 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
                 v.reason,
                 envIdOf,
               );
-              return { block: true, reason: `自动审核拒绝：${v.reason}` };
+              if (run)
+                return refuseScheduled(
+                  run,
+                  e.toolName,
+                  summary,
+                  `the reviewer refused: ${v.reason}`,
+                  { key, appealed: appeal !== undefined },
+                );
+              return {
+                block: true,
+                reason: `The reviewer denied it: ${v.reason}`,
+              };
             }
-            downgrade = `审核方拿不准，交由你决定${v.reason ? `（${v.reason}）` : ""}`;
+            downgrade = `The reviewer was unsure, so the decision is yours${v.reason ? ` (${v.reason})` : ""}`;
+            // 审核方建议的前缀过了校验才用，没过就保留原来的（整段词）。
+            if (v.prefix && rememberWith && d.verdict === "ask")
+              d = { ...d, remember: rememberWith(v.prefix) ?? d.remember };
           }
         }
 
@@ -1086,31 +1443,39 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
         const notes = [
           ...(downgrade ? [downgrade] : []),
           ...(cmd && host !== undefined
-            ? [`运行位置：${cmd.ctx.ref}（${cmd.ctx.where.cwd}）`]
+            ? [`Runs in: ${cmd.ctx.ref} (${cmd.ctx.where.cwd})`]
             : []),
           ...uses.map((u) =>
             u.problem
-              ? `隐私变量 @${u.meta.name} 超出适用范围：${u.problem}`
+              ? `Private variable @${u.meta.name} is used outside its allowed scope: ${u.problem}`
               : u.meta.scopeKind === "sudo"
-                ? `将使用隐私变量 @${u.meta.name} 作为 sudo 密码，只传给这一条命令。`
-                : `将使用隐私变量 @${u.meta.name}，只传给这一条命令。`,
+                ? `The private variable @${u.meta.name} will be used as the sudo password, passed to this one command only.`
+                : `The private variable @${u.meta.name} will be used, passed to this one command only.`,
           ),
           ...(rootShell
-            ? ["警告：这条命令会打开 root shell，任何档位下都需要人工批准。"]
+            ? [
+                "Warning: this command opens a root shell; in every tier it needs a human approval.",
+              ]
             : []),
           ...(sudoNote ? [sudoNote] : []),
+          ...(homeNote ? [homeNote] : []),
         ];
         if (deps.unattended)
           return denyUnattended(
             e.toolName,
             summary,
-            notes.length ? notes.join("；") : "超出规则范围，需要人工批准",
+            notes.length
+              ? notes.join("; ")
+              : "Outside the rules, a human approval is needed",
             envIdOf,
+            reviewed ? { key, appealed: appeal !== undefined } : undefined,
           );
         const options = [
           { id: "allow", label: "仅此次通过" },
           { id: "deny", label: "拒绝" },
-          ...(d.remember ? [{ id: "remember", label: "通过并记住" }] : []),
+          ...(d.remember
+            ? [{ id: "remember", label: rememberLabel(d.remember) }]
+            : []),
         ];
         // 弹窗展示有上限：看不全的内容不让批准，免得用户批准了没看到的部分。
         if (full.length > DETAIL_STRING_MAX) {
@@ -1125,7 +1490,7 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
           );
           return {
             block: true,
-            reason: `输入超过 ${DETAIL_STRING_MAX} 个字符，无法完整展示给用户审批。请拆成多条较短的调用，或先把内容写成脚本文件再执行。`,
+            reason: `The input is longer than ${DETAIL_STRING_MAX} characters, so it cannot be shown to the user in full for approval. Split it into several shorter calls, or write the content into a script file first and run that.`,
           };
         }
         const r = await deps.ask({
@@ -1146,7 +1511,10 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
             undefined,
             envIdOf,
           );
-          return { block: true, reason: "审批超时，已拒绝" };
+          return {
+            block: true,
+            reason: "The approval timed out, so it was refused",
+          };
         }
         if (r.outcome === "cancelled") {
           note(
@@ -1158,7 +1526,10 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
             undefined,
             envIdOf,
           );
-          return { block: true, reason: "审批已取消，已拒绝" };
+          return {
+            block: true,
+            reason: "The approval was cancelled, so it was refused",
+          };
         }
         // 「记住」落在目标目录上：命令记在它执行的那个目录，文件记在归属目录。
         const ruleCtx = cmd?.ctx ?? located?.ctx ?? null;
@@ -1187,7 +1558,7 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
           note("user", "deny", "user", e.toolName, summary, undefined, envIdOf);
           return {
             block: true,
-            reason: withUserNote("用户拒绝了该操作", r),
+            reason: withUserNote("The user denied this action", r),
           };
         }
         // 批准的 sudo 命令可能改了 sudoers：丢掉那个环境的探测缓存。
@@ -1195,7 +1566,10 @@ export function permissionExtension(deps: PermissionDeps): ExtensionFactory {
           deps.sudo.invalidate(cmd.ctx.where.env.id);
       } catch {
         note("system", "deny", "error", e.toolName, "");
-        return { block: true, reason: "权限检查出错，已拒绝" };
+        return {
+          block: true,
+          reason: "The permission check failed, so the action was refused",
+        };
       }
     };
     pi.on("tool_call", async (e) => {

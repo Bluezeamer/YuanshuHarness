@@ -80,7 +80,7 @@ describe("用户消息", () => {
 
 describe("readerTask", () => {
   const base = {
-    fileMarker: "[attach_file] attachment:/x.txt",
+    fileMarker: '[attach_file] host="ys" path="/attachments/x.txt"',
     totalLines: 1486,
     structure: '    1| - heading "标题"',
   };

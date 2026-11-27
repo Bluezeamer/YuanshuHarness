@@ -5,6 +5,15 @@
  * 能力单元：一个开关管一组互相依赖的工具（不细分到单个工具）。id 形如 `unit:<名>`。
  * 单元里的工具仍是普通的内置工具，只是界面上合成一项。
  */
+/** 任务工具（schedule.md §6）：自动化组里与定时任务有关的五个。 */
+export const TASK_TOOLS = [
+  "task_create",
+  "task_list",
+  "task_update",
+  "task_delete",
+  "task_run",
+] as const;
+
 export const CAPABILITY_UNITS: Record<string, readonly string[]> = {
   "unit:subagent": ["spawn_subagent", "message_subagent"],
   "unit:canvas": ["canvas_edit"],
@@ -15,6 +24,15 @@ export const CAPABILITY_UNITS: Record<string, readonly string[]> = {
     "team_status",
     "team_diff",
     "team_disband",
+  ],
+  // 自动化组（schedule.md §6）：配置类工具，默认开；无人值守的会话不提供。
+  "unit:automation": [
+    "skill_install",
+    ...TASK_TOOLS,
+    "app_register",
+    "app_create",
+    "app_delete",
+    "app_restart",
   ],
   "unit:devtools": [
     "browser_network",

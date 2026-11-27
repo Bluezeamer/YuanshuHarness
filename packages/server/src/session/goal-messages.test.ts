@@ -26,7 +26,7 @@ describe("roundMessage", () => {
     const g = createGoal("目标", "user", 50, "g1", NOW, files);
     const text = roundMessage(g, 2);
     expect(text).toContain(
-      "<goal>\n目标\n\n[attach_file] attachment:/2026-11-20/aaaaaaa1-a.png (image/png, 1 B)\n</goal>",
+      '<goal>\n目标\n\n[attach_file] host="ys" path="/attachments/2026-11-20/aaaaaaa1-a.png" (image/png, 1 B)\n</goal>',
     );
     // 标记行仍在 <goal> 里，不跑到框架文字后面
     expect(text.indexOf("[attach_file]")).toBeLessThan(text.indexOf("</goal>"));
@@ -34,10 +34,10 @@ describe("roundMessage", () => {
 });
 
 describe("goalText", () => {
-  test("有附件时多几行 attachment: <name> (<path>)", () => {
+  test("有附件时多几行 attachment: <name> (<ys 上的地址>)", () => {
     const g = createGoal("目标", "user", 50, "g1", NOW, files);
     expect(goalText(g)).toContain(
-      "attachment: a.png (./2026-11-20/aaaaaaa1-a.png)",
+      'attachment: a.png (host="ys" path="/attachments/2026-11-20/aaaaaaa1-a.png")',
     );
   });
 

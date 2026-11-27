@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { collector, waitFor } from "../../test/support/frames.js";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import {
   startStub,
   stubSessionFactory,
@@ -13,7 +14,6 @@ import {
 } from "../../test/support/stub.js";
 import { McpRuntime } from "../mcp/runtime.js";
 import { CapabilityStore } from "../store/capabilities.js";
-import { McpStore } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { ToolRuleStore } from "../store/tool-rules.js";
 
@@ -39,7 +39,7 @@ async function setup() {
   const outside = mkdtempSync(path.join(tmpdir(), "yuanshu-out-"));
   const data = testData();
   const toolRules = new ToolRuleStore(data.db);
-  const mcpStore = new McpStore(data.db);
+  const mcpStore = testMcpStore(data.db);
   const capabilities = new CapabilityStore(data.db);
   const mcp = new McpRuntime({
     mcp: mcpStore,

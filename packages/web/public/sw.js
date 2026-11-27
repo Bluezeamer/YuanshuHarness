@@ -80,14 +80,26 @@ self.addEventListener("fetch", (e) => {
 });
 
 // ── Web Push ──
-// 载荷由 Server 给：{ v: 1, kind, sid, title, tag }。kind：blocked 待处理 / error 出错 / done 跑完了 /
-// resolved 前面那条已在别处处理 / test 测试。内容只有会话标题与类型，不带命令与输出。
+// 载荷由 Server 给：{ v: 1, kind, sid, title, tag, body? }。kind：blocked 待处理 / error 出错 / done 跑完了 /
+// resolved 前面那条已在别处处理 / test 测试；task_* 是定时任务的运行结果（title 是任务名，body 是一句摘要）；
+// app_stopped 是 process 应用反复失败后被停下（title 是应用名，body 是失败原因）。
+// 内容只有标题、类型与摘要，不带命令与输出。
 const KIND_TEXT = {
   blocked: "需要你处理",
   error: "出错了",
   done: "已完成",
   resolved: "已处理",
   test: "测试通知",
+  task_done: "定时任务完成",
+  task_failed: "定时任务失败",
+  task_denied: "定时任务有动作被拒",
+  task_paused: "定时任务已暂停",
+  app_stopped: "应用反复失败，已停止",
+};
+
+const bodyOf = (p) => {
+  const title = String(p?.title ?? "");
+  return typeof p?.body === "string" && p.body ? `${title}：${p.body}` : title;
 };
 
 const noticeOf = (p) => {
@@ -96,7 +108,7 @@ const noticeOf = (p) => {
   return {
     title: KIND_TEXT[kind],
     options: {
-      body: kind === "test" ? "手机通知已经打通" : String(p?.title ?? ""),
+      body: kind === "test" ? "手机通知已经打通" : bodyOf(p),
       // 同一会话的通知同 tag：新的替换旧的；resolved 也走这条，替换成低调文案、不再响
       tag: typeof p?.tag === "string" && p.tag ? p.tag : "yuanshu",
       renotify: !quiet,

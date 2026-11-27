@@ -160,7 +160,9 @@ test("编辑时保留原附件：保存带原路径", async () => {
 test("只有附件的排队消息：预览写「附件消息」；清空文字但留附件仍可保存", async () => {
   const h = mount({
     running: true,
-    queue: ["[attach_file] attachment:/a.png (image/png, 1 KB)"],
+    queue: [
+      '[attach_file] host="ys" path="/attachments/2026/a.png" (image/png, 1 KB)',
+    ],
   });
   expect(bar()?.textContent).toContain("（附件消息）");
   h.box.actions.queueTexts.mockResolvedValueOnce([

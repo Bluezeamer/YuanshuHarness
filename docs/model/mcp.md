@@ -3,15 +3,15 @@
 Author: bluezeamer
 Status: 现行
 Date: 2026-11-04
-Verified: 2026-11-19（对着代码核对：`packages/server/src/mcp/`、`store/mcp.ts`、`api/mcp.ts`、`session/extensions.ts`、`session/delivery.ts`、`session/pool.ts` 的 MCP 重载与同步、`permission/extension.ts`，以及 `packages/web/src/features/settings/tools/mcp/`）
+Verified: 2026-11-21（连接配置文件化 [`ys-home.md`](ys-home.md) §5 已实现，§1、§2、§7 按它改写，新增 §13；对着代码核对：`packages/server/src/mcp/`（含 `file.ts`、`ys-sync.ts`、`status-file.ts`）、`store/mcp.ts`、`api/mcp.ts`、`session/extensions.ts`、`session/delivery.ts`、`session/pool.ts` 的 MCP 重载与同步、`permission/extension.ts`，以及 `packages/web/src/features/settings/tools/mcp/`）
 
 登记库管「有哪些 MCP 服务、怎么连、怎么暴露给模型、怎么审批」；连接与工具注册交给 pi。本文只写登记本身：MCP 进程跑在哪、远程化见 [`plugin.md`](plugin.md) §6 与 [`workspace.md`](workspace.md) §3，连接状态与重载见本文 §12。路径省略 `packages/server/src/`；`web/` 指 `packages/web/src/`，设置页在 `web/features/settings/tools/mcp/`。
 
 ## 1. 登记与入口
 
-- 一条登记 = 连接配置（stdio：`command` / `args` / `env` / `cwd`；http：`url` / `headers`）+ 选项（`enabled`、`exposure`、`toolExposure`、`timeout`、`oauth`）+ 行级状态（审批档、描述、最近握手、工具缓存、试装时解析到的最新版）。表 `mcp_servers`（建表在 `store/baseline.ts`），读写在 `store/mcp.ts`。名称是主键和引用 id，也是工具名前缀 `mcp__<名>__<工具>`。
-- 唯一入口是一段 `mcpServers` JSON，一次一条，名称取自键，没有名称与描述输入框。设置页带 stdio / http 两个模板，200ms 防抖调 `POST /api/v1/mcp/validate` 边输入边校验（不落库，规则与保存同一套）；保存走 `POST /api/v1/mcp`（新增）与 `PUT /api/v1/mcp/:name`（编辑），body 都是 `{json}`（`api/mcp.ts`）。
-- 保存配置会清掉握手结果、工具缓存与描述（`store/mcp.ts` 的 `update`），所以设置页在新增、改配置、启用成功后立刻自动检测一次（`web/.../mcp/actions.ts` 的 `checkAfter`），免得停在「未检测」。
+- 一条登记 = 连接配置（stdio：`command` / `args` / `env` / `cwd`；http：`url` / `headers`）+ 选项（`enabled`、`exposure`、`toolExposure`、`timeout`、`oauth`）+ 行级状态（审批档、描述、最近握手、工具缓存、试装时解析到的最新版）。**连接配置的真源是 `<ysHome>/mcp.json`**（§13），选项与状态在表 `mcp_servers`（建表在 `store/baseline.ts`，没有 `config` 列，只有 `conf_hash`），按名字对应；读写合在 `store/mcp.ts`（`McpStore`）。名称是主键和引用 id，也是工具名前缀 `mcp__<名>__<工具>`。
+- 界面的入口是一段 `mcpServers` JSON，一次一条，名称取自键，没有名称与描述输入框；保存时连接部分写进 `mcp.json` 的这一条、`enabled` / `exposure` / `toolExposure` / `timeout` / `oauth` 记进库（编辑器里仍是一份 JSON，回显把两部分合在一起）。设置页带 stdio / http 两个模板，200ms 防抖调 `POST /api/v1/mcp/validate` 边输入边校验（不落库，规则与保存同一套）；保存走 `POST /api/v1/mcp`（新增）与 `PUT /api/v1/mcp/:name`（编辑），body 都是 `{json}`（`api/mcp.ts`）。
+- 保存配置会清掉握手结果、工具缓存与描述（`store/mcp.ts` 的 `update`；文件被别处改了，对账时按 `conf_hash` 发现同样会清），所以设置页在新增、改配置、启用成功后立刻自动检测一次（`web/.../mcp/actions.ts` 的 `checkAfter`），免得停在「未检测」。
 - 描述不手填：取自握手返回的 `serverInfo.description`，或试装时包仓库的元数据；都没有时显示「来源未提供描述」。
 
 ## 2. JSON 校验
@@ -58,7 +58,7 @@ Verified: 2026-11-19（对着代码核对：`packages/server/src/mcp/`、`store/
 
 - 改名 = 新增并删除：`PUT` 的 JSON 里键与原名不同即改名（`api/mcp.ts`）。先查引用（`mcp/refs.ts`），有就 409 `mcp_referenced` 并列出位置（编辑器里显示）；没有才建新条目、删旧条目。新条目用 JSON 里的值，**审批档回到默认 `ask`**，解析到的最新版不带过去（`api/mcp.v2.test.ts` 有用例）。
 - 引用范围：审批档是服务自己的字段，没有独立规则引用服务名（`mcp/refs.ts` 注释）。实际查两处：提示词预设（agent / 模式）能力集里的 `mcp:<名>`，以及工作区的勾选（`workspace_capabilities`）。**会话自己存的能力选用不查**，改名后那些会话下次启动时该引用被跳过，并记审计「跳过不存在的 MCP server 引用」（`store/capability-refs.ts`）。
-- 删除（`DELETE` 与批量卸载）**不查引用**：只顺带清掉工作区勾选（`store/mcp.ts`），预设与会话里的引用悬空，运行时跳过并记审计。卸载确认框只写「断开实例并删除登记」，不列引用。
+- 删除（`DELETE` 与批量卸载）**不查引用**：从 `mcp.json` 去掉这一条、清掉它的选项与状态，并顺带清掉工作区勾选（`store/mcp.ts`），预设与会话里的引用悬空，运行时跳过并记审计。卸载确认框只写「断开实例并删除登记」，不列引用。
 
 ## 8. 批量
 
@@ -95,3 +95,15 @@ Verified: 2026-11-19（对着代码核对：`packages/server/src/mcp/`、`store/
 - **重载 = 刷新上下文（原地）**：`POST /api/v1/sessions/:id/reload` 与左轨「刷新上下文」的 `POST /sessions/:id/refresh-context` 是同一件事（`SessionPool.refreshContext`）。空闲才做（运行中、压缩中 409 `session_running`），没加载进内存的先加载；重读两份约定文件（`rebase(id, false)`，只更新条目不单独重载）、清空状态簿、重新同步技能（技能集合指纹变了才真同步，见 [`skills.md`](skills.md) §4）、涉及的每台主机重抓登录环境（见 [`plugin.md`](plugin.md) §6）、再调一次 pi 的 `session.reload()`（带重建标记，前缀换新），各服务在后台重连，结果看 `/context`。历史、配置、模式不动。输入框里 `/reload` 发它并弹提示，`/mcp` 打开弹窗（状态 + 重载按钮），`web/features/chat/tab/McpDialog.tsx`。**重载会重启本会话全部 MCP 进程**（远程的也是）。
 - **工具白名单**：创建会话时 `createAgentSession({ tools })` 给 pi 的白名单是**创建时定死的**，所以 MCP 一项只写通配 `mcp__*`（`session/delivery.ts` 的 `allowlist`），不写当时缓存里的具体工具名：写具体名的话，白名单里已有别的 `mcp__` 名时，之后登记的 MCP 工具会被整个过滤（握手成功、状态「就绪」、工具数 0）；一个都没有时工具能注册却**不能被激活**（模型看不到、调不了）。在场与否由登记 ∩ 勾选（`loadConfig`）决定，是否启用由送达层的启用集合决定。桩工厂不传白名单，所以单测要用真实工厂（`session/mcp-allowlist.test.ts`）。
 - **pi 的一个坑**（实测）：`AgentSession.reload()` 只在会话「有绑定」（界面上下文 / 命令动作 / 关闭处理 / 错误监听之一）时才重发 `session_start`；一个绑定都不传的话，重载后 MCP 扩展不重启、工具全部消失（压缩后的 `rebase` 也走这条路）。`session/factory.ts` 在 `bindExtensions` 里至少传一个空的 `onError`；有 Web 版 `ExtensionUIContext` 时（[`plugin.md`](plugin.md) §4）绑定自然就有了。
+
+## 13. mcp.json 是连接配置的真源
+
+设计依据见 [`ys-home.md`](ys-home.md) §5。agent 与用户读、改的是同一份文件，界面只是它的另一个编辑器。
+
+- **文件**：`<ysHome>/mcp.json`（Server 本机），通行的 `{"mcpServers": {"<名>": {…}}}` 形状，每条只有连接配置：stdio 是 `command` / `args` / `env` / `cwd`，http 是 `type: "http"`（界面写入时带上，读时可缺省）加 `url` / `headers`；`env` / `headers` 取值里的 `${secret:<名>}` 是密码库引用。库里的选项不写进文件，文件里出现 `timeout` / `enabled` / `exposure` / `toolExposure` / `oauth` 只提示、不采用（`mcp/conf.ts` 的 `parseMcpFile`）。读写在 `mcp/file.ts` 的 `McpFile`：按修改戳缓存解析结果；写是「读原文件 → 改一条 / 删一条 → 临时文件加 rename」，别的条目与顶层键原样保留、权限 0600；原文件不是合法 JSON 就拒绝写（409 `mcp_file_invalid`），不覆盖别人写坏的内容。
+- **对账**（`McpStore.sync`，每次 `list` / `get` 调用，文件没变是一次 `stat`）：新名字补一行默认选项（审批 `ask`、不全局），配置变了（`conf_hash` 不同）作废工具缓存、握手结果与描述，文件里没有的名字清掉它的行与工作区勾选；整个文件读不了（JSON 不对、顶层不是 `mcpServers`、**空文件**）就沿用最近一份可读的；某一条读不了（校验同 §2）只那一条不加载，它的选项留着、名字仍被占用（界面详情顶部与状态文件都点名）。文件不存在按没有条目。
+- **经 ys 写**（`mcp/ys-sync.ts`，钩子挂在 `YsEnv` 上）：写授权是一个子树 `mcp`（卡片「允许本会话修改全局 MCP 配置？」，规则同 `ys-home.md` §3）；写前整文件校验（`parseMcpFile` 加密码库引用检查），不合规整次写入报错、不落盘；`transfer_files` 覆盖用的临时文件加 rename，挪进来之前同样校验；写完对账，新增与改动的服务由 `McpRuntime.applySync` 在后台逐个检测（配置变了或没了的先丢掉旧连接，已禁用的跳过）。`/mcp.json` 本身不许删（要清空写空的 `mcpServers`）。
+- **状态文件** `ys:/mcp.status.json`（`mcp/status-file.ts`，合成、只读、现算）：`file`（整个文件是否可读、读不了的条目与原因）与 `servers.<名>`：`state`（`ok` / `error` / `checking` / `unchecked` / `disabled`）、`checkedAt`、`error`（握手失败的原因，启动失败带 stderr 的最后几行）、`steps`（最近一次检测的三步，只在本次运行期间记着）、`tools`（工具名）、`warnings`。agent 写完过一会儿读它，再 `/reload` 或开新会话。
+- **新服务默认不是全局的**：对账补的行是默认选项，要进会话得由用户在设置页打开「对所有会话生效」或在工作区勾选；agent 不能改选项（不在文件里）。
+- 兼容性守卫：主流 README 的 `mcpServers` 片段（npx、uvx、docker、`type: "stdio"`、`type: "http"`、只有 `url`）原样当作 `mcp.json` 必须通过，作为夹具在 `mcp/conf.test.ts`。
+- 已部署数据的一次性迁移（`mcp_servers.config` 列 → `mcp.json`）由 `scripts/` 下的迁移脚本做，开发预览清库重建。

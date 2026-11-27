@@ -159,8 +159,8 @@ export class WorkspaceService {
       defaults: w.defaults,
       reviewPolicy: w.reviewPolicy,
       directories,
-      // 只数顶层会话，不含子代理会话。
-      sessionCount: sessions.filter((s) => !this.deps.pool.isChild(s.id))
+      // 只数列表里看得到的会话，不含子代理与任务会话。
+      sessionCount: sessions.filter((s) => this.deps.pool.isListed(s.id))
         .length,
       createdAt: w.createdAt,
       updatedAt: w.updatedAt,

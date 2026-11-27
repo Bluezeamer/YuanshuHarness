@@ -35,7 +35,7 @@ const COOKIE_ATTRS = [
 ] as const;
 
 const COOKIE_ATTRS_TEXT =
-  "domain、path、expires、httpOnly、secure、sameSite 只对 kind=cookies 的 set 有意义";
+  "domain, path, expires, httpOnly, secure and sameSite only matter for set with kind=cookies";
 
 /** 枚举参数：不传用缺省，传了必须是给定值之一。 */
 function enumArg<T extends string>(
@@ -48,7 +48,7 @@ function enumArg<T extends string>(
   if (v === undefined) return fallback;
   if (typeof v === "string" && (values as readonly string[]).includes(v))
     return v as T;
-  throw new Error(`${name} 只能是 ${hint}`);
+  throw new Error(`${name} must be ${hint}`);
 }
 
 /** Cookie 属性的可选参数；类型不对就报错。 */
@@ -56,18 +56,20 @@ function cookieAttrs(
   p: Record<string, unknown>,
 ): Omit<CookieInput, "name" | "value"> {
   if (p.domain !== undefined && typeof p.domain !== "string")
-    throw new Error("domain 必须是字符串，如 example.com");
+    throw new Error("domain must be a string, e.g. example.com");
   if (p.path !== undefined && typeof p.path !== "string")
-    throw new Error("path 必须是字符串，如 /app");
+    throw new Error("path must be a string, e.g. /app");
   if (
     p.expires !== undefined &&
     (typeof p.expires !== "number" || !Number.isFinite(p.expires))
   )
-    throw new Error("expires 必须是 Unix 秒（数字）；要会话 Cookie 就不要给");
+    throw new Error(
+      "expires must be Unix seconds (a number); for a session cookie just leave it out",
+    );
   if (p.httpOnly !== undefined && typeof p.httpOnly !== "boolean")
-    throw new Error("httpOnly 必须是布尔值");
+    throw new Error("httpOnly must be a boolean");
   if (p.secure !== undefined && typeof p.secure !== "boolean")
-    throw new Error("secure 必须是布尔值");
+    throw new Error("secure must be a boolean");
   if (
     p.sameSite !== undefined &&
     !(
@@ -75,7 +77,7 @@ function cookieAttrs(
       (SAME_SITES as readonly string[]).includes(p.sameSite)
     )
   )
-    throw new Error("sameSite 只能是 Strict、Lax、None");
+    throw new Error("sameSite must be Strict, Lax or None");
   return {
     ...(p.domain === undefined ? {} : { domain: p.domain as string }),
     ...(p.path === undefined ? {} : { path: p.path as string }),
@@ -98,7 +100,7 @@ export function registerStorageTools(
   pi.registerTool({
     name: "browser_storage",
     label: "读写 Cookie 与 Web 存储",
-    description: `读写 Cookie（含 HttpOnly、Secure、SameSite、过期时间等属性：页面脚本读不到的 HttpOnly Cookie 也能读）与 localStorage / sessionStorage（主 frame 当前源）。kind 选 cookies、local 或 session；op 缺省 get：get 列出全部（给 name 就只列这一个，Cookie 与存储键都适用），set 要 name 与 value，delete 要 name，clear 清掉整个范围。Cookie 的 scope 缺省 page（当前页面地址会带上的那些），all 是这个工作区浏览器里的全部 Cookie；set 的 domain 缺省按当前页面地址设置。值原样返回，含会话令牌等敏感内容（开发调试用）。IndexedDB 与 Cache Storage 用 browser_exec 读。${UNTRUSTED}`,
+    description: `Read and write cookies (including HttpOnly, Secure, SameSite, expiry and other attributes: HttpOnly cookies that page scripts cannot read are readable here) and localStorage / sessionStorage (the current origin of the main frame). kind is cookies, local or session; op defaults to get: get lists everything (with name only that one is listed, for cookies and storage keys alike), set needs name and value, delete needs name, clear wipes the whole scope. The scope of cookies defaults to page (those the current page address would send), all is every cookie in the browser of this workspace; the domain of a set defaults to the current page address. Values are returned as they are, including sensitive content such as session tokens (for development and debugging). Read IndexedDB and Cache Storage with browser_exec.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
@@ -107,48 +109,58 @@ export function registerStorageTools(
           type: "string",
           enum: [...KINDS],
           description:
-            "cookies、local（localStorage）或 session（sessionStorage）",
+            "cookies, local (localStorage) or session (sessionStorage)",
         },
         op: {
           type: "string",
           enum: [...OPS],
-          description: "缺省 get：get 读、set 写、delete 删一个、clear 清空",
+          description:
+            "Default get: get reads, set writes, delete removes one, clear wipes everything",
         },
         name: {
           type: "string",
           description:
-            "可选：Cookie 名或存储键；get 时只列这一个，set / delete 必给，clear 不要给",
+            "Optional: cookie name or storage key; with get only that one is listed, set / delete require it, clear must not have it",
         },
         value: {
           type: "string",
           maxLength: VALUE_MAX,
-          description: "set 要写的值（可以是空串，最长 100000 字符）",
+          description:
+            "the value set writes (may be an empty string, at most 100000 characters)",
         },
         scope: {
           type: "string",
           enum: [...SCOPES],
           description:
-            "可选：只对 cookies 的 get / delete / clear 有意义；缺省 page（当前页面地址会带上的），all 是这个工作区浏览器里的全部",
+            "Optional: only matters for get / delete / clear of cookies; default page (those the current page address would send), all is every cookie in the browser of this workspace",
         },
         domain: {
           type: "string",
           description:
-            "可选：Cookie 的域（只对 cookies 的 set 有意义）；缺省按当前页面地址",
+            "Optional: cookie domain (only matters for set of cookies); defaults to the current page address",
         },
         path: {
           type: "string",
-          description: "可选：Cookie 的路径（只对 cookies 的 set 有意义）",
+          description:
+            "Optional: cookie path (only matters for set of cookies)",
         },
         expires: {
           type: "number",
-          description: "可选：过期时间（Unix 秒）；缺省是会话 Cookie",
+          description:
+            "Optional: expiry time (Unix seconds); default is a session cookie",
         },
-        httpOnly: { type: "boolean", description: "可选：Cookie 的 HttpOnly" },
-        secure: { type: "boolean", description: "可选：Cookie 的 Secure" },
+        httpOnly: {
+          type: "boolean",
+          description: "Optional: the HttpOnly flag of the cookie",
+        },
+        secure: {
+          type: "boolean",
+          description: "Optional: the Secure flag of the cookie",
+        },
         sameSite: {
           type: "string",
           enum: [...SAME_SITES],
-          description: "可选：Cookie 的 SameSite",
+          description: "Optional: the SameSite flag of the cookie",
         },
       },
       required: ["pageId", "kind"],
@@ -161,46 +173,54 @@ export function registerStorageTools(
         "kind",
         KINDS,
         "cookies",
-        "cookies、local 或 session（必填）",
+        "cookies, local or session (required)",
       );
       if (p.kind === undefined)
-        throw new Error("kind 必填：cookies、local 或 session");
-      const op = enumArg(p.op, "op", OPS, "get", "get、set、delete 或 clear");
+        throw new Error("kind is required: cookies, local or session");
+      const op = enumArg(p.op, "op", OPS, "get", "get, set, delete or clear");
       const scope = enumArg(
         p.scope,
         "scope",
         SCOPES,
         "page",
-        "page 或 all；只对 cookies 有意义",
+        "page or all; only matters for cookies",
       );
       const name =
         p.name === undefined
           ? undefined
-          : stringArg(p.name, "name", "Cookie 名或存储键");
+          : stringArg(p.name, "name", "cookie name or storage key");
       const value =
         p.value === undefined
           ? undefined
-          : stringArg(p.value, "value", "set 要写的值");
+          : stringArg(p.value, "value", "the value set writes");
 
       if (op === "set" && name === undefined)
-        throw new Error("set 要给 name：要写哪个 Cookie 或哪个存储键");
+        throw new Error(
+          "set needs name: which cookie or which storage key to write",
+        );
       if (op === "delete" && name === undefined)
-        throw new Error("delete 要给 name：要删哪个 Cookie 或哪个存储键");
+        throw new Error(
+          "delete needs name: which cookie or which storage key to remove",
+        );
       if (op === "set" && value === undefined)
-        throw new Error("set 要给 value（可以是空串）：要写进去的值");
+        throw new Error(
+          "set needs value (may be an empty string): the value to write",
+        );
       if (op === "clear" && name !== undefined)
-        throw new Error("clear 清掉整个范围，不要给 name；要删一个用 delete");
+        throw new Error(
+          "clear wipes the whole scope and takes no name; to remove one use delete",
+        );
       const store: Store | null = kind === "cookies" ? null : kind;
       // 非 cookies 的 kind 给了 Cookie 与 scope 的字段就报错，不静默忽略。
       if (store !== null) {
         const given = COOKIE_ATTRS.filter((k) => p[k] !== undefined);
         if (given.length > 0)
           throw new Error(
-            `${given.join("、")} 只能跟 kind=cookies 一起给：${COOKIE_ATTRS_TEXT}，${storageName(store)} 没有这些属性`,
+            `${given.join(", ")} can only be given with kind=cookies: ${COOKIE_ATTRS_TEXT}, and ${storageName(store)} has no such attributes`,
           );
         if (p.scope !== undefined)
           throw new Error(
-            "scope 只对 kind=cookies 有意义：Cookie 分当前页面的与整个浏览器的，Web 存储没有这个区分",
+            "scope only matters for kind=cookies: cookies are split into those of the current page and those of the whole browser, web storage has no such distinction",
           );
       }
       const cookie: CookieInput | null =
@@ -215,7 +235,7 @@ export function registerStorageTools(
         // get 只读：不确认、不写审计与回放。
         if (op === "get") {
           const handle = await deps.registry.use(pageId, sessionId, "observe");
-          const title = (await handle.title()) || "（无标题）";
+          const title = (await handle.title()) || "(untitled)";
           let view: Budgeted;
           if (store !== null) {
             const out = await handle.webStorage(

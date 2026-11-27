@@ -16,9 +16,10 @@ import {
 } from "../../test/support/stub.js";
 import { makeTmpDir } from "../../test/support/tmp-registry.js";
 import { EnvHub } from "../env/hub.js";
+import { YsEnv } from "../env/ys-env.js";
 import { EnvironmentStore } from "../store/environments.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
-import { AttachmentDirectories } from "./attachments.js";
+import { AttachmentArea } from "./attachments.js";
 import type { SessionPool } from "./pool.js";
 
 let plan: StubReply[] = [];
@@ -43,18 +44,30 @@ interface Fixture {
   local: { id: string; name: string; path: string };
   docs: { id: string; name: string; path: string };
   train: { id: string; name: string; path: string };
-  attachments: AttachmentDirectories;
+  attachments: AttachmentArea;
   data: TestData;
 }
 
-// 「主目录在本机 + 一台 ssh 主机 + 附件区」的最小世界。
+// 「主目录在本机 + 一台 ssh 主机 + ys（含附件区）」的最小世界。
 function boot(): Fixture {
   base = makeTmpDir("yuanshu-pool-address-");
   const d = testData(path.join(base, "data"));
   const environments = new EnvironmentStore(d.db);
+  const attachments = new AttachmentArea(
+    d.dir,
+    (sessionId) => p?.workspaceIdOf(sessionId) ?? sessionId,
+  );
+  const ys = new YsEnv({
+    packageDir: path.join(base, "pkg"),
+    home: path.join(base, "home"),
+    attachmentsDir: attachments.root,
+  });
   const hub = new EnvHub(
     environments,
     new SecretStore(d.db, loadMasterKey(d.dir)),
+    undefined,
+    undefined,
+    ys,
   );
   const presets = testPresets(d);
   const dir = (name: string) => {
@@ -80,17 +93,13 @@ function boot(): Fixture {
     env.id,
   );
   if (!train) throw new Error("远程目录没建成");
-  const attachments = new AttachmentDirectories(
-    d.directories,
-    d.dir,
-    (sessionId) => p?.workspaceIdOf(sessionId) ?? sessionId,
-  );
   let p: SessionPool | undefined;
   const t = testPool(stubSessionFactory(stub), d, {
     presetView: presets.view,
     envHub: hub,
     environments,
     attachments,
+    ys,
   });
   p = t.pool;
   pool = t.pool;
@@ -141,7 +150,7 @@ test("addressBookOf：目录与环境每次现取；refOf、directory、主机�
     directoryIds: [w.local.id, w.docs.id, w.train.id],
   });
   const book = w.pool.addressBookOf(s.id);
-  expect(book.hosts().map((h) => h.label)).toEqual(["local", "dev1"]);
+  expect(book.hosts().map((h) => h.label)).toEqual(["local", "dev1", "ys"]);
   expect(book.refOf(w.local as never)).toBe("local:proj");
   expect(book.refOf(w.train as never)).toBe("dev1:train");
   expect(book.directory("dev1:train").id).toBe(w.train.id);
@@ -150,12 +159,11 @@ test("addressBookOf：目录与环境每次现取；refOf、directory、主机�
   expect(w.pool.addressBookOf(s.id)).not.toBe(book);
 });
 
-test("switch_directory 只认 <host>:<name>：裸名字、未知主机、未知目录、附件区都被拒", async () => {
+test("switch_directory 只认 <host>:<name>：裸名字、未知主机、未知目录、ys 都被拒", async () => {
   const w = boot();
   const s = await w.pool.create({
     directoryIds: [w.local.id, w.docs.id, w.train.id],
   });
-  await w.attachments.ensure(s.id);
 
   plan = [
     {
@@ -164,8 +172,8 @@ test("switch_directory 只认 <host>:<name>：裸名字、未知主机、未知�
         { tool: "switch_directory", args: { directory: w.docs.id } },
         { tool: "switch_directory", args: { directory: "x:proj" } },
         { tool: "switch_directory", args: { directory: "local:nope" } },
-        { tool: "switch_directory", args: { directory: "attachment:x" } },
-        { tool: "switch_directory", args: { directory: "attachment" } },
+        { tool: "switch_directory", args: { directory: "ys:x" } },
+        { tool: "switch_directory", args: { directory: "ys" } },
       ],
     },
     "好",
@@ -180,8 +188,8 @@ test("switch_directory 只认 <host>:<name>：裸名字、未知主机、未知�
   }
   expect(results[2]).toContain('Unknown host "x"');
   expect(results[3]).toContain('Directory "local:nope" not found.');
-  // 附件区不是目录：地址簿统一拒
-  expect(results[4]).toContain("The attachment host is not a directory.");
+  // ys 不是目录：地址簿统一拒
+  expect(results[4]).toContain("The ys host is not a directory.");
   expect(results[5]).toContain("A directory is written <host>:<name>");
 
   // 当前目录没变，也没有切换通知
@@ -243,19 +251,18 @@ test("清单变化的通知用引用写法：Added / Removed 都是 <host>:<name
   expect(body).toContain("The current directory is still local:proj.");
 });
 
-test("bash 的 host：只收 <host>:<name>，在目标目录里跑；裸主机、未知目录、附件区与文件地址都被拒（原文来自地址簿）", async () => {
+test("bash 的 host：只收 <host>:<name>，在目标目录里跑；裸主机、未知目录、ys 与文件地址都被拒（原文来自地址簿）", async () => {
   const w = boot();
   const s = await w.pool.create({
     directoryIds: [w.local.id, w.docs.id, w.train.id],
   });
-  await w.attachments.ensure(s.id);
   plan = [
     {
       tools: [
         { tool: "bash", args: { host: "local:docs", command: "pwd" } },
         { tool: "bash", args: { host: "dev1", command: "pwd" } },
         { tool: "bash", args: { host: "local:nope", command: "pwd" } },
-        { tool: "bash", args: { host: "attachment:2026", command: "pwd" } },
+        { tool: "bash", args: { host: "ys:2026", command: "pwd" } },
         { tool: "bash", args: { host: "local:docs/x", command: "pwd" } },
         { tool: "bash", args: { host: "dev1:/x", command: "pwd" } },
         { tool: "bash", args: { command: "pwd" } },
@@ -270,8 +277,8 @@ test("bash 的 host：只收 <host>:<name>，在目标目录里跑；裸主机�
   // 裸主机：目录要写成 <host>:<name>
   expect(results[1]).toContain("A directory is written <host>:<name>");
   expect(results[2]).toContain('Directory "local:nope" not found.');
-  // 附件区不是目录（它的目录行确实在清单里，报的是「不是目录」）
-  expect(results[3]).toContain("The attachment host is not a directory.");
+  // ys 不是目录（它的目录行确实在清单里，报的是「不是目录」）
+  expect(results[3]).toContain("The ys host is not a directory.");
   // 写成文件地址（主机名后面直接跟路径）：目录名里带了斜杠，按「找不到这个目录」拒
   expect(results[4]).toContain('Directory "local:docs/x" not found.');
   expect(results[5]).toContain('Directory "dev1:/x" not found.');

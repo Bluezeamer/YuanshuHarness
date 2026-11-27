@@ -28,7 +28,6 @@ export function delegationSection(i: DelegationInput): string | null {
       [
         "You can delegate work to subagents.",
         "- spawn_subagent starts one. By default the call waits until the subagent delivers, and its delivery is the tool result. To run several in parallel, issue several spawn_subagent calls in the same message. If a subagent runs longer than remind_after, the call returns early and the subagent keeps running in the background; you are notified when it delivers.",
-        "- Do NOT poll or sleep waiting for a subagent: do other work that does not overlap with it, or briefly tell the user it was dispatched and end your turn.",
         '- context "fresh" (default): the subagent starts from an empty context, so write the task completely. context "fork": it starts from your conversation so far, up to but not including the message that contains the call, so state your intent in the task.',
         "- A subagent has no approval channel (anything that needs approval is refused) and its permissions are never wider than yours. message_subagent talks to one you dispatched, or wakes one that has already delivered.",
         i.agents.length > 0

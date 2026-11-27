@@ -46,13 +46,14 @@ const ADD_PARAMS = [
 
 /** 每种动作自己的参数：别处给的就是错，报错时按这里说明它归谁。 */
 const OWNER: Record<string, string> = {
-  error: "error 只用于 block（Playwright 的 errorCode）",
-  status: "status 只用于 mock 与 patch",
-  headers: "headers 只用于 mock、modify 与 patch",
-  body: "body 只用于 mock（造响应体）与 modify（改请求体）",
-  url: "url 只用于 modify（改成别的地址）",
-  modifyMethod: "modifyMethod 只用于 modify（改请求方法）",
-  replace: "replace 只用于 patch（在真实响应体里做文字替换）",
+  error: "error is only for block (Playwright errorCode)",
+  status: "status is only for mock and patch",
+  headers: "headers is only for mock, modify and patch",
+  body: "body is only for mock (the response body to fake) and modify (the request body to rewrite)",
+  url: "url is only for modify (redirect the request to another address)",
+  modifyMethod: "modifyMethod is only for modify (rewrite the request method)",
+  replace:
+    "replace is only for patch (literal replacement in the real response body)",
 };
 
 const ALLOWED: Record<ActionKind, ReadonlySet<string>> = {
@@ -66,24 +67,30 @@ function opArg(v: unknown): Op {
   if (v === undefined) return "list";
   if (typeof v === "string" && (OPS as readonly string[]).includes(v))
     return v as Op;
-  throw new Error(`op 只能是 ${OPS.join("、")}，缺省 list`);
+  throw new Error(`op must be one of ${OPS.join(", ")}, default list`);
 }
 
 function actionArg(v: unknown): ActionKind {
   if (v === undefined)
-    throw new Error(`add 要给 action：${ACTIONS.join("、")} 之一`);
+    throw new Error(`add needs action: one of ${ACTIONS.join(", ")}`);
   if (typeof v === "string" && (ACTIONS as readonly string[]).includes(v))
     return v as ActionKind;
-  throw new Error(`action 只能是 ${ACTIONS.join("、")} 之一`);
+  throw new Error(`action must be one of ${ACTIONS.join(", ")}`);
 }
 
 function patternArg(v: unknown): string {
-  const raw = stringArg(v, "pattern", "要拦的地址 glob，如 **/api/**");
+  const raw = stringArg(
+    v,
+    "pattern",
+    "the address glob to intercept, e.g. **/api/**",
+  );
   if (raw === "")
-    throw new Error("pattern 不能是空串：写要拦的地址 glob，如 **/api/**");
+    throw new Error(
+      "pattern must not be empty: write the address glob to intercept, e.g. **/api/**",
+    );
   if (raw.length > PATTERN_MAX)
     throw new Error(
-      `pattern 最长 ${PATTERN_MAX} 个字符，现在 ${raw.length} 个`,
+      `pattern allows at most ${PATTERN_MAX} characters, now ${raw.length}`,
     );
   return raw;
 }
@@ -96,22 +103,26 @@ function delayArg(v: unknown): number | undefined {
     v < 0 ||
     v > DELAY_MAX_MS
   )
-    throw new Error(`delayMs 必须是 0–${DELAY_MAX_MS} 的整数（毫秒）`);
+    throw new Error(
+      `delayMs must be an integer between 0 and ${DELAY_MAX_MS} (milliseconds)`,
+    );
   return v;
 }
 
 function statusArg(v: unknown, fallback?: number): number | undefined {
   if (v === undefined) return fallback;
   if (typeof v !== "number" || !Number.isInteger(v) || v < 100 || v > 599)
-    throw new Error("status 必须是 100–599 的整数，如 500");
+    throw new Error("status must be an integer between 100 and 599, e.g. 500");
   return v;
 }
 
 function bodyArg(v: unknown): string | undefined {
   if (v === undefined) return undefined;
-  if (typeof v !== "string") throw new Error("body 必须是字符串");
+  if (typeof v !== "string") throw new Error("body must be a string");
   if (v.length > BODY_MAX)
-    throw new Error(`body 最长 ${BODY_MAX} 个字符，现在 ${v.length} 个`);
+    throw new Error(
+      `body allows at most ${BODY_MAX} characters, now ${v.length}`,
+    );
   return v;
 }
 
@@ -120,14 +131,15 @@ function plainHeaders(v: unknown): Record<string, string> {
   if (v === undefined) return {};
   if (typeof v !== "object" || v === null || Array.isArray(v))
     throw new Error(
-      'headers 必须是对象，如 {"Content-Type": "application/json"}',
+      'headers must be an object, e.g. {"Content-Type": "application/json"}',
     );
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(v)) {
-    if (name === "") throw new Error("headers 的头名不能是空串");
+    if (name === "")
+      throw new Error("a header name in headers must not be empty");
     if (typeof value !== "string")
       throw new Error(
-        `headers 的 ${name} 必须是字符串：mock 的 headers 是要造出来的响应头`,
+        `header ${name} in headers must be a string: the headers of a mock are the response headers to fake`,
       );
     out[name] = value;
   }
@@ -139,14 +151,15 @@ function headerChanges(v: unknown): Record<string, string | null> | undefined {
   if (v === undefined) return undefined;
   if (typeof v !== "object" || v === null || Array.isArray(v))
     throw new Error(
-      'headers 必须是对象，如 {"X-Trace-ID": "t1", "X-Debug": null}',
+      'headers must be an object, e.g. {"X-Trace-ID": "t1", "X-Debug": null}',
     );
   const out: Record<string, string | null> = {};
   for (const [name, value] of Object.entries(v)) {
-    if (name === "") throw new Error("headers 的头名不能是空串");
+    if (name === "")
+      throw new Error("a header name in headers must not be empty");
     if (value !== null && typeof value !== "string")
       throw new Error(
-        `headers 的 ${name} 必须是字符串，或 null 表示删掉这个头`,
+        `header ${name} in headers must be a string, or null to remove that header`,
       );
     out[name] = value;
   }
@@ -157,29 +170,31 @@ function replaceArg(v: unknown): { find: string; with: string }[] | undefined {
   if (v === undefined) return undefined;
   if (!Array.isArray(v))
     throw new Error(
-      'replace 必须是数组，如 [{"find": "旧文字", "with": "新文字"}]',
+      'replace must be an array, e.g. [{"find": "old text", "with": "new text"}]',
     );
   if (v.length > REPLACE_MAX)
-    throw new Error(`replace 最多 ${REPLACE_MAX} 项，现在 ${v.length} 项`);
+    throw new Error(
+      `replace allows at most ${REPLACE_MAX} items, now ${v.length}`,
+    );
   return v.map((item, at) => {
     if (typeof item !== "object" || item === null || Array.isArray(item))
       throw new Error(
-        `replace 第 ${at + 1} 项要是 {"find": "...", "with": "..."} 对象`,
+        `replace item ${at + 1} must be a {"find": "...", "with": "..."} object`,
       );
     const { find, with: to } = item as { find?: unknown; with?: unknown };
     const from = stringArg(
       find,
-      `replace 第 ${at + 1} 项的 find`,
-      "要替换的文字",
+      `replace item ${at + 1} find`,
+      "the text to replace",
     );
     const into = stringArg(
       to,
-      `replace 第 ${at + 1} 项的 with`,
-      "替换成的文字（可以是空串）",
+      `replace item ${at + 1} with`,
+      "the replacement text (may be an empty string)",
     );
     if (from.length > PIECE_MAX || into.length > PIECE_MAX)
       throw new Error(
-        `replace 每项的 find 与 with 最长 ${PIECE_MAX} 个字符，第 ${at + 1} 项太长了`,
+        `find and with of each replace item allow at most ${PIECE_MAX} characters; item ${at + 1} is too long`,
       );
     return { find: from, with: into };
   });
@@ -192,7 +207,7 @@ function actionOf(kind: ActionKind, p: Record<string, unknown>): RouteAction {
   );
   if (extra.length > 0)
     throw new Error(
-      `${kind} 不用 ${extra.join("、")}：${extra.map((k) => OWNER[k]).join("；")}`,
+      `${kind} does not take ${extra.join(", ")}: ${extra.map((k) => OWNER[k]).join("; ")}`,
     );
   if (kind === "block") {
     const error =
@@ -201,7 +216,7 @@ function actionOf(kind: ActionKind, p: Record<string, unknown>): RouteAction {
         : stringArg(
             p.error,
             "error",
-            "如 failed、blockedbyclient、connectionrefused",
+            "e.g. failed, blockedbyclient, connectionrefused",
           );
     return { kind, ...(error === undefined ? {} : { error }) };
   }
@@ -216,14 +231,22 @@ function actionOf(kind: ActionKind, p: Record<string, unknown>): RouteAction {
     const url =
       p.url === undefined
         ? undefined
-        : stringArg(p.url, "url", "要改成的新地址，写完整的 http(s) 地址");
+        : stringArg(
+            p.url,
+            "url",
+            "the new address to send the request to, a full http(s) address",
+          );
     const method =
       p.modifyMethod === undefined
         ? undefined
-        : stringArg(p.modifyMethod, "modifyMethod", "要改成的方法，如 POST")
+        : stringArg(
+            p.modifyMethod,
+            "modifyMethod",
+            "the method to change to, e.g. POST",
+          )
             .trim()
             .toUpperCase();
-    if (method === "") throw new Error("modifyMethod 不能是空串");
+    if (method === "") throw new Error("modifyMethod must not be empty");
     const body = bodyArg(p.body);
     const headers = headerChanges(p.headers);
     if (
@@ -233,7 +256,7 @@ function actionOf(kind: ActionKind, p: Record<string, unknown>): RouteAction {
       headers === undefined
     )
       throw new Error(
-        "modify 没有要改的内容：url、modifyMethod、body、headers 至少给一项",
+        "modify has nothing to change: give at least one of url, modifyMethod, body, headers",
       );
     return {
       kind,
@@ -248,7 +271,7 @@ function actionOf(kind: ActionKind, p: Record<string, unknown>): RouteAction {
   const replace = replaceArg(p.replace);
   if (status === undefined && headers === undefined && replace === undefined)
     throw new Error(
-      "patch 没有要改的内容：status、headers、replace 至少给一项",
+      "patch has nothing to change: give at least one of status, headers, replace",
     );
   return {
     kind,
@@ -270,7 +293,7 @@ export function registerRouteTools(
   pi.registerTool({
     name: "browser_route",
     label: "拦截并改写网络请求",
-    description: `拦截并改写这个页面发出的网络请求（开发调试用）：屏蔽第三方脚本与图片、让接口返回 500 / 超时 / 假数据看页面怎么反应、给请求加删头（认证头、X-Forwarded-For）或改请求体、在真实响应上做文字替换（例如去掉 Content-Security-Policy）。规则挂在这个页面上，按 URL glob 匹配（** 跨路径、* 不跨 /），可再按 method 与资源类型（type）限定；delayMs（0–10000）先等这么久再处理，用来造慢响应。op 缺省 list：add 加一条、remove 删一条、list 列出全部（带每条命中过多少请求）、clear 清空。四种动作：block 让请求失败（error 缺省 failed，也可以是 blockedbyclient / connectionrefused 这类 Playwright errorCode）；mock 不发请求、直接给造出来的响应（status 缺省 200、headers、body）；modify 改写请求再发出去（modifyMethod 改方法、url 改成同协议的别的地址、body 改请求体、headers 里值为 null 表示删掉这个头，没列的头保持原样；Cookie、Host 这类浏览器自己管的头不保证改得动，改 Cookie 用 browser_storage）；patch 照常发出请求、改写真实的响应（status 改状态码、headers 里 null 删头、replace 是 [{find, with}] 字面量替换，只对文本响应体生效、全部出现处都换）。多条规则时后加的先匹配，命中并处理后就不再往下传。规则只在这个页面存活：页面关闭、或休眠后重新唤醒就没了（不持久化），每页最多 20 条。开着规则期间浏览器对这个页面的 HTTP 缓存失效（Playwright 的限制）。效果用 browser_network 看（list 里的 hits 是命中次数）。${UNTRUSTED}`,
+    description: `Intercept and rewrite the network requests this page issues (for development and debugging): block third-party scripts and images, make an API return 500 / time out / return fake data to see how the page reacts, add or remove request headers (auth headers, X-Forwarded-For) or rewrite the request body, and do text replacement on real responses (e.g. strip Content-Security-Policy). Rules hang on this page and match by URL glob (** crosses paths, * does not cross /), optionally narrowed by method and resource type (type); delayMs (0-10000) waits that long before handling, to fake slow responses. op defaults to list: add adds one, remove removes one, list lists all (with how many requests each matched), clear wipes them. Four kinds of action: block makes the request fail (error defaults to failed, and can be a Playwright errorCode such as blockedbyclient / connectionrefused); mock sends no request and answers with a faked response (status defaults to 200, plus headers, body); modify rewrites the request and sends it (modifyMethod changes the method, url sends it to another address of the same protocol, body changes the request body, a null value in headers removes that header and unlisted headers stay as they are; headers the browser manages itself such as Cookie and Host are not guaranteed to change, use browser_storage for cookies); patch sends the request as usual and rewrites the real response (status changes the status code, null in headers removes a header, replace is a literal [{find, with}] replacement that only applies to text response bodies and replaces every occurrence). With several rules, the later one matches first, and once a request is handled it is not passed on. Rules only live as long as this page: they are gone when the page closes or after it sleeps and wakes up (not persisted), at most 20 per page. While rules are active the browser HTTP cache for this page stops working (a Playwright limitation). Use browser_network to see the effect (hits in list is the number of matches).${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
@@ -279,71 +302,74 @@ export function registerRouteTools(
           type: "string",
           enum: [...OPS],
           description:
-            "缺省 list：add 加一条、remove 删一条、list 列出现有的、clear 清空",
+            "Default list: add adds one, remove removes one, list lists the existing ones, clear wipes them",
         },
         pattern: {
           type: "string",
           maxLength: PATTERN_MAX,
           description:
-            "add 必填：要拦的地址 glob（Playwright 语法），如 **/api/**、https://x.test/*.png",
+            "Required for add: the address glob to intercept (Playwright syntax), e.g. **/api/**, https://x.test/*.png",
         },
         action: {
           type: "string",
           enum: [...ACTIONS],
           description:
-            "add 必填：block 让请求失败、mock 造一个响应、modify 改写请求、patch 改写真实响应",
+            "Required for add: block makes the request fail, mock fakes a response, modify rewrites the request, patch rewrites the real response",
         },
         method: {
           type: "string",
-          description: "可选：只拦这个方法（如 GET、POST），缺省不限",
+          description:
+            "Optional: only intercept this method (e.g. GET, POST), any by default",
         },
         type: {
           type: "string",
           description:
-            "可选：只拦这种资源类型（Playwright 的 resourceType：document / script / xhr / fetch / image …），缺省不限",
+            "Optional: only intercept this resource type (Playwright resourceType: document / script / xhr / fetch / image ...), any by default",
         },
         delayMs: {
           type: "integer",
           minimum: 0,
           maximum: DELAY_MAX_MS,
-          description: "可选：处理前先等这么多毫秒（0–10000），用来造慢响应",
+          description:
+            "Optional: wait this many milliseconds before handling (0-10000), to fake slow responses",
         },
         error: {
           type: "string",
-          description: "block 用：Playwright 的 errorCode，缺省 failed",
+          description: "For block: the Playwright errorCode, default failed",
         },
         status: {
           type: "integer",
           minimum: 100,
           maximum: 599,
           description:
-            "mock 用：造出来的响应状态码（缺省 200）；patch 用：改成这个状态码",
+            "For mock: the status code of the faked response (default 200); for patch: change the status code to this",
         },
         headers: {
           type: "object",
           description:
-            "mock 用：响应头（值都是字符串）；modify / patch 用：要设置的头，值为 null 表示删掉这个头",
+            "For mock: the response headers (all values are strings); for modify / patch: the headers to set, a null value removes that header",
         },
         body: {
           type: "string",
           maxLength: BODY_MAX,
           description:
-            "mock 用：造出来的响应体（缺省空串）；modify 用：改成的请求体",
+            "For mock: the faked response body (default empty); for modify: the request body to change to",
         },
         url: {
           type: "string",
           description:
-            "modify 用：把请求改到别的地址（要写完整的 http(s) 地址，同协议）",
+            "For modify: send the request to another address (a full http(s) address, same protocol)",
         },
         modifyMethod: {
           type: "string",
-          description: "modify 用：把请求方法改成这个（如 POST）",
+          description:
+            "For modify: change the request method to this (e.g. POST)",
         },
         replace: {
           type: "array",
           maxItems: REPLACE_MAX,
           description:
-            "patch 用：在真实响应体里做字面量替换（全部出现处），如 [{find, with}]",
+            "For patch: literal replacement in the real response body (every occurrence), e.g. [{find, with}]",
         },
       },
       required: ["pageId"],
@@ -357,22 +383,24 @@ export function registerRouteTools(
         const given = [...ADD_PARAMS, "id"].filter((k) => p[k] !== undefined);
         if (given.length > 0)
           throw new Error(
-            `${op} 不用 ${given.join("、")}：${op === "list" ? "list 只看现有规则，要加规则用 op=add" : "clear 清掉全部规则，要删一条用 op=remove"}`,
+            `${op} does not take ${given.join(", ")}: ${op === "list" ? "list only shows existing rules, use op=add to add one" : "clear wipes all rules, use op=remove to remove one"}`,
           );
       }
       if (op === "add" && p.id !== undefined)
         throw new Error(
-          "add 只用规则参数：id 由引擎分配，要删规则用 op=remove",
+          "add only takes rule parameters: the id is assigned by the engine, use op=remove to remove a rule",
         );
       if (op === "remove") {
         const given = ADD_PARAMS.filter((k) => p[k] !== undefined);
         if (given.length > 0)
           throw new Error(
-            `remove 只用 id：${given.join("、")} 用不上，要加规则用 op=add`,
+            `remove only takes id: ${given.join(", ")} is not used, use op=add to add a rule`,
           );
       }
       if (op === "remove" && p.id === undefined)
-        throw new Error("remove 要给 id：先用 op=list 看规则编号");
+        throw new Error(
+          "remove needs id: use op=list first to see the rule ids",
+        );
       const rule: RouteRule | null =
         op === "add"
           ? {
@@ -384,12 +412,14 @@ export function registerRouteTools(
                     method: stringArg(
                       p.method,
                       "method",
-                      "如 GET、POST",
+                      "e.g. GET, POST",
                     ).toUpperCase(),
                   }),
               ...(p.type === undefined
                 ? {}
-                : { type: stringArg(p.type, "type", "如 xhr、image、script") }),
+                : {
+                    type: stringArg(p.type, "type", "e.g. xhr, image, script"),
+                  }),
               ...(p.delayMs === undefined
                 ? {}
                 : { delayMs: delayArg(p.delayMs) as number }),
@@ -402,7 +432,7 @@ export function registerRouteTools(
       const targetUrl =
         rule?.action.kind === "modify" ? rule.action.url : undefined;
       if (targetUrl !== undefined && !/^https?:\/\//i.test(targetUrl))
-        throw new Error("modify 的 url 要写完整的 http(s) 地址");
+        throw new Error("the url of modify must be a full http(s) address");
 
       return guarded(async () => {
         if (op === "list") {
@@ -412,7 +442,7 @@ export function registerRouteTools(
           });
           return text(
             renderRoutes(handle.routeList(), {
-              title: (await handle.title()) || "（无标题）",
+              title: (await handle.title()) || "(untitled)",
               url: handle.url(),
             }),
           );
@@ -436,7 +466,7 @@ export function registerRouteTools(
           const summary = `删除拦截规则 #${removeId}`;
           await confirmAction(handle, "browser_route", summary);
           if (!(await handle.routeRemove(removeId)))
-            throw new Error(`没有编号为 ${removeId} 的规则`);
+            throw new Error(`There is no rule with id ${removeId}`);
           await acted("browser_route", pageId, summary);
           return text(`REMOVED rule #${removeId}`);
         }

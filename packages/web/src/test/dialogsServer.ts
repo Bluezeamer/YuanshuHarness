@@ -84,7 +84,7 @@ export function fakeFetch(calls: Call[], handler?: Handler) {
       if (path === "/api/v1/providers") return json({ providers: [PROVIDER] });
       if (path === "/api/v1/connections")
         return json({
-          server: { host: "s.lan", environmentId: "local", label: "本机" },
+          server: { host: "s.lan", environmentId: "local", label: "server" },
           connections: [],
         });
       if (path === "/api/v1/skills") return json({ skills: [] });

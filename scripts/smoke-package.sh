@@ -40,6 +40,14 @@ grep -qx 'package/dist/bin.js' "$WORK/list.txt" || die "tarball 里没有 dist/b
 grep -qx 'package/NOTICE' "$WORK/list.txt" || die "tarball 里没有 NOTICE"
 grep -qx 'package/licenses/Apache-2.0.txt' "$WORK/list.txt" || die "tarball 里没有 licenses/Apache-2.0.txt"
 grep -qx 'package/licenses/MIT-pi.txt' "$WORK/list.txt" || die "tarball 里没有 licenses/MIT-pi.txt"
+# 虚拟主机 ys 的随包内容：入口说明与文档（docs 是构建时从仓库 docs/ 拷进来的）。
+for f in README.md docs/README.md docs/model/ys-home.md; do
+  grep -qx "package/ys/$f" "$WORK/list.txt" || die "tarball 里没有 ys/$f"
+done
+# 内置的 pi 卡（身份、工具清单、规则）读这个目录；缺了提示词会悄悄回退成 pi 自己的默认文本。
+for f in identity.md convention/tools.md convention/rules.md; do
+  grep -qx "package/prompts/base/$f" "$WORK/list.txt" || die "tarball 里没有 prompts/base/$f"
+done
 if bad="$(grep -E '^package/(src/|tsconfig)|\.test\.' "$WORK/list.txt")"; then
   die "tarball 里不应出现源码、测试或 tsconfig：$bad"
 fi

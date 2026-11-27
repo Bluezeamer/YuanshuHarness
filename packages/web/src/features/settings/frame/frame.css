@@ -241,6 +241,12 @@
     min-width: 0;
   }
 
+  .st-dh-text > .t-block {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .st-dh-sub {
     overflow: hidden;
     text-overflow: ellipsis;

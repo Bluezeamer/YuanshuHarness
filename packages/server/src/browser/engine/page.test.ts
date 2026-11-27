@@ -26,12 +26,12 @@ describe("explain", () => {
       explain(
         new Error("page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://x/"),
       ),
-    ).toContain("代理没能连上目标");
+    ).toContain("The proxy could not reach the target");
   });
 
   test("常见网络错误与未知错误", () => {
     expect(explain(new Error("net::ERR_NAME_NOT_RESOLVED"))).toBe(
-      "无法解析域名",
+      "The domain cannot be resolved",
     );
     expect(explain(new Error("boom\n  at stack"))).toBe("boom");
   });
@@ -335,7 +335,7 @@ describe("move", () => {
   test("元素隐藏（没有包围盒）报错", async () => {
     const f = fakePage({ boxes: { e1: null } });
     const err = (await f.handle.move({ ref: "e1" }).catch((e) => e)) as Error;
-    expect(err.message).toBe("该元素不可见，没有位置");
+    expect(err.message).toBe("The element is not visible and has no position");
   });
 
   test("定位时 Playwright 超时：报一行中文，不把英文调用日志交给模型", async () => {
@@ -345,14 +345,14 @@ describe("move", () => {
     });
     const err = (await f.handle.move({ ref: "e1" }).catch((e) => e)) as Error;
     expect(err.message).toBe(
-      "定位失败：locator.scrollIntoViewIfNeeded: Timeout 5000ms exceeded.",
+      "locating the element failed: locator.scrollIntoViewIfNeeded: Timeout 5000ms exceeded.",
     );
   });
 
   test("编号已失效：先报失效，不去算位置", async () => {
     const f = fakePage();
     const err = (await f.handle.move({ ref: "e9" }).catch((e) => e)) as Error;
-    expect(err.message).toContain("编号已失效");
+    expect(err.message).toContain("This element id is stale");
     expect(f.sent).toEqual([]);
   });
 });
@@ -436,7 +436,7 @@ describe("scroll", () => {
       .scroll({ to: "e1" })
       .catch((e: Error) => e)) as Error;
     expect(err.message).toBe(
-      "滚动失败：locator.scrollIntoViewIfNeeded: Timeout 5000ms exceeded.",
+      "scroll failed: locator.scrollIntoViewIfNeeded: Timeout 5000ms exceeded.",
     );
     expect(f.sent).toEqual([START, "scrollIntoView e1", STOP]);
   });
@@ -513,7 +513,9 @@ describe("drag", () => {
     const err = (await f.handle
       .drag({ ref: "e1" }, { x: 500, y: 2000 }) // 视口高 800
       .catch((e) => e)) as Error;
-    expect(err.message).toBe("拖动的起点或终点不在视口内，先滚动到位");
+    expect(err.message).toBe(
+      "The start or end of the drag is outside the viewport; scroll it into place first",
+    );
     expect(f.sent).not.toContain("mouse.down");
   });
 });
@@ -533,13 +535,13 @@ describe("click", () => {
   test("编号失效时 click 仍先报失效", async () => {
     const f = fakePage();
     const err = (await f.handle.click("e9").catch((e) => e)) as Error;
-    expect(err.message).toContain("编号已失效");
+    expect(err.message).toContain("This element id is stale");
   });
 
   test("clickAt 坐标 / 当前鼠标位置；没有位置时报错", async () => {
     const f = fakePage();
     const err = (await f.handle.clickAt(null).catch((e) => e)) as Error;
-    expect(err.message).toContain("还没有鼠标位置");
+    expect(err.message).toContain("No mouse position yet");
     await f.handle.move({ x: 10, y: 20 });
     await f.handle.clickAt(null, { count: 3 });
     expect(f.sent.at(-1)).toBe("mouse.click 10,20 3 left");
@@ -642,7 +644,7 @@ describe("type", () => {
       .type("e1", "广州", { submit: false, perKey: false })
       .catch((e: Error) => e)) as Error;
     expect(err.message).toBe(
-      "下拉框 e1 里没有匹配「广州」的选项。可选：（空）、北京",
+      'The dropdown e1 has no option matching "广州". Available: (empty), 北京',
     );
     expect(f.sent.some((s) => s.startsWith("selectOption"))).toBe(false);
   });
@@ -660,7 +662,7 @@ describe("type", () => {
     const err = (await f.handle
       .type("e1", "x", { submit: false, perKey: false })
       .catch((e: Error) => e)) as Error;
-    expect(err.message).toContain("项29…等共 32 个");
+    expect(err.message).toContain("项29...and 32 in total");
     expect(err.message).not.toContain("项30");
   });
 
@@ -669,7 +671,9 @@ describe("type", () => {
     const err = (await f.handle
       .type("e1", "上海", { submit: false, perKey: false })
       .catch((e: Error) => e)) as Error;
-    expect(err.message).toBe("选项「上海」被禁用，选不了");
+    expect(err.message).toBe(
+      'The option "上海" is disabled and cannot be selected',
+    );
     expect(f.sent.some((s) => s.startsWith("selectOption"))).toBe(false);
   });
 
@@ -703,7 +707,7 @@ describe("type", () => {
     const err = (await g.handle
       .type("e1", "A\nC", { submit: false, perKey: false })
       .catch((e: Error) => e)) as Error;
-    expect(err.message).toContain("没有匹配「C」");
+    expect(err.message).toContain('no option matching "C"');
     expect(g.sent.some((s) => s.startsWith("selectOption"))).toBe(false);
   });
 
@@ -1126,7 +1130,7 @@ describe("network", () => {
     f.emit("request", get);
     expect(await f.handle.networkBody(2, "request")).toEqual({
       ok: false,
-      reason: "这个请求没有请求体",
+      reason: "This request has no request body",
     });
 
     // 收到响应头、还没结束（流式）：不去调 response.body()。
@@ -1143,7 +1147,8 @@ describe("network", () => {
     });
     expect(await f.handle.networkBody(3, "response")).toEqual({
       ok: false,
-      reason: "响应还没传完（可能是流式连接），等它结束后再取",
+      reason:
+        "The response has not finished arriving (possibly a streaming connection); fetch it after it ends",
     });
 
     // 还没响应。
@@ -1151,7 +1156,7 @@ describe("network", () => {
     f.emit("request", slow);
     expect(await f.handle.networkBody(4, "response")).toEqual({
       ok: false,
-      reason: "请求还没有响应（pending）",
+      reason: "The request has no response yet (pending)",
     });
 
     // 失败。
@@ -1163,7 +1168,8 @@ describe("network", () => {
     f.emit("requestfailed", bad);
     expect(await f.handle.networkBody(5, "response")).toEqual({
       ok: false,
-      reason: "请求失败了（net::ERR_CONNECTION_RESET），没有响应体",
+      reason:
+        "The request failed (net::ERR_CONNECTION_RESET), there is no response body",
     });
   });
 
@@ -1233,7 +1239,7 @@ describe("network: WebSocket", () => {
     // WebSocket 没有可读的内容。
     expect(await f.handle.networkBody(1, "request")).toEqual({
       ok: false,
-      reason: "WebSocket 没有可读的请求体与响应体",
+      reason: "A WebSocket has no readable request or response body",
     });
     // 没有 Request 可回头查：详情只给条目本身。
     const detail = await f.handle.networkDetail(1);

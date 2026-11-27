@@ -1,6 +1,7 @@
 // Agent Skills 规范的校验、相对路径安全检查与内容哈希；规则与 pi 的 skills.js 保持一致。
 import { createHash } from "node:crypto";
 import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
+import { isBuiltinSkill } from "../env/ys-map.js";
 
 export const SKILL_FILE = "SKILL.md";
 const NAME_MAX = 64;
@@ -15,8 +16,11 @@ export interface SkillCheck {
   description: string | null;
 }
 
-export function nameProblems(name: string): string[] {
+export function nameProblems(name: string, builtin = false): string[] {
   const out: string[] = [];
+  // 前缀保留给随包的内置技能（ys-home.md §7）：库里的技能不能叫这个名字；内置技能自己（builtin）除外
+  if (!builtin && isBuiltinSkill(name))
+    out.push("name 不能以 yuanshu 开头（保留给内置技能）");
   if (name === "" || name.length > NAME_MAX)
     out.push(`name 长度须为 1–${NAME_MAX} 个字符`);
   if (!/^[a-z0-9-]*$/.test(name))
@@ -28,8 +32,12 @@ export function nameProblems(name: string): string[] {
 }
 
 // libraryName 是库里的名字（也是同步目录名）；frontmatter 的 name 与它不一致视为错误。
-export function checkSkillMd(libraryName: string, content: string): SkillCheck {
-  const errors = nameProblems(libraryName);
+export function checkSkillMd(
+  libraryName: string,
+  content: string,
+  builtin = false,
+): SkillCheck {
+  const errors = nameProblems(libraryName, builtin);
   const warnings: string[] = [];
   let fm: Record<string, unknown> = {};
   try {
@@ -65,14 +73,18 @@ export function safeRelPath(p: unknown): string | null {
 export interface SkillFile {
   path: string;
   content: Buffer;
+  /** 权限位（低 9 位）；取回与同步时带上，缺省按普通文件。 */
+  mode?: number;
 }
 
-// 内容哈希：与目录位置无关，只看（相对路径，内容）集合，本机与环境端用同一算法对比。
+// 内容哈希：与目录位置无关，只看（相对路径，可执行位，内容）集合，本机与环境端用同一算法对比。
+// 脚本多了 +x 是另一份内容；其余权限位不算。
 export function hashFiles(files: SkillFile[]): string {
   const h = createHash("sha256");
   for (const f of [...files].sort((a, b) => (a.path < b.path ? -1 : 1))) {
+    const x = (f.mode ?? 0) & 0o111 ? "x" : "-";
     h.update(
-      `${f.path}\0${createHash("sha256").update(f.content).digest("hex")}\n`,
+      `${f.path}\0${x}\0${createHash("sha256").update(f.content).digest("hex")}\n`,
     );
   }
   return h.digest("hex");

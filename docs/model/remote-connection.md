@@ -10,7 +10,7 @@ Verified: 2026-11-19（对着代码核对：`packages/server/src/` 下 `env/{act
 ## 1. 数据：连接就是环境表的一行
 
 - 没有独立的连接表。连接 = `environments` 表的一行，除 `host / port / username / os / secret_id / host_key` 外还有 `jump_id`、`policy_json`、`host_key_pending`、`host_key_changed_from`、`host_key_accepted_at`、`last_active_at`（建表语句在 `store/baseline.ts`；读写在 `store/connections.ts`、`store/environments.ts`）。
-- 本机（id `local`）不入表；虚拟环境（附件区 `attachment`、协作区 `collab`）不登记、不进列表（`store/environments.ts`）。`GET /api/v1/connections` 只列 ssh 连接，另带 `server` 字段指向本机，页面的跳板链从它开始画（`api/connections.ts`）。
+- 本机（id `local`）不入表；虚拟环境（`ys`、协作区 `collab`）不登记、不进列表（`store/environments.ts`）。`GET /api/v1/connections` 只列 ssh 连接，另带 `server` 字段指向本机，页面的跳板链从它开始画（`api/connections.ts`）。
 - 名称唯一（库约束，409 `name_exists`）。「同主机 + 端口 + 用户不得重复」只有前端拦（`model.ts` 的 `validateForm`），服务端不查。
 - 状态不落库，由三处派生（`env/activation.ts` 的 `Activator.status`）：有进行中的激活为 `activating`；`host_key_pending` 非空为 `verify-required`；否则看 `hub.isConnected`，即 `active` 或 `inactive`。页面再叠加「激活失败」（最近一次激活过程为 failed，`model.ts` 的 `stateOf`）。
 - 激活过程（六步进度、错误）与「暂停」「钉住」都只在内存。服务端重启后所有连接回到未激活，没有启动时恢复；只有 `host_key_pending` 和指纹记录在库里。

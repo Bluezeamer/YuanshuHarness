@@ -526,8 +526,8 @@ export class FakePage implements PageHandle {
     return (
       this.networkBodies[`${id}:${which}`] ??
       (which === "request"
-        ? { ok: false, reason: "这个请求没有请求体" }
-        : { ok: false, reason: "请求还没有响应（pending）" })
+        ? { ok: false, reason: "This request has no request body" }
+        : { ok: false, reason: "The request has no response yet (pending)" })
     );
   }
 

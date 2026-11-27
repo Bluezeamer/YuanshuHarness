@@ -96,8 +96,8 @@ function ssh(args: string[]): string | null {
       if (c === "t") tty = true;
     }
   }
-  if (tty) return "ssh 带 -t 会分配终端";
-  return pos.length === 1 ? "ssh 登录远端 shell" : null;
+  if (tty) return "ssh with -t allocates a terminal";
+  return pos.length === 1 ? "ssh logs into a remote shell" : null;
 }
 
 function inner(words: string[], stdinFed: boolean): string | null {
@@ -105,14 +105,14 @@ function inner(words: string[], stdinFed: boolean): string | null {
   const cmd = base(first);
   if (!cmd) return null;
   if (EDITORS.has(cmd))
-    return args.some((a) => BATCH.test(a)) ? null : `${cmd} 是编辑器`;
+    return args.some((a) => BATCH.test(a)) ? null : `${cmd} is an editor`;
   if (TUIS.has(cmd)) {
     if (cmd === "top" && args.some((a) => /^-[a-zA-Z0-9]*b/.test(a)))
       return null;
-    return `${cmd} 是全屏程序`;
+    return `${cmd} is a full-screen program`;
   }
   if (REPLS.has(cmd) && args.length === 0 && !stdinFed)
-    return `${cmd} 不带参数会开交互界面`;
+    return `${cmd} without arguments opens an interactive prompt`;
   if ((SHELL_CMDS.has(cmd) || I_REPLS.has(cmd)) && !stdinFed) {
     // 只看脚本名之前的选项；shell 的 -ic 'cmd' 跑完即退，不算。
     const opts: string[] = [];
@@ -124,9 +124,11 @@ function inner(words: string[], stdinFed: boolean): string | null {
       (a) => a === "--interactive" || /^-[a-zA-Z]*i[a-zA-Z]*$/.test(a),
     );
     const hasC = opts.some((a) => /^-[a-zA-Z]*c/.test(a));
-    if (hasI && !(SHELL_CMDS.has(cmd) && hasC)) return `${cmd} -i 会开交互界面`;
+    if (hasI && !(SHELL_CMDS.has(cmd) && hasC))
+      return `${cmd} -i opens an interactive prompt`;
   }
-  if (NET_CLIENTS.has(cmd) && !stdinFed) return `${cmd} 是交互式客户端`;
+  if (NET_CLIENTS.has(cmd) && !stdinFed)
+    return `${cmd} is an interactive client`;
   if (cmd === "ssh" && !stdinFed) return ssh(args);
   const tty = args.some(
     (a) => a === "--tty" || /^-[a-zA-Z]*t[a-zA-Z]*$/.test(a),
@@ -141,7 +143,7 @@ function inner(words: string[], stdinFed: boolean): string | null {
       ["run", "exec"].includes(args[0] ?? "")) ||
       (cmd === "kubectl" && ["exec", "run"].includes(args[0] ?? "")))
   )
-    return `${cmd} ${args[0]} 带 -t 会分配终端`;
+    return `${cmd} ${args[0]} with -t allocates a terminal`;
   return null;
 }
 
@@ -153,14 +155,15 @@ export async function isInteractive(
   sudo: SudoState = "unknown",
 ): Promise<Interactive> {
   if (await isRootShell(command))
-    return { interactive: true, reason: "会打开 root shell" };
+    return { interactive: true, reason: "it opens a root shell" };
   for (const { words, stdinFed } of await split(command)) {
     const s = parseSudo(unwrap(words));
     if (s) {
       if (sudo === "password" && !s.stdin && !s.noPrompt)
         return {
           interactive: true,
-          reason: "sudo 需要密码，且没有用 -S 从标准输入提供",
+          reason:
+            "sudo needs a password and none is provided through standard input with -S",
         };
       const reason = inner(s.cmd, stdinFed);
       if (reason) return { interactive: true, reason };

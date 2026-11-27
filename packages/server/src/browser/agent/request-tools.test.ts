@@ -126,11 +126,11 @@ describe("browser_request 参数形状", () => {
   test("描述写清身份的用法、不自动加头、缺省不跟随、授权与确认", async () => {
     const tool = await spec();
     const d = tool.description ?? "";
-    expect(d).toContain("不自动加任何头");
-    expect(d).toContain("缺省不跟随重定向");
-    expect(d).toContain("站点授权");
+    expect(d).toContain("No header is added automatically");
+    expect(d).toContain("By default redirects are not followed");
+    expect(d).toContain("site authorization");
     expect(d).toContain("identity");
-    expect(d).toContain("不可信");
+    expect(d).toContain("untrusted");
   });
 });
 
@@ -140,10 +140,10 @@ describe("browser_request 校验", () => {
     const { pageId } = await openViaTool(h);
     expect(
       await error(h.run("browser_request", { pageId, url: "http://" })),
-    ).toContain("url 解析不了");
+    ).toContain("cannot resolve url");
     expect(
       await error(h.run("browser_request", { pageId, url: "ftp://a.test/x" })),
-    ).toContain("url 只支持 http 与 https");
+    ).toContain("url only supports http and https");
   });
 
   test("method 不在枚举里报错", async () => {
@@ -153,7 +153,7 @@ describe("browser_request 校验", () => {
       await error(
         h.run("browser_request", { pageId, url: "/x", method: "TRACE" }),
       ),
-    ).toContain("method 只能是");
+    ).toContain("method must be one of");
   });
 
   test("headers 不是对象或有非字符串值报错", async () => {
@@ -161,7 +161,7 @@ describe("browser_request 校验", () => {
     const { pageId } = await openViaTool(h);
     expect(
       await error(h.run("browser_request", { pageId, url: "/x", headers: [] })),
-    ).toContain("headers 必须是对象");
+    ).toContain("headers must be an object");
     expect(
       await error(
         h.run("browser_request", {
@@ -170,7 +170,7 @@ describe("browser_request 校验", () => {
           headers: { "X-N": 1 },
         }),
       ),
-    ).toContain("headers 的 X-N 必须是字符串");
+    ).toContain("header X-N in headers must be a string");
   });
 
   test("GET 与 HEAD 不能带 body", async () => {
@@ -181,7 +181,9 @@ describe("browser_request 校验", () => {
         await error(
           h.run("browser_request", { pageId, url: "/x", method, body: "a" }),
         ),
-      ).toBe("GET 与 HEAD 不能带 body：要带 body 请用 POST 等方法");
+      ).toBe(
+        "GET and HEAD cannot carry a body: use POST or another method to send a body",
+      );
   });
 
   test("identity 只许字母数字与 _ . -", async () => {
@@ -191,7 +193,9 @@ describe("browser_request 校验", () => {
       await error(
         h.run("browser_request", { pageId, url: "/x", identity: "bob bob" }),
       ),
-    ).toContain("identity 只能用字母、数字、下划线、点与连字符");
+    ).toContain(
+      "identity may only use letters, digits, underscores, dots and hyphens",
+    );
   });
 });
 
@@ -289,7 +293,7 @@ describe("browser_request 站点授权", () => {
     const msg = await error(
       h.run("browser_request", { pageId, url: "https://other.test/x" }),
     );
-    expect(msg).toBe("用户没有批准访问 https://other.test");
+    expect(msg).toBe("The user did not approve access to https://other.test");
     expect(page.requests).toEqual([]);
     expect(h.audit).toEqual([]);
   });
@@ -317,7 +321,7 @@ describe("browser_request 站点授权", () => {
       await error(
         h.run("browser_request", { pageId, url: "https://ask.test/" }),
       ),
-    ).toBe("用户没有批准访问 https://ask.test");
+    ).toBe("The user did not approve access to https://ask.test");
   });
 });
 
@@ -365,7 +369,7 @@ describe("browser_request 逐动作确认", () => {
         body: "a",
       }),
     );
-    expect(msg).toContain("没有批准");
+    expect(msg).toContain("did not approve");
     expect(page.requests).toEqual([]);
     expect(h.audit.filter((a) => a.tool === "browser_request")).toEqual([]);
   });
@@ -533,7 +537,7 @@ describe("browser_request 重定向", () => {
     );
     // 初始这一跳加上跟随的 10 跳
     expect(page.requests).toHaveLength(11);
-    expect(out).toContain("已经跟随了 10 跳重定向");
+    expect(out).toContain("Already followed 10 redirect hops");
     expect(out).toContain("STATUS: 302 Found");
   });
 
@@ -579,7 +583,9 @@ describe("browser_request 重定向", () => {
       }),
     );
     expect(page.requests).toHaveLength(1);
-    expect(out).toContain("(stopped: 下一跳的地址解析不了：http://[bad)");
+    expect(out).toContain(
+      "(stopped: Cannot resolve the address of the next hop: http://[bad)",
+    );
   });
 
   test("跟随中某一跳授权被拒：停在上一跳并写 stopped", async () => {
@@ -606,7 +612,9 @@ describe("browser_request 重定向", () => {
       }),
     );
     expect(page.requests).toHaveLength(1);
-    expect(out).toContain("(stopped: 用户没有批准访问 https://other.test)");
+    expect(out).toContain(
+      "(stopped: The user did not approve access to https://other.test)",
+    );
     expect(out).toContain("STATUS: 302 Found");
   });
 });
@@ -658,8 +666,8 @@ describe("browser_request 响应体", () => {
       }),
     ];
     const out = textOf(await h.run("browser_request", { pageId, url: "/x" }));
-    expect(out).toContain("BODY: not saved — 内容有");
-    expect(out).toContain("超过大小上限");
+    expect(out).toContain("BODY: not saved — The content is");
+    expect(out).toContain("above the size limit");
     expect(out).toContain("STATUS: 201 Created");
     expect(out).toContain("  content-type: text/plain");
   });

@@ -16,7 +16,9 @@ const PARAMS_MAX = 100_000;
 const CDP_TIMEOUT_MS = 30_000;
 
 const NO_RETURN = (method: string) =>
-  new Error(`CDP 命令 ${method} ${CDP_TIMEOUT_MS / 1000} 秒内没有返回`);
+  new Error(
+    `CDP command ${method} did not return within ${CDP_TIMEOUT_MS / 1000} seconds`,
+  );
 
 /** 开发调试类工具：browser_cdp。 */
 export function registerCdpTools(
@@ -30,7 +32,7 @@ export function registerCdpTools(
   pi.registerTool({
     name: "browser_cdp",
     label: "发送 CDP 命令",
-    description: `直接向这个页面的 Chrome DevTools Protocol 发一条命令并取回结果，是其它调试工具覆盖不到时的逃生口：性能追踪、堆快照、覆盖率、证书与安全状态、设备尺寸模拟（Emulation.setDeviceMetricsOverride）等等。method 写成 Domain.method，如 Network.getCookies；params 是命令的参数对象。只发命令，收不到事件（要收事件得自己在页面里订阅）。一些命令要先 Domain.enable 才能用。它能做的事和 DevTools 一样多：能改变页面与浏览器的状态，也可能和本系统自己的用法冲突（比如 Emulation.setDeviceMetricsOverride 之后点击坐标会错位，视口不再是固定的 1280×800），出了问题关掉页面重开。30 秒没有返回算超时。${UNTRUSTED}`,
+    description: `Send one command directly to the Chrome DevTools Protocol of this page and bring back the result; it is the escape hatch when the other debugging tools do not cover something: performance traces, heap snapshots, coverage, certificate and security state, device size emulation (Emulation.setDeviceMetricsOverride) and so on. method is written Domain.method, e.g. Network.getCookies; params is the parameter object of the command. It only sends commands and receives no events (subscribe inside the page yourself to get events). Some commands need Domain.enable first. It can do as much as DevTools: it can change page and browser state and may conflict with how this system uses the page (for example after Emulation.setDeviceMetricsOverride click coordinates drift and the viewport is no longer the fixed 1280×800), so close and reopen the page when something goes wrong. No return within 30 seconds counts as a timeout.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
@@ -38,11 +40,11 @@ export function registerCdpTools(
         method: {
           type: "string",
           maxLength: METHOD_MAX,
-          description: "Domain.method，如 Network.getCookies",
+          description: "Domain.method, e.g. Network.getCookies",
         },
         params: {
           type: "object",
-          description: "可选：命令的参数对象",
+          description: "Optional: the parameter object of the command",
         },
       },
       required: ["pageId", "method"],
@@ -57,13 +59,15 @@ export function registerCdpTools(
       const method = stringArg(
         p.method,
         "method",
-        "Domain.method 形式，如 Network.getCookies",
+        "in the form Domain.method, e.g. Network.getCookies",
       );
       if (!METHOD_PATTERN.test(method))
-        throw new Error("method 要写成 Domain.method，如 Network.getCookies");
+        throw new Error(
+          "method must be written Domain.method, e.g. Network.getCookies",
+        );
       if (method.length > METHOD_MAX)
         throw new Error(
-          `method 最长 ${METHOD_MAX} 个字符，现在 ${method.length} 个`,
+          `method allows at most ${METHOD_MAX} characters, now ${method.length}`,
         );
       if (
         p.params !== undefined &&
@@ -71,13 +75,15 @@ export function registerCdpTools(
           p.params === null ||
           Array.isArray(p.params))
       )
-        throw new Error('params 必须是对象，如 {"url": "https://x.test"}');
+        throw new Error(
+          'params must be an object, e.g. {"url": "https://x.test"}',
+        );
       const command = p.params as Record<string, unknown> | undefined;
       if (command !== undefined) {
         const size = JSON.stringify(command).length;
         if (size > PARAMS_MAX)
           throw new Error(
-            `params 序列化后最长 ${PARAMS_MAX} 个字符，现在 ${size} 个：请拆成几条命令`,
+            `params allows at most ${PARAMS_MAX} characters after serialization, now ${size}: split it into several commands`,
           );
       }
 
@@ -101,7 +107,7 @@ export function registerCdpTools(
         const json = JSON.stringify(result ?? {}, null, 2);
         const view = renderCdp(json, {
           method,
-          title: (await handle.title()) || "（无标题）",
+          title: (await handle.title()) || "(untitled)",
           url: handle.url(),
         });
         if (!view.elided) return text(view.text);

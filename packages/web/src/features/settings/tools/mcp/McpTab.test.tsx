@@ -53,7 +53,7 @@ test("左列表：每行 传输 · 版本与状态点；描述与细节在悬停
 test("详情：本机运行位置与握手耗时；工具只列前几个；配置块是 mcpServers JSON", async () => {
   await mountMcp();
   const d = detail("filesystem");
-  expect(d.textContent).toContain("本机（Server）");
+  expect(d.textContent).toContain("server");
   expect(d.textContent).toContain("握手 180ms");
   expect(d.textContent).toContain("mcp__filesystem__read_file");
   expect(d.textContent).toContain("另 8 个未列出");
@@ -372,4 +372,21 @@ test("seed 自洽：7 个服务按创建时间倒序", () => {
   expect(seedMcp()).toHaveLength(7);
   const x = server("a", { command: "npx", args: ["a"] });
   expect(x.enabled).toBe(true);
+});
+
+test("mcp.json 里读不了的条目与整个文件的问题，显示在详情顶部", async () => {
+  await mountMcp(undefined, {
+    file: {
+      broken: null,
+      problems: [{ name: "bad", messages: ["command 是一个可执行文件"] }],
+    },
+  });
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toMatch(/bad：command 是一个可执行文件/);
+  expect(alert.textContent).toMatch(/这一条没有加载/);
+});
+
+test("没有问题时不显示", async () => {
+  await mountMcp();
+  expect(screen.queryByText(/没有加载/)).toBeNull();
 });

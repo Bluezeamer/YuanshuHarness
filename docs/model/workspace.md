@@ -25,7 +25,7 @@ Verified: 2026-11-19（对着代码核对：`store/{baseline,directories,workspa
   ├─ 勾选的技能与 MCP（全局的每个会话都带，不用勾；其余只在勾了的工作区里生效，见 skills.md §1、mcp.md §9）
   ├─ 布局：窗口 → 窗格树 → 标签
   ├─ 终端（按主机）
-  └─ 隐藏附件区（虚拟主机 attachment，对 agent 只读；不在目录清单里，删工作区时一并清掉）
+  └─ 附件区（`<数据目录>/attachments/<工作区 id>`，对 agent 是虚拟主机 ys 的 `/attachments`、只读；不在目录清单里，删工作区时一并清掉）
 
 会话 session（属于某个工作区）
   ├─ Agent 定义 · 模式 · 模型 · 能力选用 · 权限矩阵
@@ -60,7 +60,7 @@ Verified: 2026-11-19（对着代码核对：`store/{baseline,directories,workspa
 - 凡是「跟随上一层、可覆盖」的项，界面显示值从哪来，并提供「恢复跟随」（交互标准 X02）。
 - 目录上不带默认权限档：权限覆盖是工作区「新会话默认配置」里的一个字段（`prompt.md` F4：稀疏、建会话时拷贝进会话，不是活的一层）。
 - **多目录下的工具语义**（「位置模型 v2」）：
-  - **三个词，不引入第四个**：**主机**（一台机器：`local` = 工作区主目录所在的主机，固定；连接名；`server` = Server 物理机的别名；虚拟的 `collab` 与 `attachment`）、**目录**（主机上登记的一个项目文件夹，写作 `<host>:<name>`，**只能从会话里已登记的目录里选**）、**当前目录**（`switch_directory` 改它；会话从主目录出发）。模型可见文字里不出现 workspace 这个词，也不出现目录 id。
+  - **三个词，不引入第四个**：**主机**（一台机器：`local` = 工作区主目录所在的主机，固定；连接名；`server` = Server 物理机的别名；虚拟的 `ys` 与 `collab`）、**目录**（主机上登记的一个项目文件夹，写作 `<host>:<name>`，**只能从会话里已登记的目录里选**）、**当前目录**（`switch_directory` 改它；会话从主目录出发）。模型可见文字里不出现 workspace 这个词，也不出现目录 id。
   - **位置不放进路径字符串，是独立的 `host` 参数，`path` 永远只是路径**（不用 `<host>:<绝对路径>` 这种字符串地址：靠嗅探区分有洞，`dev1:src/a.ts` 会被当相对文件名，`write` 能悄悄建出叫 `dev1:src` 的目录；bash 也不认）。适用六个文件工具（read / write / edit / ls / find / grep）、`transfer_files`（两端各自 `from` + `from_host`、`to` + `to_host`）、`browser_upload`、bash。`host` 三形态：
     | `host` | 缺省 `path` | 相对路径 | 绝对路径与 `~` |
     |---|---|---|---|
@@ -71,8 +71,8 @@ Verified: 2026-11-19（对着代码核对：`store/{baseline,directories,workspa
     `host` 按第一个冒号切（目录名里可以再有冒号），冒号后面只许已登记的目录名、不许写路径。**bash 只收 `host:目录` 一种，不接受裸主机**：命令的工作目录必须是一个确定的、登记过的目录，起点才不会漂移、不会在不知情的地方留下垃圾文件；不写就是当前目录。`path` 以「已知主机名 + 冒号」开头一律拒绝并提示放进 `host`（只拒不解析）。命令打印出来的路径属于它运行的那台主机，在别处用要带上那台主机（全局卡里强调）。
   - **解析只在 `session/address.ts`**（`createAddressBook`：`locate(host, path)`、`directory(ref)`、`refOf(d)`）；池里 `addressBookOf(sessionId)` 是**唯一的实例化处**（扩展、权限、传输、上传、子代理派发、画布都经它），`switch_directory`、`spawn_subagent` 的 `directory`、`canvas_edit` 的 `directory`、bash 的 `host` 都走 `directory(ref)`。权限层与工具层拿到同一个 `Located`（主机名、展示形式、环境、绝对路径、**归属目录**）。
   - **主机名**：工作区主目录所在的主机一律叫 `local`（给模型的心智暗示：这是项目主目录，主目录在 ssh 上时也叫 `local`；**按工作区定，不按会话**：子代理里它指的仍是工作区主目录所在的主机，派发时记进 `spec.primaryDirectoryId`）；Server 所在物理机不是主目录时叫 `server`（是主目录时也接受，作 `local` 的别名）；其余是连接名（大小写不敏感；含空白、冒号、斜杠的退回环境 id）。界面与模型可见文字里不出现「本机」「附件」这类中文主机名。
-  - **两个虚拟主机**，不暴露真实路径、只按 `/` 开头的路径寻址（`~` 等价于 `/`，`..` 越界在解析处报错）、不是目录（`directory("attachment:x")` 被拒；`collab` 不登记进 `directories` 表，附件区首次上传时才建一行隐藏的记录，不在目录清单里）：**`attachment`**（附件区，**工作区级**、对 agent 只读：根会话、子代理、工作流 agent、团队成员读到的是同一块；`[attach_file]` 标记行仍是 `attachment:/…` 输出引用，保持原样，使用时拆成 `host="attachment"` + `path`；`write` / `edit` / `transfer_files` 的目标端任何档位都拒，要改先复制进某个目录）与 **`collab`**（协作区，**树级**：同一棵会话树里的会话都能读，子代理只写自己的子目录，根会话不写，见 [`subagent.md`](subagent.md)；主目录在 ssh 上时也可读）。
-  - **目录名按 (环境, 名字) 唯一**（`directories_name` 部分唯一索引，附件区行除外）：`host:name` 是 agent 的标识符。默认名（路径末段）自动去重（`app`、`app-2`，在登记那一刻去重，同一批里两个同名文件夹也各得其所）；用户手填或重命名成同主机上的重名返回 409 `name_exists`。
+  - **两个虚拟主机**，不暴露真实路径、只按 `/` 开头的路径寻址（`..` 在虚拟根处就截住，碰不到真实目录）、不是目录（`directory("ys:x")` 被拒，不登记进 `directories` 表，不在目录清单里）：**`ys`**（元枢自己的说明、全局配置与附件区，设计见 [`ys-home.md`](ys-home.md) §3；`env/ys-env.ts` 的 `YsEnv` 是一棵真正的虚拟文件树，路径按挂载表翻译到包目录、ysHome 与附件区。**其中 `/attachments/` 是工作区级、只读的附件区**：根会话、子代理、工作流 agent、团队成员读到的是同一块，agent 写的是 `/attachments/<日期>/<文件>`，地址簿在解析时按「当前会话的工作区」把它换成 `/attachments/<工作区 id>/…`，对外展示再去掉；`[attach_file]` 标记行是工具参数的形状 `host="ys" path="/attachments/…"`；`write` / `edit` / `transfer_files` 的目标端任何档位都拒，要改先复制进某个目录。ys 的路径是虚拟的，所以六个文件工具在它上面走环境原语、不走 SDK 的本地实现，find / grep 在进程内遍历，`env/virtual-search.ts`）与 **`collab`**（协作区，**树级**：同一棵会话树里的会话都能读，子代理只写自己的子目录，根会话不写，见 [`subagent.md`](subagent.md)；主目录在 ssh 上时也可读）。
+  - **目录名按 (环境, 名字) 唯一**（`directories_name` 唯一索引）：`host:name` 是 agent 的标识符。默认名（路径末段）自动去重（`app`、`app-2`，在登记那一刻去重，同一批里两个同名文件夹也各得其所）；用户手填或重命名成同主机上的重名返回 409 `name_exists`。
   - **权限按目标的归属目录判**（`permission/extension.ts` 的 `judgeTarget`，文件工具与 `transfer_files` 两端共用）：归属目录 = 该主机上包含这条路径的最深一个已登记目录，没有就取点名的目录 / 当前目录（同主机）/ 该主机的第一个；内 / 外以它的 cwd 为准、规则与「通过并记住」落在它身上。**bash 按 `host` 点名的目录判**（不写就是当前目录）：`PermissionDeps` 里命令类工具经 `directoryCtx(host)` 取判定上下文（cwd、规则、档位、记住落点），sudo 探测、端口发现、审计的 `environmentId`、隐私变量引用记录都跟目标环境，不再跟会话当前目录。虚拟主机的护栏在 `full` 放行之前判、不看档位：附件区只读，协作区按会话所在那棵树判读写。读目录会带走整棵树的场景（不带选择器的 grep / find、传输源端）才扫树找敏感名条目。写任一已登记目录的 `<目录>/.canvas/` 被拦（`canvas_edit` 专管，读不拦）。
   - **`transfer_files`**（`session/transfer-tool.ts`）：源端按「读」、目标端按「写」，**各按各自的归属目录判定**，任一端被拒就拒；需审批时合并成一个弹窗；自动审核档需审批时一律交人工；无人值守的子会话一律拒绝。
   - **子代理只在一个目录里工作、不能切换**：`spawn_subagent` 的 `directory`（`<host>:<name>`，缺省调用方当前目录）；子会话不注册 `switch_directory`、保留 `list_directories`（`host` 参数描述指向它）；它的 `<cwd>` 段写它自己的目录。要同时在本地和远程调试就派两个子代理。
@@ -90,6 +90,7 @@ Verified: 2026-11-19（对着代码核对：`store/{baseline,directories,workspa
 
 - **命名**：显示名 = 手动名 ?? 首条用户消息前 48 字（去掉附件行与多余空白）?? 「新对话」。fork 的初始名是「父名 · 分支N」，N = 该父会话已有派生数 + 1，由结构算出，不用标题正则。不调模型起标题。`sessions` 表有 `preview` 列缓存首条消息的标题种子；刷新上下文是 `POST /api/v1/sessions/:id/refresh-context`。
 - **子代理会话**（[`subagent.md`](subagent.md)）不是列表里的会话：不进左轨、不计入会话数。
+- **定时任务运行出来的会话**（[`schedule.md`](schedule.md)，带 `task_id`）同样不进左轨、不计入会话数、不触发列表推送，直到用户在里面发过话（转正）才变成普通会话；统一的判据是 `SessionPool.isListed`（列表、工作区计数、归档判定、列表流都问它，不各自过滤）。
 - **派生**：左轨只显示会话之间的派生（孩子缩进挂在父会话下，副标题「↳ 从某一轮分出」）；会话内回退分支不进左轨，留在历史浮层（双 Esc）。落库字段：`parent_session_id`、`fork_entry_id`。
 - **删除**：会话运行中拒绝删除；删除确认框写明「它有 N 个派生会话，不会被删除」。删除父会话后，子会话升为顶层行并标注「派生自已删除的会话」。
 - **归档**：会话归档后收进工作区底部的「已归档 (N)」，对话输入栏只读；运行中不能归档。工作区归档是纯显示属性，不动其下会话、布局与终端；有会话运行中不能归档。
@@ -156,6 +157,7 @@ Verified: 2026-11-19（对着代码核对：`store/{baseline,directories,workspa
 ## 9. 未实现与未决
 
 - **已定未做**：有待处理时浏览器标题带数量 `(N)`（§5）。
+- **已做（2026-11-21）：界面的主机命名对齐模型侧**。名字规则只有一条（`session/address.ts` 的 `hostLabel`，界面侧 `features/workspace/hostLabels.ts` 的 `labelHosts`）：工作区主目录所在的主机叫 `local`，Server 机器不是它时叫 `server`，其余是连接名；`LayoutProvider` 按工作区换（窗格头、新建标签菜单、文件与画布标签、手机 `ToolsSheet`、终端、对话页脚都经它），没有工作区的地方（设置页、侧栏底部、新建目录的主机选择）一律叫 `server`（`api/connections.ts` 的 `server.label`）。侧栏的工作区行显示目录的真实所在（Server 上只写路径，远端写 `连接名:路径`），不换成 `local`。连接名创建与改名时拒绝保留名 `local`、`server`、`collab`、`ys`（大小写不敏感，`reserved_label`，`RESERVED_HOST_NAMES`），也拒绝含空白、冒号或斜杠的名字（写不进 `<host>:<目录名>`，`unaddressable_label`），所以界面显示的连接名就是模型看到的名字；`hostLabel` 里「写不进地址就退回环境 id」的兜底只为这条规则之前建的旧连接留着。目录的写法 `<host>:<目录名>` 里冒号后面是**登记的目录名**（缺省取文件夹名），不是路径；`file:` 引用与附件标记行里的 `<host>:/路径` 形似而义异，提示词里已讲清（`prompt.md` §8）。
 - **设想**：设置项「自动命名」（现在显示名不调模型起标题，§4）。
 - **已知限制**：多选时选中行的视觉只是浅蓝底，不够明确；搜索命中没有高亮。
 

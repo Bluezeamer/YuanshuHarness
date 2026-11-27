@@ -62,39 +62,37 @@ function plainWord(n: Node, strict = false): string | null {
   return null;
 }
 
-/** 解析为命令段（每段为词数组）与连接符；任何不确定构造返回 null。 */
-function segments(
-  n: Node,
-  out: string[][],
-  conns: string[],
-  strict: boolean,
-): boolean {
+/** 收集中的一段：词取自非 strict 解析，literal 记录 strict 下是否每个词都是字面量。 */
+interface RawSegment {
+  words: string[];
+  literal: boolean;
+}
+
+/** 解析为命令段与连接符；任何不确定构造返回 null。 */
+function segments(n: Node, out: RawSegment[], conns: string[]): boolean {
   switch (n.type) {
     case "program":
     case "list":
     case "pipeline":
       for (const c of n.children) {
         if (CONNECTORS.has(c.type)) conns.push(c.type);
-        else if (!segments(c, out, conns, strict)) return false;
+        else if (!segments(c, out, conns)) return false;
       }
       return true;
     case "command": {
       const words: string[] = [];
+      let literal = true;
       for (const c of n.children) {
-        if (c.type === "command_name") {
-          const w = c.firstNamedChild
-            ? plainWord(c.firstNamedChild, strict)
-            : null;
-          if (w === null) return false;
-          words.push(w);
-        } else {
-          const w = plainWord(c, strict);
-          if (w === null) return false;
-          words.push(w);
-        }
+        // 一次解析同时记两种口径：strict 失败只影响 literal，不整段丢弃。
+        const node = c.type === "command_name" ? c.firstNamedChild : c;
+        if (!node) return false;
+        const w = plainWord(node);
+        if (w === null) return false;
+        if (literal && plainWord(node, true) === null) literal = false;
+        words.push(w);
       }
       if (words.length === 0) return false;
-      out.push(words);
+      out.push({ words, literal });
       return true;
     }
     default:
@@ -104,15 +102,14 @@ function segments(
 
 async function parse(
   command: string,
-  strict = false,
-): Promise<{ segs: string[][]; conns: string[] } | null> {
+): Promise<{ segs: RawSegment[]; conns: string[] } | null> {
   const text = command.trim();
   if (!text || text.includes("\n")) return null;
   const tree = (await getParser()).parse(text);
   if (!tree || tree.rootNode.hasError) return null;
-  const segs: string[][] = [];
+  const segs: RawSegment[] = [];
   const conns: string[] = [];
-  return segments(tree.rootNode, segs, conns, strict) && segs.length > 0
+  return segments(tree.rootNode, segs, conns) && segs.length > 0
     ? { segs, conns }
     : null;
 }
@@ -121,11 +118,16 @@ async function parse(
 export async function parseCommand(
   command: string,
 ): Promise<string[][] | null> {
-  return (await parse(command))?.segs ?? null;
+  return (await parse(command))?.segs.map((s) => s.words) ?? null;
 }
 
 /** 同 parseCommand，另返回连接符：conns[i] 连接 segs[i] 与 segs[i+1]。 */
-export const parseWithConnectors = (command: string) => parse(command);
+export async function parseWithConnectors(
+  command: string,
+): Promise<{ segs: string[][]; conns: string[] } | null> {
+  const r = await parse(command);
+  return r && { segs: r.segs.map((s) => s.words), conns: r.conns };
+}
 
 const q = (w: string) =>
   /^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`;
@@ -137,7 +139,10 @@ export async function normalizeCommand(
   const r = await parse(command);
   if (!r) return null;
   return r.segs
-    .map((s, i) => `${i > 0 ? `${r.conns[i - 1]} ` : ""}${s.map(q).join(" ")}`)
+    .map(
+      (s, i) =>
+        `${i > 0 ? `${r.conns[i - 1]} ` : ""}${s.words.map(q).join(" ")}`,
+    )
     .join(" ");
 }
 
@@ -296,11 +301,29 @@ function segmentSafe(w: string[]): boolean {
   return false;
 }
 
+export interface CommandSegment {
+  /** 这一段的词（与 parseCommand 同一套非 strict 解析）。 */
+  words: string[];
+  /** 这一段单独看是只读白名单里的（只读判定的 strict 解析通过 + segmentSafe）。 */
+  readOnly: boolean;
+}
+
+/** 命令按 && || ; | 切成段；无法确定（含重定向、子 shell、替换、换行串等）返回 null。 */
+export async function commandSegments(
+  command: string,
+): Promise<CommandSegment[] | null> {
+  const segs = (await parse(command))?.segs;
+  if (!segs) return null;
+  return segs.map((s) => ({
+    words: s.words,
+    // 只读判定用 strict：额外拒绝 glob/花括号/~ 等会被 shell 二次展开的词。
+    readOnly: s.literal && segmentSafe(s.words),
+  }));
+}
+
 /** 整条命令是否为只读白名单的纯词连接。 */
 export async function isReadOnlyCommand(command: string): Promise<boolean> {
-  // 只读判定用 strict：额外拒绝 glob/花括号/~ 等会被 shell 二次展开的词。
-  const segs = (await parse(command, true))?.segs;
-  return !!segs && segs.every(segmentSafe);
+  return (await commandSegments(command))?.every((s) => s.readOnly) ?? false;
 }
 
 /** 首词按 basename 归一化：/usr/bin/sudo 与 sudo 等价。 */
@@ -308,7 +331,7 @@ const baseName = (w: string) => w.split("/").pop() ?? "";
 /** 词是否为 sudo（含绝对路径写法）。 */
 export const isSudoWord = (w: string) => baseName(w) === "sudo";
 
-/** 首词在此集合内的命令不可「记住」；设置页展示共用这一份。 */
+/** 首词在此集合内的命令不吃工具矩阵的「放行」（每次询问，可按完整前缀「通过并记住」）；设置页展示共用这一份。 */
 export const NO_REMEMBER_FIRST: ReadonlySet<string> = new Set([
   "sh",
   "bash",
@@ -326,7 +349,7 @@ export const NO_REMEMBER_FIRST: ReadonlySet<string> = new Set([
   "nohup",
 ]);
 
-/** 命令能否被记住：可解析、每段首词不在黑名单、不含 sudo。 */
+/** 命令有没有资格吃工具矩阵的「放行」：可解析、每段首词不在黑名单、不含 sudo。 */
 export async function rememberable(command: string): Promise<boolean> {
   const segs = await parseCommand(command);
   if (!segs) return false;
@@ -345,11 +368,16 @@ export interface CommandAnalysis {
   words: string[];
   /** 存在无法分析的 shell 包装：只交人工、不可记住。 */
   opaque: boolean;
+  /**
+   * 顶层的「shell 解释器不带 -c」的段（下标对应 parseCommand 的段）：可能是脚本文件、标准输入或裸解释器，
+   * 这里不下结论；调用方查脚本文件（script.ts），找不到脚本的才算 opaque。
+   */
+  bareShells: number[];
 }
 
 /**
  * 分析命令里的词：解析失败退回宽松切词；`bash/sh/zsh/dash/ksh -c '…'` 与 `eval`
- * 递归解析一层，包装内无法解析、嵌套包装、非 -c 形式（脚本文件/stdin）记为 opaque。
+ * 递归解析一层，包装内无法解析、嵌套包装记为 opaque；顶层的非 -c 形式（脚本文件 / stdin）列入 bareShells。
  */
 export async function analyzeCommand(
   command: string,
@@ -361,6 +389,7 @@ export async function analyzeCommand(
     return {
       words: withOptionValues(toks),
       opaque: toks.some((t) => isWrapper(baseName(t))),
+      bareShells: [],
     };
   }
   // 含空白的词（如 env bash -c 'cat .env' 的脚本串）也拆开检测
@@ -368,7 +397,8 @@ export async function analyzeCommand(
     .flat()
     .flatMap((w) => [w, ...(/\s/.test(w) ? looseTokens(w) : [])]);
   let opaque = false;
-  for (const seg of segs) {
+  const bareShells: number[] = [];
+  for (const [at, seg] of segs.entries()) {
     const [first = "", ...args] = seg;
     const cmd = baseName(first);
     if (!isWrapper(cmd)) continue;
@@ -380,7 +410,9 @@ export async function analyzeCommand(
         script = args[i];
     }
     if (script === undefined) {
-      opaque = true;
+      // 嵌套里的脚本文件不追踪：整条只交人工。
+      if (depth >= 1) opaque = true;
+      else bareShells.push(at);
       continue;
     }
     if (depth >= 1 || (await parseCommand(script)) === null) opaque = true;
@@ -391,7 +423,7 @@ export async function analyzeCommand(
       if (sub.opaque) opaque = true;
     }
   }
-  return { words: withOptionValues(words), opaque };
+  return { words: withOptionValues(words), opaque, bareShells };
 }
 
 /**
@@ -415,6 +447,8 @@ const withOptionValues = (words: string[]): string[] => [
 export interface Operands {
   /** 路径操作数都在 cwd 内（只读白名单的前置条件）。 */
   inside: boolean;
+  /** 每一段各自的路径操作数是否都在 cwd 内（与 commandSegments 的段一一对应；解析失败为空）。 */
+  segmentInside: boolean[];
   /** 所有路径操作数解析符号链接后的真实路径（含选项内嵌的值），供敏感检查。 */
   resolved: string[];
 }
@@ -432,9 +466,10 @@ export async function operandsInside(
   env: PathEnv,
 ): Promise<Operands> {
   const segs = await parseCommand(command);
-  if (!segs) return { inside: false, resolved: [] };
+  if (!segs) return { inside: false, segmentInside: [], resolved: [] };
   const pm = pathOf(env);
   let inside = true;
+  const segmentInside: boolean[] = [];
   const resolved = new Set<string>();
   const collect = async (w: string) => {
     const p = await resolveTarget(w, cwd, env);
@@ -442,19 +477,21 @@ export async function operandsInside(
     return p;
   };
   for (const [, ...args] of segs) {
+    let segOk = true;
     for (const a of args) {
       // 递归并跟随符号链接的选项会越出 cwd
-      if (/^-[^-]*R/.test(a) || a === "--dereference-recursive") inside = false;
-      if (a === "-L" || a === "-follow" || a === "--dereference")
-        inside = false;
+      if (/^-[^-]*R/.test(a) || a === "--dereference-recursive") segOk = false;
+      if (a === "-L" || a === "-follow" || a === "--dereference") segOk = false;
       for (const v of optionValues(a)) await collect(v);
       if (a.startsWith("-")) {
-        if (a.includes("/")) inside = false;
+        if (a.includes("/")) segOk = false;
         continue;
       }
       const p = await collect(a);
-      if (p === null || !isInside(cwd, p, pm)) inside = false;
+      if (p === null || !isInside(cwd, p, pm)) segOk = false;
     }
+    segmentInside.push(segOk);
+    if (!segOk) inside = false;
   }
-  return { inside, resolved: [...resolved] };
+  return { inside, segmentInside, resolved: [...resolved] };
 }

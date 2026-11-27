@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, expect, test } from "vitest";
 import { collector, waitFor } from "../../test/support/frames.js";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import {
   startStub,
   stubSessionFactory,
@@ -13,7 +14,7 @@ import {
   testPool,
 } from "../../test/support/stub.js";
 import { CapabilityStore } from "../store/capabilities.js";
-import { type McpConfig, McpStore } from "../store/mcp.js";
+import type { McpConfig } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { McpRuntime } from "./runtime.js";
 
@@ -46,7 +47,7 @@ test("命令缺失：状态里有原因；依赖补上后重载：就绪、工�
   const dir = mkdtempSync(path.join(tmpdir(), "yuanshu-mcp-reload-"));
   const data = testData(path.join(dir, "data"));
   const secrets = new SecretStore(data.db, loadMasterKey(data.dir));
-  const mcpStore = new McpStore(data.db);
+  const mcpStore = testMcpStore(data.db);
   const mcp = new McpRuntime({
     mcp: mcpStore,
     secrets,
@@ -127,7 +128,7 @@ test("重载：不存在的会话 not_found；运行中 busy", async () => {
   const data = testData(path.join(dir, "data"));
   const secrets = new SecretStore(data.db, loadMasterKey(data.dir));
   const mcp = new McpRuntime({
-    mcp: new McpStore(data.db),
+    mcp: testMcpStore(data.db),
     secrets,
     capabilities: new CapabilityStore(data.db),
   });

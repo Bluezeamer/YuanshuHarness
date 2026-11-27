@@ -1,6 +1,7 @@
 import { type GoalNotice, goalNoticeKey } from "./goal";
 import { call, enc, get, type Result } from "./http";
 import type { JobSnapshot } from "./jobs";
+import { type ScheduleNotice, scheduleNoticeKey } from "./schedule";
 
 export interface SessionInfo {
   id: string;
@@ -84,10 +85,11 @@ export interface CompactionAnchor {
   createdAt: string;
 }
 
-/** 对话流里一张卡片的内容：后台任务回调，或目标的一次变化 / 续跑。 */
+/** 对话流里一张卡片的内容：后台任务回调、目标的一次变化 / 续跑，或定时任务的一次唤醒。 */
 export type NoticeBody =
   | { kind: "job"; job: JobSnapshot }
-  | { kind: "goal"; goal: GoalNotice };
+  | { kind: "goal"; goal: GoalNotice }
+  | { kind: "schedule"; schedule: ScheduleNotice };
 
 /** 历史里的卡片：锚在已投影消息序位 afterIndex 处。 */
 export type NoticeAnchor = NoticeBody & { afterIndex: number; ts?: string };
@@ -96,10 +98,16 @@ export type NoticeAnchor = NoticeBody & { afterIndex: number; ts?: string };
 export const noticeKey = (n: NoticeBody): string =>
   n.kind === "job"
     ? `job:${n.job.id}@${n.job.endedAt ?? ""}`
-    : goalNoticeKey(n.goal);
+    : n.kind === "goal"
+      ? goalNoticeKey(n.goal)
+      : scheduleNoticeKey(n.schedule);
 
-const noticeSortId = (n: NoticeBody): string =>
-  n.kind === "job" ? n.job.id : n.goal.goalId;
+export const noticeSortId = (n: NoticeBody): string =>
+  n.kind === "job"
+    ? n.job.id
+    : n.kind === "goal"
+      ? n.goal.goalId
+      : n.schedule.taskId;
 
 export const listSessions = (token: string | null) =>
   get(

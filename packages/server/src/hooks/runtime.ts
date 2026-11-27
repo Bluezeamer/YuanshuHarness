@@ -114,11 +114,11 @@ export class HookRuntime {
     for (const hook of hooks) {
       const run = await this.execute(hook, info, ctx, current, masker, false);
       if (run.result === "blocked") {
-        out.blocked = `hook「${hook.name}」阻止了该操作：${run.reason ?? ""}`;
+        out.blocked = `Hook "${hook.name}" blocked the action: ${run.reason ?? ""}`;
         break;
       }
       if (run.result === "feedback" && run.reason)
-        out.feedback.push(`${hook.name}：${run.reason}`);
+        out.feedback.push(`${hook.name}: ${run.reason}`);
       if (run.context) out.context.push(run.context);
       if (run.updatedInput) {
         out.updatedInput = run.updatedInput;
@@ -231,12 +231,14 @@ export class HookRuntime {
     let reason: string | null = null;
     if (exec.exitCode === 2) {
       want = "block";
-      reason = exec.stderr.trim() || "hook 要求阻断（退出码 2，stderr 为空）";
+      reason =
+        exec.stderr.trim() ||
+        "the hook asked to block (exit code 2, empty stderr)";
     } else if (exec.exitCode === 0) {
       const d = json?.decision;
       if (d === "block" || d === "deny") {
         want = "block";
-        reason = textField("reason") ?? "hook 要求阻断";
+        reason = textField("reason") ?? "the hook asked to block";
       }
     } else {
       return {

@@ -189,7 +189,7 @@ describe("派发与交付", () => {
     // 开场说明：目录的引用与路径，并说明不能切换、只到得了那个目录的主机与附件区
     // （父的第一次运行也派发过一次，取最后一次子代理的请求）
     expect(childBrief(childRequests().length - 1)).toContain(
-      `- You work in the directory local:第二处 (${second.path}). Relative paths and commands start there. You cannot switch directories, and you can reach only that directory's host and the read-only attachment host; the host parameter of the file tools may be omitted.`,
+      `- You work in the directory local:第二处 (${second.path}). Relative paths and commands start there. You cannot switch directories, and you can reach only that directory's host and the ys host (read-only for you); the host parameter of the file tools may be omitted.`,
     );
     // 子会话没有 switch_directory：只有一个目录，切不了
     expect(w.pool.enabledTools(childId)).toContain("list_directories");
@@ -302,7 +302,7 @@ describe("派发与交付", () => {
     expect(system).not.toContain("The session starts in its main directory");
   });
 
-  test("附件区按工作区存放：子代理与父会话看到同一块附件区（同一行 directory）", async () => {
+  test("附件区按工作区存放：子代理与父会话看到同一块附件区（同一个属主）", async () => {
     const w = setup();
     const { e, c } = await root(w);
     e.send("go");
@@ -312,11 +312,12 @@ describe("派发与交付", () => {
     // 属主是工作区：子会话与父同属一个工作区
     expect(w.pool.workspaceIdOf(childId)).toBe(w.pool.workspaceIdOf(e.id));
     expect(w.pool.workspaceIdOf(childId)).not.toBeNull();
-    expect(w.attachments.get(childId)?.id).toBe(parentAtt.id);
-    // 池给两边的是同一行（子会话的目录子集里没有别的，附件区照旧追加在后面）
+    expect(w.attachments.get(childId)).toBe(parentAtt);
+    expect(w.attachments.ownerOf(childId)).toBe(w.attachments.ownerOf(e.id));
+    // 两边都带 ys（附件区是它下面的 /attachments；子会话的目录子集里没有别的，ys 照旧追加在后面）
     const ids = (id: string) => w.pool.visibleDirectories(id).map((d) => d.id);
-    expect(ids(childId)).toContain(parentAtt.id);
-    expect(ids(e.id)).toContain(parentAtt.id);
+    expect(ids(childId)).toContain("ys");
+    expect(ids(e.id)).toContain("ys");
   });
 
   test("子代理的开场说明是第一条 user 消息，写明交付方式", async () => {
@@ -485,7 +486,7 @@ describe("限额与参数", () => {
     e.send("go");
     await waitFor(ended(c), "父运行结束");
     expect(textOf(lastOf(childRequests()[1]?.body ?? {})?.content)).toContain(
-      "深度上限",
+      "subagent depth limit",
     );
     expect(w.subagents.list()).toHaveLength(1);
   });
@@ -518,12 +519,12 @@ describe("限额与参数", () => {
       spawn({ task: "t", context: "fork", model: "p/m" }),
     ).rejects.toThrow(/fork/);
     await expect(spawn({ task: "t", mode: "nope" })).rejects.toThrow(
-      /模式不存在/,
+      /There is no mode/,
     );
     await expect(spawn({ task: "t", agent: "不存在" })).rejects.toThrow(
       /不存在/,
     );
-    await expect(spawn({ task: " " })).rejects.toThrow(/不能为空/);
+    await expect(spawn({ task: " " })).rejects.toThrow(/must not be empty/);
   });
 });
 
@@ -1249,7 +1250,7 @@ describe("页面阅读：只读子代理的运行入口", () => {
       runId: null,
       spec: { agentPresetId: PAGE_READER_PRESET_ID },
     });
-    // 起始目录：沿用调用方当前目录（页面正文用 attachment:/… 地址直接读，不再切进附件区）
+    // 起始目录：沿用调用方当前目录（页面正文用 ys 的 /attachments/… 地址直接读，不再切进附件区）
     const current = w.pool.visibleDirectories(parentId)[0];
     expect(reader?.spec.directoryIds).toEqual([current?.id]);
 

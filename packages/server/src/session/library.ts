@@ -127,7 +127,7 @@ export class SessionLibrary {
     const rows = new Map(this.store.list().map((r) => [r.id, r]));
     return this.pool
       .list()
-      .filter((info) => !this.pool.isChild(info.id))
+      .filter((info) => this.pool.isListed(info.id))
       .map((info) => this.view(info, rows.get(info.id)))
       .filter((v) => {
         if (statuses && !statuses.has(v.status)) return false;

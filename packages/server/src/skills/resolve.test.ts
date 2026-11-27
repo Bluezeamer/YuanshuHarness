@@ -2,8 +2,12 @@ import { describe, expect, test } from "vitest";
 import type { SkillRecord } from "../store/skills.js";
 import { resolveSkills } from "./resolve.js";
 
-const rec = (name: string, scope: "global" | "project", enabled = true) =>
-  ({ name, scope, enabled }) as SkillRecord;
+const rec = (
+  name: string,
+  scope: "global" | "project",
+  enabled = true,
+  missing = false,
+) => ({ name, scope, enabled, missing }) as SkillRecord;
 
 const names = (r: { skills: SkillRecord[] }) => r.skills.map((s) => s.name);
 
@@ -27,6 +31,16 @@ describe("resolveSkills", () => {
 
   test("禁用的全局 skill 不生效", () => {
     expect(names(resolveSkills(library, [], []))).not.toContain("g-off");
+  });
+
+  test("SKILL.md 被删的技能退出会话，但不算库里不存在", () => {
+    const lib = [
+      rec("g-gone", "global", true, true),
+      rec("p-gone", "project", true, true),
+    ];
+    const r = resolveSkills(lib, ["p-gone"], []);
+    expect(names(r)).toEqual([]);
+    expect(r.missing).toEqual([]);
   });
 
   test("missing 只含库里不存在的 agent / workspace 名字，不含全局", () => {

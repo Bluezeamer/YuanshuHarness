@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { expect, test } from "vitest";
 import { makeTmpDir } from "../../../test/support/tmp-registry.js";
 import { LocalEnv } from "../../env/local.js";
-import { VirtualEnv } from "../../env/virtual.js";
+import { YsEnv } from "../../env/ys-env.js";
 import { makeAddressBook } from "../../session/address-testkit.js";
 import type { Directory } from "../../store/directories.js";
 import {
@@ -32,20 +32,24 @@ function dir(
   };
 }
 
-/** 工作区 + 附件区两个 directory；两者都是本机文件（附件区是虚拟主机）。 */
+/** ys 的环境：附件区根是 `attach`，属主 owner1 的文件在 `attach/owner1/` 下（地址簿测试夹具的缺省属主）。 */
+const ysOver = (attach: string) =>
+  new YsEnv({ packageDir: tmp(), home: tmp(), attachmentsDir: attach });
+
+/** 工作区 + ys 两个 directory；工作区是本机文件，ys 是虚拟主机（它的 /attachments 落在 attach 下）。 */
 function setup() {
   const work = tmp();
   const attach = tmp();
   const all = [
     dir("项目", work, { id: "w1" }),
-    dir("attachment", attach, { id: "att", environmentId: "attachment" }),
+    dir("ys", "/", { id: "ys", environmentId: "ys" }),
   ];
+  const ys = ysOver(attach);
   const book = makeAddressBook({
     dirs: all,
     currentId: "w1",
     primaryId: "w1",
-    envOf: (d) =>
-      d.environmentId === "attachment" ? new VirtualEnv(d.path) : local,
+    envOf: (d) => (d.environmentId === "ys" ? ys : local),
   });
   return {
     work,
@@ -84,15 +88,18 @@ test("地址形式与子目录：display 用 host:绝对路径", async () => {
 
 test("附件区里的文件可以上传，display 不暴露真实路径", async () => {
   const s = setup();
-  mkdirSync(path.join(s.attach, "2026-11-16"), { recursive: true });
-  writeFileSync(path.join(s.attach, "2026-11-16", "用户贴的.csv"), "x,y");
+  mkdirSync(path.join(s.attach, "owner1", "2026-11-16"), { recursive: true });
+  writeFileSync(
+    path.join(s.attach, "owner1", "2026-11-16", "用户贴的.csv"),
+    "x,y",
+  );
   const r = await resolveUploadFile(
     s.deps,
-    "attachment",
-    "/2026-11-16/用户贴的.csv",
+    "ys",
+    "/attachments/2026-11-16/用户贴的.csv",
     MAX,
   );
-  expect(r.display).toBe("attachment:/2026-11-16/用户贴的.csv");
+  expect(r.display).toBe("ys:/attachments/2026-11-16/用户贴的.csv");
   expect(r.name).toBe("用户贴的.csv");
 });
 
@@ -176,8 +183,8 @@ test("主机不可用：拒绝", async () => {
     currentId: "remote",
     primaryId: "w1",
     envOf: (d) =>
-      d.environmentId === "attachment"
-        ? new VirtualEnv(d.path)
+      d.environmentId === "ys"
+        ? ysOver(s.attach)
         : d.environmentId === "local"
           ? local
           : null,

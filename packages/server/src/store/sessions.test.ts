@@ -296,6 +296,29 @@ describe("工作区与派生关系", () => {
     });
   });
 
+  test("taskId 随新行写入；再次 upsert 不动它，转正走 setTaskId", () => {
+    store.upsert({
+      id: A,
+      name: null,
+      createdAt: "1",
+      updatedAt: "1",
+      taskId: "t1",
+    });
+    expect(store.get(A)?.taskId).toBe("t1");
+    store.upsert({
+      id: A,
+      name: "x",
+      createdAt: "1",
+      updatedAt: "2",
+      taskId: null,
+    });
+    expect(store.get(A)?.taskId).toBe("t1");
+    store.setTaskId(A, null);
+    expect(store.get(A)?.taskId).toBeNull();
+    store.upsert({ id: B, name: null, createdAt: "1", updatedAt: "1" });
+    expect(store.get(B)?.taskId).toBeNull();
+  });
+
   test("setWorkspace 与 setParent", () => {
     store.upsert({ id: A, name: null, createdAt: "1", updatedAt: "1" });
     store.setWorkspace(A, "w1");

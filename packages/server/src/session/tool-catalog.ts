@@ -20,6 +20,7 @@ export type ToolGroupKey =
   | "files"
   | "dirs"
   | "orchestrate"
+  | "automation"
   | "browser"
   | "devtools"
   | "framework";
@@ -28,6 +29,7 @@ export const TOOL_GROUPS: Record<ToolGroupKey, string> = {
   files: "文件与命令",
   dirs: "目录与传输",
   orchestrate: "编排与委派",
+  automation: "自动化",
   browser: "浏览器",
   devtools: "开发调试",
   framework: "框架工具",
@@ -226,6 +228,81 @@ export const TOOLS: ToolInfo[] = [
     readOnly: true,
     server: true,
     group: "orchestrate",
+  },
+  // 自动化组（schedule.md §6，能力单元 unit:automation）：配置类工具，改的是全局配置。
+  // 不放行 plan 模式；只在有人能批准的根会话里提供。
+  {
+    name: "skill_install",
+    description: "从链接安装全局技能（要用户批准）",
+    readOnly: false,
+    server: true,
+    group: "automation",
+  },
+  {
+    name: "task_create",
+    description:
+      "创建定时任务：脚本、新会话或唤醒本会话（要用户批准；自唤醒除外）",
+    readOnly: false,
+    server: true,
+    group: "automation",
+  },
+  {
+    name: "task_list",
+    description: "列出定时任务，或看一个任务的设置、近期运行与被拒动作",
+    readOnly: true,
+    server: true,
+    group: "automation",
+  },
+  {
+    name: "task_update",
+    description: "修改、暂停或继续定时任务（要用户批准）",
+    readOnly: false,
+    server: true,
+    group: "automation",
+  },
+  {
+    name: "task_delete",
+    description: "删除定时任务及其运行记录（要用户批准）",
+    readOnly: false,
+    server: true,
+    group: "automation",
+  },
+  {
+    name: "task_run",
+    description: "立即运行一次定时任务（要用户批准）",
+    readOnly: false,
+    server: true,
+    group: "automation",
+  },
+  {
+    name: "app_register",
+    description:
+      "把整理好的草稿目录登记为长期存在的内部应用，在转发端口上对用户提供（要用户批准）",
+    readOnly: false,
+    server: true,
+    group: "automation",
+  },
+  {
+    name: "app_create",
+    description: "新建内部应用的骨架，之后在应用目录里接着写（要用户批准）",
+    readOnly: false,
+    server: true,
+    group: "automation",
+  },
+  {
+    name: "app_delete",
+    description: "删除内部应用，连同数据与修改历史（要用户批准）",
+    readOnly: false,
+    server: true,
+    group: "automation",
+  },
+  {
+    name: "app_restart",
+    description:
+      "改完应用后构建、重启并等它起来，同步给结论（要求本会话已有该应用的写授权）",
+    readOnly: false,
+    server: true,
+    group: "automation",
   },
   // 浏览器（重做版）。不放行 plan 模式：打开网页是对外访问，页面操作会改变远端状态。
   {
@@ -481,6 +558,15 @@ export const FRAMEWORK_TOOLS: ToolInfo[] = [
   {
     name: "post",
     description: "团队消息（只在团队里）",
+    readOnly: false,
+    server: true,
+    group: "framework",
+    framework: true,
+    note: "自身放行",
+  },
+  {
+    name: "request_permission",
+    description: "申诉被拒的调用（只在定时运行的「模型」档下）",
     readOnly: false,
     server: true,
     group: "framework",

@@ -58,7 +58,10 @@ export async function settleDownloads(
     if (!verdict.allowed) {
       await d.cancel("用户没有批准");
       lines.push(
-        withNote(`用户没有批准下载 ${d.filename}，已取消。`, verdict.note),
+        withNote(
+          `The user did not approve the download of ${d.filename}; cancelled.`,
+          verdict.note,
+        ),
       );
       continue;
     }
@@ -79,13 +82,13 @@ export async function settleDownloads(
       ctx.audit?.(`保存下载 ${d.filename}（${saved.sizeText}）`);
     } catch (err) {
       lines.push(
-        `下载 ${d.filename} 失败：${err instanceof Error ? err.message : String(err)}`,
+        `Downloading ${d.filename} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
   if (dropped > 0)
     lines.push(
-      `这次动作还触发了 ${dropped} 个下载，一次最多处理 3 个，其余已取消。`,
+      `This action also triggered ${dropped} downloads; at most 3 are handled per action, the rest were cancelled.`,
     );
   return lines;
 }

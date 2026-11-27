@@ -100,12 +100,12 @@ describe("browser_click", () => {
     const original = page.clickAt.bind(page);
     page.clickAt = async () => {
       throw new Error(
-        "还没有鼠标位置：先用 browser_move 移动鼠标，或者给 ref、坐标",
+        "No mouse position yet: move the mouse with browser_move first, or give ref or coordinates",
       );
     };
     const msg = await error(h.run("browser_click", { pageId }));
     expect(msg).toBe(
-      "还没有鼠标位置：先用 browser_move 移动鼠标，或者给 ref、坐标",
+      "No mouse position yet: move the mouse with browser_move first, or give ref or coordinates",
     );
     expect(h.audit.map((a) => a.tool)).not.toContain("browser_click");
 
@@ -127,11 +127,11 @@ describe("browser_click", () => {
     ]) {
       const msg = await error(h.run("browser_click", params));
       expect(msg).toContain("ref");
-      expect(msg).toContain("只给 x 或只给 y");
+      expect(msg).toContain("only x or only y");
     }
     expect(
       await error(h.run("browser_click", { pageId, ref: "12" })),
-    ).toContain("ref 必须是最近一次快照里的元素编号");
+    ).toContain("ref must be an element id from the most recent snapshot");
   });
 
   test("count 非法被拒；坐标越界说明视口", async () => {
@@ -141,10 +141,10 @@ describe("browser_click", () => {
       const msg = await error(
         h.run("browser_click", { pageId, ref: "e1", count }),
       );
-      expect(msg, String(count)).toContain("count 只能是 1、2、3");
+      expect(msg, String(count)).toContain("count must be 1, 2 or 3");
     }
     const msg = await error(h.run("browser_click", { pageId, x: 1280, y: 10 }));
-    expect(msg).toContain("超出视口");
+    expect(msg).toContain("outside the viewport");
     expect(msg).toContain("1280×800");
   });
 });
@@ -183,14 +183,14 @@ describe("browser_type", () => {
       h.run("browser_type", { pageId, text: "x".repeat(201), perKey: true }),
     );
     expect(msg).toBe(
-      "逐键输入最长 200 字符，现在 201 字符：请分段输入，或改用默认的整段输入",
+      "per-key typing allows at most 200 characters, now 201: type it in several parts, or use the default whole-text insert",
     );
     await expect(
       h.run("browser_type", { pageId, text: "x".repeat(2000) }),
     ).resolves.toBeTruthy();
     expect(
       await error(h.run("browser_type", { pageId, text: "x".repeat(2001) })),
-    ).toContain("text 最长 2000 字符");
+    ).toContain("text allows at most 2000 characters");
   });
 
   test("不带 ref：输入到聚焦元素；不带 submit 不开下载窗口", async () => {
@@ -250,7 +250,7 @@ describe("browser_type", () => {
         tools.set(t.name, t),
     } as never);
     expect(tools.get("browser_type")?.description).toContain(
-      "ref 指到原生下拉框（<select>，快照里是 combobox）时，text 是要选的选项（按文字或 value 匹配；多选框用换行分隔多项），不是输入文字。",
+      "When ref points at a native dropdown (<select>, shown as combobox in the snapshot), text is the option to select (matched by label or value; separate multiple options with newlines), not text to type.",
     );
   });
 });
@@ -286,14 +286,14 @@ describe("browser_dialog", () => {
     const h = makeToolHarness();
     const { pageId } = await withDialog(h);
     expect(await error(h.run("browser_dialog", { pageId }))).toBe(
-      "accept 必须是 true（确定）或 false（取消）",
+      "accept must be true (OK) or false (cancel)",
     );
     expect(await error(h.run("browser_dialog", { accept: true }))).toBe(
-      "pageId 必须是 browser_pages 或 browser_open 给出的页面编号",
+      "pageId must be a page id returned by browser_pages or browser_open",
     );
     expect(
       await error(h.run("browser_dialog", { pageId, accept: true, text: 3 })),
-    ).toBe("text 必须是字符串：prompt 的输入文字");
+    ).toBe("text must be a string: the text to type into the prompt");
     expect(
       await error(
         h.run("browser_dialog", {
@@ -302,7 +302,7 @@ describe("browser_dialog", () => {
           text: "x".repeat(2001),
         }),
       ),
-    ).toBe("text 最长 2000 字符，现在 2001 字符");
+    ).toBe("text allows at most 2000 characters, now 2001");
 
     const tools = new Map<
       string,
@@ -340,7 +340,7 @@ describe("browser_dialog", () => {
     const h = makeToolHarness();
     const { pageId } = await openViaTool(h);
     expect(await error(h.run("browser_dialog", { pageId, accept: true }))).toBe(
-      "这个页面现在没有等待回答的对话框（可能已被用户回答，或超时自动取消了）",
+      "This page has no dialog waiting for an answer right now (it may already have been answered by the user, or auto-cancelled on timeout)",
     );
     expect(h.audit.map((a) => a.tool)).not.toContain("browser_dialog");
   });
@@ -405,7 +405,7 @@ describe("browser_dialog", () => {
     });
     page.answerDialog = async () => false;
     expect(await error(h.run("browser_dialog", { pageId, accept: true }))).toBe(
-      "这个页面现在没有等待回答的对话框（可能已被用户回答，或超时自动取消了）",
+      "This page has no dialog waiting for an answer right now (it may already have been answered by the user, or auto-cancelled on timeout)",
     );
   });
 
@@ -423,10 +423,10 @@ describe("browser_dialog", () => {
     const desc = tools.get("browser_dialog")?.description ?? "";
     for (const part of [
       "alert / confirm / prompt / beforeunload",
-      "拒绝",
-      "先答先得",
-      "120 秒后自动取消",
-      "页面内容来自网络",
+      "refuse",
+      "whichever comes first wins",
+      "auto-cancelled after 120 seconds",
+      "Page content comes from the web",
     ])
       expect(desc).toContain(part);
   });
@@ -460,12 +460,14 @@ describe("browser_move", () => {
   test("缺目标、二选一冲突、只给半个坐标都报错", async () => {
     const h = makeToolHarness();
     const { pageId } = await openViaTool(h);
-    expect(await error(h.run("browser_move", { pageId }))).toContain("二选一");
+    expect(await error(h.run("browser_move", { pageId }))).toContain(
+      "needs one target",
+    );
     expect(
       await error(h.run("browser_move", { pageId, ref: "e1", x: 1, y: 2 })),
-    ).toContain("只能给一组");
+    ).toContain("mutually exclusive");
     expect(await error(h.run("browser_move", { pageId, x: 1 }))).toContain(
-      "要成对给",
+      "must be given together",
     );
   });
 });
@@ -623,22 +625,22 @@ describe("browser_scroll", () => {
     const h = makeToolHarness();
     const { pageId } = await openViaTool(h);
     expect(await error(h.run("browser_scroll", { pageId }))).toContain(
-      "给且只给一个",
+      "exactly one of to and direction",
     );
     expect(
       await error(
         h.run("browser_scroll", { pageId, to: "e1", direction: "down" }),
       ),
-    ).toContain("给且只给一个");
+    ).toContain("exactly one of to and direction");
     expect(
       await error(h.run("browser_scroll", { pageId, to: "e1", amount: 100 })),
-    ).toContain("只能跟 direction 一起给");
+    ).toContain("only be given together with direction");
     expect(
       await error(h.run("browser_scroll", { pageId, to: "e1", ref: "e2" })),
-    ).toContain("只能跟 direction 一起给");
+    ).toContain("only be given together with direction");
     expect(
       await error(h.run("browser_scroll", { pageId, direction: "up", x: 1 })),
-    ).toContain("要成对给");
+    ).toContain("must be given together");
     expect(
       await error(
         h.run("browser_scroll", {
@@ -649,7 +651,7 @@ describe("browser_scroll", () => {
           ref: "e2",
         }),
       ),
-    ).toContain("只能给一组");
+    ).toContain("mutually exclusive");
   });
 
   test("amount 超界被拒", async () => {
@@ -661,7 +663,7 @@ describe("browser_scroll", () => {
           h.run("browser_scroll", { pageId, direction: "up", amount }),
         ),
         String(amount),
-      ).toContain("1–20000 之间的整数");
+      ).toContain("an integer between 1 and 20000");
     }
     await expect(
       h.run("browser_scroll", { pageId, direction: "up", amount: 20000 }),
@@ -702,7 +704,7 @@ describe("browser_drag", () => {
     const msg = await error(
       h.run("browser_drag", { pageId, fromRef: "e1", toRef: "e2" }),
     );
-    expect(msg).toContain("没有批准");
+    expect(msg).toContain("did not approve");
     expect(page.calls).not.toContain("drag e1 e2");
   });
 
@@ -711,10 +713,10 @@ describe("browser_drag", () => {
     const { pageId } = await openViaTool(h);
     expect(
       await error(h.run("browser_drag", { pageId, toRef: "e2" })),
-    ).toContain("起点给 fromRef");
+    ).toContain("For the start give fromRef");
     expect(
       await error(h.run("browser_drag", { pageId, fromRef: "e1" })),
-    ).toContain("终点给 toRef");
+    ).toContain("For the end give toRef");
     expect(
       await error(
         h.run("browser_drag", {
@@ -725,7 +727,7 @@ describe("browser_drag", () => {
           toRef: "e2",
         }),
       ),
-    ).toContain("只能给一组");
+    ).toContain("mutually exclusive");
     expect(
       await error(
         h.run("browser_drag", {
@@ -736,23 +738,27 @@ describe("browser_drag", () => {
           toRef: "e2",
         }),
       ),
-    ).toContain("只能给一组");
+    ).toContain("mutually exclusive");
     expect(
       await error(h.run("browser_drag", { pageId, fromRef: "e1", toX: 5 })),
-    ).toContain("要成对给");
+    ).toContain("must be given together");
   });
 
   test("引擎的「不在视口内」原样给模型", async () => {
     const h = makeToolHarness();
     const { pageId, page } = await openViaTool(h);
     page.drag = async () => {
-      throw new Error("拖动的起点或终点不在视口内，先滚动到位");
+      throw new Error(
+        "The start or end of the drag is outside the viewport; scroll it into place first",
+      );
     };
     expect(
       await error(
         h.run("browser_drag", { pageId, fromX: 0, fromY: 0, toX: 10, toY: 10 }),
       ),
-    ).toBe("拖动的起点或终点不在视口内，先滚动到位");
+    ).toBe(
+      "The start or end of the drag is outside the viewport; scroll it into place first",
+    );
   });
 });
 
@@ -785,11 +791,11 @@ describe("browser_nav", () => {
     page.forward = async () => false;
     h.audit.length = 0;
     expect(await error(h.run("browser_nav", { pageId, action: "back" }))).toBe(
-      "没有上一页，后退没有生效",
+      "There is no previous page, going back had no effect",
     );
     expect(
       await error(h.run("browser_nav", { pageId, action: "forward" })),
-    ).toBe("没有下一页，前进没有生效");
+    ).toBe("There is no next page, going forward had no effect");
     await expect(
       h.run("browser_nav", { pageId, action: "reload" }),
     ).resolves.toBeTruthy();
@@ -803,7 +809,7 @@ describe("browser_nav", () => {
       expect(
         await error(h.run("browser_nav", { pageId, action })),
         String(action),
-      ).toBe("action 只能是 back、forward、reload");
+      ).toBe("action must be back, forward or reload");
     }
   });
 });
@@ -907,6 +913,6 @@ describe("intent 与 signal", () => {
           intent: 3,
         }),
       ),
-    ).toBe("intent 必须是字符串");
+    ).toBe("intent must be a string");
   });
 });

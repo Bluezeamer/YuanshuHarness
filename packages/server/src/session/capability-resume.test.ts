@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, expect, test } from "vitest";
 import { collector, waitFor } from "../../test/support/frames.js";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import {
   startStub,
   stubSessionFactory,
@@ -15,7 +16,6 @@ import {
 import { McpRuntime } from "../mcp/runtime.js";
 import { SkillRuntime } from "../skills/runtime.js";
 import { CapabilityStore } from "../store/capabilities.js";
-import { McpStore } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { SkillStore } from "../store/skills.js";
 
@@ -93,7 +93,7 @@ test("恢复会话：全局与工作区勾选的 MCP 仍可调用", async () => 
   const dir = mkdtempSync(path.join(tmpdir(), "yuanshu-resume-"));
   const data = testData(path.join(dir, "data"));
   const capabilities = new CapabilityStore(data.db);
-  const mcpStore = new McpStore(data.db);
+  const mcpStore = testMcpStore(data.db);
   const mcp = new McpRuntime({
     mcp: mcpStore,
     secrets: new SecretStore(data.db, loadMasterKey(data.dir)),

@@ -30,7 +30,9 @@ const bytesPerSecond = (kbps: number): number =>
 function rate(v: number | undefined, name: string): number {
   if (v === undefined) return -1;
   if (typeof v !== "number" || !Number.isFinite(v) || v < 0)
-    throw new Error(`${name} 必须是 ≥ 0 的有限数（毫秒或 kbit/s）`);
+    throw new Error(
+      `${name} must be a finite number >= 0 (milliseconds or kbit/s)`,
+    );
   return v;
 }
 
@@ -46,7 +48,7 @@ function validate(patch: EmulationPatch): void {
     patch.cpuSlowdown !== null &&
     !(typeof patch.cpuSlowdown === "number" && patch.cpuSlowdown >= 1)
   )
-    throw new Error("cpuSlowdown 必须 ≥ 1");
+    throw new Error("cpuSlowdown must be >= 1");
 }
 
 export class Emulation {

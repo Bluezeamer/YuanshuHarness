@@ -45,6 +45,15 @@ test("只有本机：表头带创建时间与提醒，段首句说明目录写�
   expect(text).not.toContain("exactly one host");
 });
 
+test("末尾一行指向 ys：问到元枢自身时先读 /README.md，文本不随主机变化", () => {
+  const one = environmentSection({ startedAt: null, hosts: [local] });
+  const two = environmentSection({ startedAt: null, hosts: [local, gpu] });
+  const pointer = 'read(host="ys", path="/README.md")';
+  expect(one?.trimEnd().endsWith(`${pointer} first.`)).toBe(true);
+  expect(two).toContain(pointer);
+  expect(one?.split("\n").at(-1)).toBe(two?.split("\n").at(-1));
+});
+
 test("多台主机：每台一行，没探测到系统的写「system not detected yet」", () => {
   const text = environmentSection({
     startedAt: started,

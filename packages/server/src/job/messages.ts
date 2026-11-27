@@ -88,10 +88,31 @@ This is only a reminder: the job keeps running. Keep working or end your turn, a
   }`;
 }
 
+const SLEEP = /(?:^|[\s;&|(])sleep\s+(\d+(?:\.\d+)?)([smhd]?)(?=$|[\s;&|)])/g;
+const SLEEP_UNIT = { "": 1, s: 1, m: 60, h: 3600, d: 86400 } as const;
+
+/** 命令里最长的一次 `sleep N`（折成秒）；没有写 0。 */
+export function longestSleep(command: string): number {
+  let longest = 0;
+  for (const m of command.matchAll(SLEEP))
+    longest = Math.max(
+      longest,
+      Number(m[1]) * SLEEP_UNIT[m[2] as keyof typeof SLEEP_UNIT],
+    );
+  return longest;
+}
+
+/** 前台命令靠 sleep 干等 30 秒以上：等待不是工作，别占着这一轮。 */
+const SLEEP_HINT_S = 30;
+const sleepHint = (command: string): string =>
+  longestSleep(command) >= SLEEP_HINT_S
+    ? "\nThis command waits with sleep. A wait should not hold your turn: next time start it with job_start so its exit is the signal, or pass a short remind_after; for a wait of 5 minutes or more, schedule a wake task with task_create (kind=wake) if you have it."
+    : "";
+
 /** 阻塞调用到了提醒时间：这次调用先返回，命令转成后台任务继续跑 */
 export function detachedText(row: JobRow, tail: string, ranMs: number): string {
   return `The command is still running after ${duration(ranMs)}. It was NOT stopped: it continues in the background as job ${row.id}.${tailBlock(tail)}
-You will be notified when it finishes${row.remindMs > 0 ? ` (and every ${duration(row.remindMs)} while it runs)` : ""}. Don't poll: do other work, or end your turn. Options: job_list { "id": "${row.id}" } to read the log, job_stop to stop it.`;
+You will be notified when it finishes${row.remindMs > 0 ? ` (and every ${duration(row.remindMs)} while it runs)` : ""}. Don't poll: do other work, or end your turn. Options: job_list { "id": "${row.id}" } to read the log, job_stop to stop it.${sleepHint(row.input)}`;
 }
 
 /** 上一个进程里在跑的任务因重启中断，下次发消息前告知 */

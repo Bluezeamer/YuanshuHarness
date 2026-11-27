@@ -24,6 +24,7 @@ export const isUpdatable = (s: SkillView) => s.status === "update-available";
 
 export type StatusKey =
   | "busy"
+  | "missing"
   | "off"
   | "locked"
   | "update"
@@ -36,12 +37,13 @@ export interface RowStatus {
   tone?: "warn" | "live";
 }
 
-/** 行状态，优先级：同步中 > 已禁用 > 锁定 > 可更新 > 落后 > 待分发 > 一致。「环境落后」与「未分发」是两个概念。 */
+/** 行状态，优先级：同步中 > 缺失 > 已禁用 > 锁定 > 可更新 > 落后 > 待分发 > 一致。「环境落后」与「未分发」是两个概念。 */
 export function statusOf(s: SkillView, busy: string | null): RowStatus {
   if (busy) return { key: "busy", text: busy, tone: "warn" };
+  if (s.missing) return { key: "missing", text: "缺失", tone: "warn" };
   if (!s.enabled) return { key: "off", text: "已禁用" };
-  // 项目级技能随会话同步进被勾选工作区的目录，不按环境分发：没有「落后 / 待分发」可言
-  const byEnv = s.scope === "global";
+  // 只有带脚本的全局技能在 ssh 主机上有副本（服务端才给 dist）：其余没有「落后 / 待分发」可言
+  const byEnv = s.scope === "global" && dist(s).length > 0;
   const n = byEnv ? behindCount(s) : 0;
   // 锁定期间不催更新（服务端不给 update-available），但落后仍要补
   if (s.lockedVersion !== null)
@@ -78,6 +80,13 @@ export function originText(o: SkillOrigin | null, hosts: Hosts): OriginText {
   }
 }
 
+/** 来源的显示：内置技能没有结构化来源，单独写明。 */
+export const originOf = (
+  s: Pick<SkillView, "origin" | "builtin">,
+  hosts: Hosts,
+): OriginText =>
+  s.builtin ? { kind: "内置", name: "随包发布" } : originText(s.origin, hosts);
+
 /** 版本可跟踪（有候选、可锁定）的来源。 */
 export const isTracked = (s: SkillView) =>
   s.origin?.kind === "npm" || s.origin?.kind === "git";
@@ -87,7 +96,7 @@ export const isTracked = (s: SkillView) =>
 export function matchesSkill(s: SkillView, q: string, hosts: Hosts): boolean {
   const key = q.trim().toLowerCase();
   if (!key) return true;
-  const o = originText(s.origin, hosts);
+  const o = originOf(s, hosts);
   return [s.name, s.description, o.kind, o.name, s.version ?? ""]
     .join(" ")
     .toLowerCase()
@@ -96,20 +105,13 @@ export function matchesSkill(s: SkillView, q: string, hosts: Hosts): boolean {
 
 // ---- 分发 ----
 
-/** 原件所在的环境：observed 来源的那台，库不往那里推。 */
-export const isHome = (s: SkillView, d: DistItem) =>
-  s.origin?.kind === "observed" && s.origin.hostId === d.hostId;
-
-/** 能推的环境：落后或没有副本，探测得到，且不是原件所在。 */
+/** 能推的环境：落后或没有副本，且探测得到。 */
 export const pushTargets = (s: SkillView): DistItem[] =>
   dist(s).filter(
-    (d) =>
-      (d.state === "behind" || d.state === "missing") &&
-      !d.error &&
-      !isHome(s, d),
+    (d) => (d.state === "behind" || d.state === "missing") && !d.error,
   );
 
-/** 与库一致的环境数（原件所在的环境服务端也算一致）。 */
+/** 与库一致的环境数。 */
 export const inSyncCount = (s: SkillView) =>
   dist(s).filter((d) => d.state === "in-sync").length;
 

@@ -26,6 +26,7 @@ import {
   mapPane,
   newPane,
   newTab,
+  openApp,
   openDiff,
   openFilePreview,
   openInBrowser,
@@ -1010,6 +1011,47 @@ describe("revealBrowser：agent 开始用浏览器时自动出标签", () => {
     while (paneCount(win) < MAX_PANES)
       win = val(splitPane(win, win.focus, "right", newTab(ctx, "term"), ctx));
     bad(revealBrowser(win, "p9", ctx), "limit");
+  });
+});
+
+describe("openApp：用户在工作区里看某个应用", () => {
+  const appTabs = (w: Window) =>
+    panesOf(w)
+      .flatMap((p) => p.tabs)
+      .filter((t) => t.type === "app");
+
+  it("没有这个应用的标签 → 在焦点窗格右侧新开窗格，焦点跟过去", () => {
+    const ctx = mkCtx();
+    const p1 = newPane(ctx, [newTab(ctx, "chat")]);
+    const win: Window = { id: "w1", root: p1, focus: p1.pid };
+    const r = val(openApp(win, "tech", ctx));
+    expect(appTabs(r).map((t) => t.app)).toEqual(["tech"]);
+    expect(r.focus).not.toBe(p1.pid);
+    expect(findPane(r, p1.pid)?.tabs).toHaveLength(1);
+  });
+
+  it("已有这个应用的标签 → 切过去，不新增；别的应用各开各的", () => {
+    const ctx = mkCtx();
+    const chat = newTab(ctx, "chat");
+    const app = newTab(ctx, "app", { app: "tech" });
+    const files = newTab(ctx, "files");
+    const p1 = newPane(ctx, [chat]);
+    const p2 = newPane(ctx, [app, files], "server");
+    p2.active = files.id;
+    const win: Window = {
+      id: "w1",
+      root: { dir: "row", sizes: [1, 1], children: [p1, p2] },
+      focus: p1.pid,
+    };
+    const again = val(openApp(win, "tech", ctx));
+    expect(appTabs(again)).toHaveLength(1);
+    expect(findPane(again, p2.pid)?.active).toBe(app.id);
+    expect(again.focus).toBe(p2.pid);
+    expect(
+      appTabs(val(openApp(win, "other", ctx)))
+        .map((t) => t.app)
+        .sort(),
+    ).toEqual(["other", "tech"]);
   });
 });
 

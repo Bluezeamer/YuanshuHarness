@@ -23,7 +23,8 @@ const assistant = (text: string) => ({
   type: "message",
   message: { role: "assistant", content: [{ type: "text", text }] },
 });
-const ATTACH = "\n\n[attach_file] attachment:/a/1.png (image/png, 12 B)";
+const ATTACH =
+  '\n\n[attach_file] host="ys" path="/attachments/a/1.png" (image/png, 12 B)';
 
 describe("previewOf", () => {
   test("去掉附件尾行、折叠空白", () => {

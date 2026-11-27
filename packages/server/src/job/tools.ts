@@ -47,6 +47,7 @@ const FOREGROUND_ONLY = new Set<string>([
   "switch_mode",
   "deliver",
   "post",
+  "request_permission",
   "workflow_list",
   "team_create",
   "team_update",
@@ -105,7 +106,7 @@ export function jobExtension(
       name: "job_start",
       label: "job_start",
       description:
-        "Run one call of any tool in the background and return a job id immediately. Same shape as call_tool: { name, arguments }; the inner call goes through the same validation, hooks and permission checks as a direct call. When the job finishes (or fails, or is stopped) you are notified automatically, and while it runs you get a periodic reminder. Do NOT poll or sleep: do other work that does not overlap with it, or briefly tell the user it was started and end your turn. Use it for long-running commands, dev servers and slow tools. A short job that ends within a moment returns its result directly.",
+        "Run one call of any tool in the background and return a job id immediately. Same shape as call_tool: { name, arguments }; the inner call goes through the same validation, hooks and permission checks as a direct call. When the job finishes (or fails, or is stopped) you are notified automatically, and while it runs you get a periodic reminder. Do NOT poll or sleep: do other work that does not overlap with it, or briefly tell the user it was started and end your turn. Use it for long-running commands, dev servers and slow tools, and for waiting: a background command such as `until <check>; do sleep 5; done` (or `sleep 120`) ends when the condition holds, and that is your notification. A short job that ends within a moment returns its result directly.",
       parameters: {
         type: "object",
         properties: {

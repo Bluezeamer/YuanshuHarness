@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import { CapabilityStore } from "../store/capabilities.js";
 import { type Db, openDatabase } from "../store/db.js";
-import { McpStore } from "../store/mcp.js";
 import { SkillStore } from "../store/skills.js";
 import { WorkspaceStore } from "../store/workspaces.js";
 import { registerWorkspaceCapabilityRoutes } from "./workspace-capabilities.js";
@@ -25,7 +25,7 @@ beforeEach(async () => {
   workspaces = new WorkspaceStore(db);
   const capabilities = new CapabilityStore(db);
   const skills = new SkillStore(db, path.join(dir, "skills"));
-  const mcp = new McpStore(db);
+  const mcp = testMcpStore(db);
   wsId = workspaces.create({ name: "w" }).id;
   skills.create("a-skill", "project", "test", [
     { path: "SKILL.md", content: md("a-skill") },

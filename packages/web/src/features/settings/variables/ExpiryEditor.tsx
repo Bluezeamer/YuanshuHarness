@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { VarExpiry } from "../../../api/variables";
-import { Input, Segmented } from "../../../ui";
-import { DAYS_MAX, toLocalInput } from "./model";
+import { Input, Segmented, toLocalInput } from "../../../ui";
+import { DAYS_MAX } from "./model";
 
 const DAY = 86_400_000;
 

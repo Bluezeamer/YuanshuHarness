@@ -1,5 +1,5 @@
 // 手机端的路由：URL 是唯一真相（`/m/` 下），每一页、每个弹层各占一条历史。
-// 列表 /m/ → 对话 /m/s/<会话>（?audit=1 是同一个会话的审计视图）→ 标签页 /m/t/<类型>?…；
+// 列表 /m/ → 对话 /m/s/<会话>（?audit=1 是同一个会话的审计视图）→ 标签页 /m/t/<类型>?…；/m/apps 是应用，/m/tasks 是定时任务，/m/settings 是设置；
 // 弹层是同一页加 `?layer=<名>`，列表上的弹层再带一个 `target`（工具抽屉是工作区 id，行操作是会话 id）。
 
 import type { Tab, TabType } from "../../features/workspace/model/types";
@@ -11,6 +11,8 @@ export type Route =
   | { name: "list"; layer?: Layer; target?: string }
   | { name: "chat"; sid: string; layer?: Layer; audit?: true }
   | { name: "tab"; tab: Tab; layer?: Layer }
+  | { name: "apps" }
+  | { name: "tasks" }
   | { name: "settings" };
 
 const BASE = "/m";
@@ -84,7 +86,13 @@ const withQuery = (path: string, q: URLSearchParams): string => {
 
 export function formatRoute(route: Route): string {
   const q = new URLSearchParams();
-  if (route.name !== "settings" && route.layer) q.set("layer", route.layer);
+  if (
+    route.name !== "settings" &&
+    route.name !== "tasks" &&
+    route.name !== "apps" &&
+    route.layer
+  )
+    q.set("layer", route.layer);
   switch (route.name) {
     case "list":
       if (route.target) q.set("target", route.target);
@@ -97,6 +105,10 @@ export function formatRoute(route: Route): string {
       for (const [k, v] of q) params.set(k, v);
       return withQuery(`${BASE}/t/${route.tab.type}`, params);
     }
+    case "apps":
+      return `${BASE}/apps`;
+    case "tasks":
+      return `${BASE}/tasks`;
     case "settings":
       return `${BASE}/settings`;
   }
@@ -123,6 +135,8 @@ export function parseRoute(path: string): Route {
       tab: tabOf(tab[1] as TabType, params),
       ...layerOf(params),
     };
+  if (p === `${BASE}/apps`) return { name: "apps" };
+  if (p === `${BASE}/tasks`) return { name: "tasks" };
   if (p === `${BASE}/settings`) return { name: "settings" };
   const target = params.get("target");
   return {

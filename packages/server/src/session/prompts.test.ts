@@ -318,19 +318,22 @@ describe("R4 撤销", () => {
 describe("withUserNote 把用户写的话接在拒绝原因后面", () => {
   test("有文字就追加，空白与原样保持", () => {
     expect(
-      withUserNote("用户拒绝了该操作", {
+      withUserNote("The user denied this action", {
         outcome: "answered",
         text: "  换个目录  ",
       }),
-    ).toBe("用户拒绝了该操作\n用户补充：换个目录");
-    expect(withUserNote("用户拒绝了该操作", { outcome: "answered" })).toBe(
-      "用户拒绝了该操作",
-    );
+    ).toBe("The user denied this action\nUser note: 换个目录");
     expect(
-      withUserNote("用户拒绝了该操作", { outcome: "answered", text: "   " }),
-    ).toBe("用户拒绝了该操作");
-    expect(withUserNote("用户拒绝了该操作", { outcome: "timeout" })).toBe(
-      "用户拒绝了该操作",
-    );
+      withUserNote("The user denied this action", { outcome: "answered" }),
+    ).toBe("The user denied this action");
+    expect(
+      withUserNote("The user denied this action", {
+        outcome: "answered",
+        text: "   ",
+      }),
+    ).toBe("The user denied this action");
+    expect(
+      withUserNote("The user denied this action", { outcome: "timeout" }),
+    ).toBe("The user denied this action");
   });
 });

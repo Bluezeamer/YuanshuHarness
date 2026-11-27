@@ -1,0 +1,50 @@
+/* 应用标签：一条细工具条 + 铺满的 iframe，只用 ui/tokens.css 的令牌。 */
+@layer components {
+  .ws-app {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--surface);
+    color: var(--fg);
+  }
+
+  .ws-app-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 8px 0 12px;
+    min-width: 0;
+  }
+
+  .ws-app-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ws-app-gap {
+    flex: 1;
+  }
+
+  /* 窄窗格先让出提示：状态点与按钮比它重要 */
+  .ws-app-hint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ws-app-frame {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+}

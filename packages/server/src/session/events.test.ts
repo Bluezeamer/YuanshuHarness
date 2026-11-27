@@ -294,6 +294,21 @@ describe("notice", () => {
     expect(out?.data).toMatchObject({ kind: "goal", goal });
   });
 
+  test("带唤醒卡片的 yuanshu.schedule 消息发 notice（kind: schedule）", () => {
+    const schedule = {
+      taskId: "t1",
+      taskName: "nightly",
+      dueAt: "2026-01-01T00:00:00.000Z",
+      prompt: "check",
+    };
+    const out = mapEvent(ev(custom({ schedule }, "yuanshu.schedule")));
+    expect(out?.type).toBe("notice");
+    expect(out?.data).toMatchObject({ kind: "schedule", schedule });
+    expect(
+      mapEvent(ev(custom({ schedule: "x" }, "yuanshu.schedule"))),
+    ).toBeNull();
+  });
+
   test("没有快照、别的 customType、details 不是对象的都不下发", () => {
     expect(mapEvent(ev(custom()))).toBeNull();
     expect(mapEvent(ev(custom({})))).toBeNull();

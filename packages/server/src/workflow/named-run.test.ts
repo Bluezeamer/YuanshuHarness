@@ -114,7 +114,7 @@ describe("命名流程", () => {
         e.answerPrompt(prompts(c)[0]?.data.promptId, { optionId: "allow" });
         // 弹窗正文点名命名流程与层
         expect(prompts(c)[0]?.data.body).toContain(
-          "命名流程：review（global）",
+          "Named workflow: review (global)",
         );
         expect(prompts(c)[0]?.data.detail?.summary).toBe(
           '\nreturn await agent("work " + args.scope);\n\n--- args ---\n{"scope":"week"}',

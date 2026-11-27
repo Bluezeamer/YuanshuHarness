@@ -222,7 +222,10 @@ const bodyMax = (b: Record<string, unknown>) =>
   b.max_tokens ?? b.max_completion_tokens;
 
 test("内置供应商里手加的目录外模型：设为默认后，会话用的就是它（不静默换成别的）", async () => {
-  await builtinAt([{ ...spec("not-in-catalog-x"), source: "manual" }]);
+  // 工具与系统提示词已有两万多 token：上下文留足，max_tokens 才不会被 pi 按剩余空间夹小
+  await builtinAt([
+    { ...spec("not-in-catalog-x"), ctx: 64000, source: "manual" },
+  ]);
   const put = await call("PUT", "/api/v1/default-model", {
     provider: "deepseek",
     model: "not-in-catalog-x",

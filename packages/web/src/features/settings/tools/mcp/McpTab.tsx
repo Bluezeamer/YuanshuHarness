@@ -14,7 +14,7 @@ import {
   checkUpdates,
   toggleEnabled,
 } from "./actions";
-import { McpDetail } from "./McpDetail";
+import { FileIssues, McpDetail } from "./McpDetail";
 import { McpEditor } from "./McpEditor";
 import { McpInfoModal } from "./McpInfoModal";
 import { McpPinDialog } from "./McpPinDialog";
@@ -185,6 +185,7 @@ export function McpTab({ store }: { store: McpStore }) {
           />
         ) : (
           <FormColumn>
+            <FileIssues issues={state.issues} />
             <Empty
               title="还没有 MCP 服务"
               description="MCP 服务给会话提供额外的工具。粘贴一段 mcpServers 配置就能添加：stdio 服务起在 Server 上，http 服务由 Server 直接连接。"

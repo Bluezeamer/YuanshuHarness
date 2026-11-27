@@ -24,10 +24,13 @@ import { Detached, jobBashOperations } from "../job/bash.js";
 import type { JobManager } from "../job/manager.js";
 import { Masker, maskBashOperations } from "../permission/masking.js";
 import { ENV_PREFIX, substitute } from "../permission/placeholders.js";
-import type { Located } from "../session/address.js";
+import { attachmentHint, type Located } from "../session/address.js";
 import { hostProperty } from "../session/host-param.js";
+import { YS_ENV_ID } from "../store/environments.js";
 import { shq } from "./ssh.js";
 import type { ExecEnv } from "./types.js";
+import { type GrepMatch, virtualGlob, virtualGrep } from "./virtual-search.js";
+import { YS_SKILLS_VAR } from "./ys-map.js";
 
 export interface Where {
   env: ExecEnv;
@@ -52,6 +55,9 @@ const missing = (p: string) =>
     code: "ENOENT",
   });
 
+// ys 的路径是虚拟的（不是 Server 上的真实路径）：SDK 自带的本地实现用不了，文件工具只能走环境原语。
+const virtualPaths = (env: ExecEnv): boolean => env.id === YS_ENV_ID;
+
 async function accessible(env: ExecEnv, p: string): Promise<void> {
   if ((await env.stat(p)) === null) throw missing(p);
 }
@@ -63,17 +69,18 @@ async function accessible(env: ExecEnv, p: string): Promise<void> {
 export function assertReadableFile(p: unknown): void {
   if (typeof p === "string" && p.toLowerCase().endsWith(".gif"))
     throw new Error(
-      "不能直接 read gif：图片输入无法被模型解析，会把会话上下文弄坏。请改用 png/jpeg，或通过 bash/ls 查看文件信息。",
+      "A gif cannot be read: image input cannot be parsed by the model and would corrupt the session context. Use png/jpeg instead, or inspect the file with bash/ls.",
     );
 }
 
 export function sshBashOperations(env: ExecEnv): BashOperations {
   return {
-    // SDK 传来的 env 是 Server 本机的环境变量，不能带去远程；只转发隐私变量的那几个。
+    // SDK 传来的 env 是 Server 本机的环境变量，不能带去远程；只转发隐私变量与技能目录。
     exec: async (command, cwd, o) => {
       const vars = Object.entries(o.env ?? {}).filter(
         (e): e is [string, string] =>
-          e[0].startsWith(ENV_PREFIX) && typeof e[1] === "string",
+          (e[0].startsWith(ENV_PREFIX) || e[0] === YS_SKILLS_VAR) &&
+          typeof e[1] === "string",
       );
       const r = await env.exec(command, cwd, {
         onData: o.onData,
@@ -188,33 +195,38 @@ async function sshGrep(
   const st = await env.stat(search);
   if (!st) throw new Error(`Path not found: ${search}`);
   const limit = Math.max(1, input.limit ?? GREP_DEFAULT_LIMIT);
-  const out = await runCollect(env, grepScript(input, search, limit), cwd, {
-    ...(signal ? { signal } : {}),
-    timeout: GREP_TIMEOUT_S,
-    cap: GREP_OUTPUT_CAP,
-  });
-  const matches: { file: string; line: number; text: string }[] = [];
-  const diagnostics: string[] = [];
-  for (const raw of out.text.split("\n")) {
-    if (raw === "") continue;
-    const m = MATCH_LINE.exec(raw);
-    if (m)
-      matches.push({
-        file: m[1] as string,
-        line: Number(m[2]),
-        text: m[3] as string,
-      });
-    else diagnostics.push(raw);
-  }
-  if (matches.length === 0) {
+  let matches: GrepMatch[] = [];
+  let capped = false;
+  if (virtualPaths(env))
+    matches = await virtualGrep(env, search, input, limit + 1);
+  else {
+    const out = await runCollect(env, grepScript(input, search, limit), cwd, {
+      ...(signal ? { signal } : {}),
+      timeout: GREP_TIMEOUT_S,
+      cap: GREP_OUTPUT_CAP,
+    });
+    capped = out.capped;
+    const diagnostics: string[] = [];
+    for (const raw of out.text.split("\n")) {
+      if (raw === "") continue;
+      const m = MATCH_LINE.exec(raw);
+      if (m)
+        matches.push({
+          file: m[1] as string,
+          line: Number(m[2]),
+          text: m[3] as string,
+        });
+      else diagnostics.push(raw);
+    }
     // rg/grep 退出码 1 才是“没有匹配”；其余（坏的正则等）如实报错。
-    if (out.exitCode > 1 && diagnostics.length > 0)
+    if (matches.length === 0 && out.exitCode > 1 && diagnostics.length > 0)
       throw new Error(diagnostics.join("\n").slice(0, 2000));
+  }
+  if (matches.length === 0)
     return {
       content: [{ type: "text" as const, text: "No matches found" }],
       details: undefined,
     };
-  }
   const limitReached = matches.length > limit;
   const shown = matches.slice(0, limit);
   const rel = (f: string) => {
@@ -279,7 +291,7 @@ async function sshGrep(
     );
     details.matchLimitReached = limit;
   }
-  if (truncation.truncated || out.capped) {
+  if (truncation.truncated || capped) {
     notices.push(`${formatSize(DEFAULT_MAX_BYTES)} limit reached`);
     if (truncation.truncated) details.truncation = truncation;
   }
@@ -328,13 +340,15 @@ function withLocation(err: unknown, at: Located | null): unknown {
   if (!(err instanceof Error) || !at) return err;
   if (!MISSING.test(err.message)) return err;
   err.message = `${err.message}\n(on ${at.shown})`;
+  const hint = attachmentHint(at);
+  if (hint) err.message += `\n${hint}`;
   return err;
 }
 
 /** bash 的声明：去掉 timeout（到点杀掉），换成 remind_after（到点转后台、继续跑）。 */
 function bashDeclaration(upstream: string) {
   return {
-    description: `${upstream.replace(/ Optionally provide a timeout in seconds\.$/, "")} There is no timeout: a command that is still running after remind_after seconds is NOT killed. The call returns, the command continues as a background job, and you are notified when it finishes.`,
+    description: `${upstream.replace(/ Optionally provide a timeout in seconds\.$/, "")} There is no timeout: a command that is still running after remind_after seconds is NOT killed. The call returns, the command continues as a background job, and you are notified when it finishes. While the call blocks, your turn is held: for a command that may be slow pass a short remind_after (for example 30) instead of waiting it out, and never wait with sleep or a polling loop in the foreground.`,
     parameters: {
       type: "object",
       properties: {
@@ -386,6 +400,8 @@ export function routedToolsExtension(
   }> = () => {
     throw new Error("address resolution is not available in this session");
   },
+  // 命令的环境变量里技能目录那一项（`$YS_SKILLS`）：按这次命令实际所在的环境取，ssh 上顺带补齐过期的副本。
+  skillEnv?: (env: ExecEnv) => Promise<Record<string, string>>,
 ): ExtensionFactory {
   return (pi) => {
     const route = (
@@ -393,6 +409,7 @@ export function routedToolsExtension(
       remote: (env: ExecEnv) => unknown,
       prepare?: (
         params: unknown,
+        target: Where,
       ) => Promise<{ params: unknown; env: Record<string, string> } | null>,
       // 包一层 operations（本机时入参为 undefined）；bash 用它做流式输出遮罩与转后台，
       // target 是这次调用实际所在的环境与目录（端口归属、转后台都按它）。
@@ -428,8 +445,8 @@ export function routedToolsExtension(
           const c = Object.create(ctx ?? null, {
             cwd: { value: cwd, enumerable: true },
           });
-          const local = env.kind !== "ssh";
-          const sub = await prepare?.(params);
+          const local = env.kind !== "ssh" && !virtualPaths(env);
+          const sub = await prepare?.(params, target);
           const base = local ? undefined : remote(env);
           const ops = wrap?.(base, params, target) ?? base;
           const def = make(cwd, {
@@ -516,17 +533,21 @@ export function routedToolsExtension(
     route(
       createBashToolDefinition as never,
       (env) => sshBashOperations(env),
-      async (params) => {
+      async (params, target) => {
         // remind_after 只在转后台时用，不传给 SDK 的 bash。
         const { remind_after: _r, ...p } = params as {
           command?: unknown;
           remind_after?: unknown;
         };
+        const shell = (await skillEnv?.(target.env)) ?? {};
         const values = variables?.();
         if (!values?.size || typeof p.command !== "string")
-          return { params: p, env: {} };
+          return { params: p, env: shell };
         const r = await substitute(p.command, values);
-        return { params: { ...p, command: r.command }, env: r.env };
+        return {
+          params: { ...p, command: r.command },
+          env: { ...shell, ...r.env },
+        };
       },
       // 输出里的真值换回占位符（ADR-0053）；每次调用取最新清单。再在外层接后台任务。
       (ops, params, target) => {
@@ -590,6 +611,7 @@ export function routedToolsExtension(
       (env) => ({
         exists: async (p: string) => (await env.stat(p)) !== null,
         glob: async (pattern: string, dir: string, o: { limit: number }) => {
+          if (virtualPaths(env)) return virtualGlob(env, pattern, dir, o.limit);
           const r = await runCollect(
             env,
             globScript(pattern, dir, o.limit),
@@ -632,8 +654,8 @@ export function routedToolsExtension(
         const t = await locate(params.host, params.path);
         const { env, cwd } = t;
         const p = { ...params, path: t.path } as GrepToolInput;
-        // 本机与虚拟主机上的文件都在 Server 本机，走 SDK 本地实现；ssh 走环境原语。
-        if (env.kind !== "ssh") {
+        // 本机与路径是真实路径的虚拟主机（协作区）走 SDK 本地实现；ssh 与 ys 走环境原语。
+        if (env.kind !== "ssh" && !virtualPaths(env)) {
           const c = Object.create(ctx ?? null, {
             cwd: { value: cwd, enumerable: true },
           });

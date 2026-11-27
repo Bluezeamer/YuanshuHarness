@@ -80,7 +80,11 @@ export function readSkillDir(dir: string): SkillFile[] {
       if (st.isSymbolicLink()) continue;
       if (st.isDirectory()) walk(full, r);
       else if (st.isFile()) {
-        out.push({ path: r, content: readFileSync(full) });
+        out.push({
+          path: r,
+          content: readFileSync(full),
+          mode: st.mode & 0o777,
+        });
         const big = sizeProblem(out);
         if (big) throw new FetchError("failed", big);
       }

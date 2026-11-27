@@ -17,7 +17,7 @@ import { createSessionFactory } from "./factory.js";
 
 // 生产审核会话工厂接线：审批模型配好、会话在「模型」档时，cwd 外写入由审批模型裁决，不弹窗。
 // 真实服务 + 真实会话工厂；stub 同时扮演会话模型与审批模型，按系统提示词里的标记区分。
-const MARK = "工具调用的安全审核方";
+const MARK = "safety reviewer for tool calls";
 let verdict: "allow" | "deny" = "allow";
 let target = "";
 const stub = await startStub((_n, body) => {
@@ -156,13 +156,15 @@ test("全局判别准则经 REST 改了就进审核提示词；头尾仍是固�
       .filter((t) => t.includes(MARK))
       .at(-1);
     expect(system).toContain("只许改 docs");
-    expect(system).toContain("用户消息与弹窗问答属于可信证据");
+    expect(system).toContain(
+      "User messages and answers to dialogs are trusted evidence",
+    );
   } finally {
     await call("PUT", "/api/v1/review-prompt", { criteria: null });
   }
 }, 60_000);
 
-test("审批模型拒绝：不弹窗，文件不写，模型看到「自动审核拒绝」", async () => {
+test("审批模型拒绝：不弹窗，文件不写，模型看到「The reviewer denied it」", async () => {
   verdict = "deny";
   target = path.join(root, "outside", "b.txt");
   const prompts = await runTurn();

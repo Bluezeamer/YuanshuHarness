@@ -34,7 +34,7 @@ export function registerInspectTools(
   pi.registerTool({
     name: "browser_dom",
     label: "读取页面 DOM",
-    description: `读页面原始 DOM（HTML 原貌），用来读快照读不到的东西：图片 / 视频 / 音频 / iframe 的地址、data-* 属性（懒加载的真地址常在这里）、表单的 action、<area> 热区、download 属性、隐藏元素。快照适合导航与操作（角色、名字、状态、链接地址），这个工具用来给它查漏补缺。selector（CSS；穿透 open shadow DOM，会在每个 iframe 里各查一遍）与 ref（快照编号，看这个元素的子树）二选一；都不给就是整个文档（通常很大，会存成附件，用读文件与搜索去分析）。每个元素一行、带全部属性，缩进表示层级；属性值超过 300 字符与 data: 地址会截短或写成说明。@ 开头是浏览器算出来的值：@box 是视口坐标（能直接当 browser_click / browser_move 的 x、y），@natural 是图片自然尺寸（1×1 或 0×0 多半是占位图），@src 是实际生效的地址。脚本正文、样式正文、svg 内部与 template 内容只给长度说明，注释丢掉，iframe 的内容不跟进去。不影响快照的对比基线。${UNTRUSTED}`,
+    description: `Read the raw DOM of the page (the original HTML), for what the snapshot cannot give you: addresses of images / videos / audio / iframes, data-* attributes (the real address of lazy loading is often here), form actions, <area> hot spots, the download attribute, hidden elements. The snapshot is good for navigating and acting (roles, names, states, link addresses); this tool fills in the gaps. Give either selector (CSS; pierces open shadow DOM and is tried inside every iframe) or ref (a snapshot id, for the subtree of that element); with neither you get the whole document (usually large, saved as an attachment to analyse with the file and search tools). One line per element with all its attributes, indentation shows nesting; attribute values longer than 300 characters and data: addresses are cut short or described instead. Values starting with @ are computed by the browser: @box is the viewport box (usable directly as the x, y of browser_click / browser_move), @natural is the natural size of an image (1×1 or 0×0 is usually a placeholder), @src is the address actually in effect. Script bodies, style bodies, the inside of svg and template content only get a length note, comments are dropped, and iframe content is not followed. Does not affect the comparison baseline of snapshots.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
@@ -42,11 +42,13 @@ export function registerInspectTools(
         selector: {
           type: "string",
           maxLength: 500,
-          description: "可选：CSS 选择器，如 img、a[download]（与 ref 二选一）",
+          description:
+            "Optional: a CSS selector, e.g. img, a[download] (either this or ref)",
         },
         ref: {
           type: "string",
-          description: "可选：看这个元素的子树（最近一次快照里的编号，如 e12）",
+          description:
+            "Optional: look at the subtree of this element (an id from the most recent snapshot, e.g. e12)",
         },
       },
       required: ["pageId"],
@@ -60,12 +62,12 @@ export function registerInspectTools(
       const pageId = pageIdArg(p.pageId);
       const raw = p.selector === undefined ? null : p.selector;
       if (raw !== null && (typeof raw !== "string" || raw.trim() === ""))
-        throw new Error("selector 必须是非空的 CSS 选择器字符串");
+        throw new Error("selector must be a non-empty CSS selector string");
       const selector: string | null = raw;
       const ref = p.ref === undefined ? null : refArg(p.ref);
       if (selector !== null && ref !== null)
         throw new Error(
-          "selector 与 ref 只能给一个：要查一类元素给 selector，要看某个快照元素的子树给 ref",
+          "Only one of selector and ref can be given: give selector to look for a class of elements, ref to look at the subtree of a snapshot element",
         );
       const target: DomTarget =
         selector !== null ? { selector } : ref !== null ? { ref } : null;
@@ -73,7 +75,7 @@ export function registerInspectTools(
         const handle = await deps.registry.use(pageId, sessionId, "observe");
         const capture = await handle.dom(target);
         const view = renderDom(capture, {
-          title: (await handle.title()) || "（无标题）",
+          title: (await handle.title()) || "(untitled)",
           url: handle.url(),
           target,
         });
@@ -92,7 +94,7 @@ export function registerInspectTools(
   pi.registerTool({
     name: "browser_network",
     label: "页面网络请求",
-    description: `看这个页面发出过哪些网络请求（只读观察，不发送也不修改请求）。用来看滚动 / 点击之后页面又加载了什么（懒加载的图片、媒体、接口）、哪些请求失败了或返回 4xx / 5xx、页面背后调的是哪个接口。每页只留最近 500 条，按开始时间升序，每条带编号。可按 type（xhr / fetch / image / media / document / script / stylesheet / font / websocket / other）、url（子串）、failed（只看失败与 4xx / 5xx）、after（上次结果头里的 last id，只看更新的请求）过滤；给 id 看单条详情（完整的请求头与响应头），给 id 与 body（request / response）取请求体或响应体（文本内联预览，超长与二进制存成附件）。内容多时全文存成本会话的附件。${UNTRUSTED}`,
+    description: `See which network requests this page has issued (read-only observation; no request is sent or modified). Use it to see what the page loaded after scrolling / clicking (lazy images, media, API calls), which requests failed or returned 4xx / 5xx, and which API the page talks to behind the scenes. Only the latest 500 requests per page are kept, in ascending start order, each with an id. Filter by type (xhr / fetch / image / media / document / script / stylesheet / font / websocket / other), url (substring), failed (only failures and 4xx / 5xx), and after (the last id from the previous result header, only newer requests); give id for the details of one request (full request and response headers), or id plus body (request / response) to fetch the request or response body (text is previewed inline, oversized and binary bodies are saved as attachments). When there is a lot of content the full text is saved to the attachments of this session.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
@@ -100,31 +102,36 @@ export function registerInspectTools(
         type: {
           type: "string",
           description:
-            "可选：只看这种资源类型，如 xhr、fetch、image、media、document、script、stylesheet、font、websocket、other",
+            "Optional: only this resource type, e.g. xhr, fetch, image, media, document, script, stylesheet, font, websocket, other",
         },
         url: {
           type: "string",
           maxLength: 300,
-          description: "可选：只看地址里包含这段文字的请求（不分大小写）",
+          description:
+            "Optional: only requests whose address contains this text (case-insensitive)",
         },
         failed: {
           type: "boolean",
-          description: "true 时只看失败的与返回 4xx / 5xx 的请求",
+          description:
+            "true keeps only failed requests and those returning 4xx / 5xx",
         },
         after: {
           type: "integer",
           minimum: 0,
-          description: "可选：只看编号大于它的请求（传上次结果头里的 last id）",
+          description:
+            "Optional: only requests with a greater id (pass the last id from the previous result header)",
         },
         id: {
           type: "integer",
           minimum: 1,
-          description: "可选：看这一条请求的详情（给了它就忽略其余过滤）",
+          description:
+            "Optional: the details of this request (the other filters are ignored)",
         },
         body: {
           type: "string",
           enum: ["request", "response"],
-          description: "可选：取这一条请求的请求体或响应体（要与 id 一起给）",
+          description:
+            "Optional: fetch the request or response body of this request (give it together with id)",
         },
       },
       required: ["pageId"],
@@ -142,24 +149,26 @@ export function registerInspectTools(
       const pageId = pageIdArg(p.pageId);
       if (p.body !== undefined && p.body !== "request" && p.body !== "response")
         throw new Error(
-          "body 只能是 request 或 response：要取请求体给 request，要取响应体给 response",
+          "body must be request or response: give request for the request body, response for the response body",
         );
       const which: "request" | "response" | undefined =
         p.body === undefined ? undefined : p.body;
       const id = intArg(p.id, "id", 1);
       if (which !== undefined && id === undefined)
-        throw new Error("body 要和 id 一起给：先用列表找到请求编号");
+        throw new Error(
+          "body must be given together with id: find the request id in the list first",
+        );
       const type =
         p.type === undefined
           ? undefined
-          : stringArg(p.type, "type", "如 xhr、image、document");
+          : stringArg(p.type, "type", "e.g. xhr, image, document");
       const url =
         p.url === undefined
           ? undefined
-          : stringArg(p.url, "url", "要匹配的地址片段，如 api");
+          : stringArg(p.url, "url", "an address fragment to match, e.g. api");
       if (p.failed !== undefined && typeof p.failed !== "boolean")
         throw new Error(
-          "failed 必须是布尔值：true 只看失败的与返回 4xx / 5xx 的请求",
+          "failed must be a boolean: true keeps only failed requests and those returning 4xx / 5xx",
         );
       const failed = p.failed === true ? true : undefined;
       const after = intArg(p.after, "after", 0);
@@ -174,14 +183,14 @@ export function registerInspectTools(
         const handle = await deps.registry.use(pageId, sessionId, "observe", {
           allowDialog: true,
         });
-        const title = (await handle.title()) || "（无标题）";
+        const title = (await handle.title()) || "(untitled)";
         const where = { title, url: handle.url() };
         if (id !== undefined) {
           if (which !== undefined) {
             const content = await handle.networkBody(id, which);
             if (content === null)
               throw new Error(
-                `没有编号为 ${id} 的请求：它可能已被挤出缓冲（每页只留最近 500 条）`,
+                `There is no request with id ${id}: it may have been pushed out of the buffer (only the latest 500 per page are kept)`,
               );
             if (!content.ok) throw new Error(content.reason);
             const info = await presentBody(deps, sessionId, {
@@ -196,7 +205,7 @@ export function registerInspectTools(
           const detail = await handle.networkDetail(id);
           if (detail === null)
             throw new Error(
-              `没有编号为 ${id} 的请求：它可能已被挤出缓冲（每页只留最近 500 条）`,
+              `There is no request with id ${id}: it may have been pushed out of the buffer (only the latest 500 per page are kept)`,
             );
           return text(renderRequest(detail, where));
         }

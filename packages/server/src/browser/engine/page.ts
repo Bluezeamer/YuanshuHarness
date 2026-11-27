@@ -62,8 +62,10 @@ const GOTO_DOWNLOAD_POLL_MS = 20;
 // 整页截图的高度上限：只防极端页面，超出的部分不截。
 const FULLPAGE_MAX_HEIGHT = 30_000;
 const BLANK = "about:blank";
-const NO_MOUSE = "还没有鼠标位置：先用 browser_move 移动鼠标，或者给 ref、坐标";
-const NO_DRAG_POS = "拖动的起点或终点不在视口内，先滚动到位";
+const NO_MOUSE =
+  "No mouse position yet: move the mouse with browser_move first, or give ref or coordinates";
+const NO_DRAG_POS =
+  "The start or end of the drag is outside the viewport; scroll it into place first";
 // 动作被对话框打断时的兜底滚动静止位置（页面卡死，读不到真位置）。
 const ZERO_SCROLL: ScrollPos = {
   x: 0,
@@ -179,24 +181,27 @@ const OPTION_LIST_MAX = 30;
 function optionText(options: SelectOptionInfo[]): string {
   const shown = options
     .slice(0, OPTION_LIST_MAX)
-    .map((o) => (o.label === "" ? "（空）" : o.label));
-  const head = shown.join("、");
+    .map((o) => (o.label === "" ? "(empty)" : o.label));
+  const head = shown.join(", ");
   return options.length > OPTION_LIST_MAX
-    ? `${head}…等共 ${options.length} 个`
+    ? `${head}...and ${options.length} in total`
     : head;
 }
 
 // 导航失败的原因翻成人话。
 export function explain(err: unknown): string {
   const m = err instanceof Error ? err.message : String(err);
-  if (m.includes("ERR_NAME_NOT_RESOLVED")) return "无法解析域名";
-  if (m.includes("ERR_CONNECTION_REFUSED")) return "连接被拒绝";
-  if (m.includes("ERR_CERT")) return "证书不受信任";
-  if (m.includes("ERR_UNSAFE_PORT")) return "该端口不允许浏览器访问";
+  if (m.includes("ERR_NAME_NOT_RESOLVED"))
+    return "The domain cannot be resolved";
+  if (m.includes("ERR_CONNECTION_REFUSED")) return "The connection was refused";
+  if (m.includes("ERR_CERT")) return "The certificate is not trusted";
+  if (m.includes("ERR_UNSAFE_PORT"))
+    return "The browser is not allowed to access this port";
   // 出站代理拒绝 HTTPS（CONNECT）时浏览器只报隧道失败，读不到拒绝原因
   if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY_CONNECTION_FAILED/.test(m))
-    return "代理没能连上目标：内网、回环等地址默认不允许访问（本机 DNS 把域名解析成保留网段地址时也会这样），也可能是目标不可达";
-  if (/timeout/i.test(m)) return `加载超时（${GOTO_TIMEOUT_MS / 1000} 秒）`;
+    return "The proxy could not reach the target: intranet, loopback and similar addresses are blocked by default (the same happens when the local DNS resolves a domain to a reserved-range address), or the target is unreachable";
+  if (/timeout/i.test(m))
+    return `Load timed out (${GOTO_TIMEOUT_MS / 1000} seconds)`;
   return firstLine(m);
 }
 
@@ -211,7 +216,7 @@ function firstLine(m: string): string {
 
 const actionError = (what: string) => (err: unknown) =>
   new Error(
-    `${what}失败：${firstLine(err instanceof Error ? err.message : String(err))}`,
+    `${what} failed: ${firstLine(err instanceof Error ? err.message : String(err))}`,
   );
 
 /** 下拉框要选的选项：多选按换行拆成多项，每项先按 label 再按 value 精确匹配。 */
@@ -231,9 +236,12 @@ async function selectOption(
     // 没匹配上时不能调 selectOption：它会一直等到超时。
     if (hit === undefined)
       throw new Error(
-        `下拉框 ${ref} 里没有匹配「${want}」的选项。可选：${optionText(select.options)}`,
+        `The dropdown ${ref} has no option matching "${want}". Available: ${optionText(select.options)}`,
       );
-    if (hit.disabled) throw new Error(`选项「${want}」被禁用，选不了`);
+    if (hit.disabled)
+      throw new Error(
+        `The option "${want}" is disabled and cannot be selected`,
+      );
     values.push(hit.value);
     labels.push(hit.label);
   }
@@ -255,12 +263,16 @@ function explainFileError(err: unknown): Error {
   const msg = firstLine(err instanceof Error ? err.message : String(err));
   // Playwright 在两个路径上的报错原文相同：只收一个文件的入口拿到多个文件。
   if (msg.includes("Non-multiple file input can only accept single file"))
-    return new Error("这个上传入口只接受一个文件");
+    return new Error("This upload entry accepts only one file");
   if (msg.includes("larger than 50Mb"))
-    return new Error("文件合计超过 50 MB，浏览器一次接收不了");
+    return new Error(
+      "The files add up to more than 50 MB, the browser cannot take them at once",
+    );
   if (msg.includes('waiting for event "filechooser"'))
-    return new Error("点击后没有出现文件选择框，这个元素可能不是上传入口");
-  return actionError("上传")(err);
+    return new Error(
+      "No file chooser appeared after the click; this element is probably not an upload entry",
+    );
+  return actionError("upload")(err);
 }
 
 const LEVEL: Record<string, ConsoleEntry["level"]> = {
@@ -347,7 +359,7 @@ export function wrapPage(
       ts: Date.now(),
       kind: "request-failed",
       level: "error",
-      text: req.failure()?.errorText ?? "请求失败",
+      text: req.failure()?.errorText ?? "Request failed",
       url: redactUrl(req.url()),
     });
     // 主框架的导航请求失败也要把加载状态收回来，否则界面一直转圈。
@@ -442,9 +454,9 @@ export function wrapPage(
       .scrollIntoViewIfNeeded({ timeout: ACTION_TIMEOUT_MS })
       .then(() => locator.boundingBox())
       .catch((err) => {
-        throw actionError("定位")(err);
+        throw actionError("locating the element")(err);
       });
-    if (!box) throw new Error("该元素不可见，没有位置");
+    if (!box) throw new Error("The element is not visible and has no position");
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
 
@@ -495,7 +507,7 @@ export function wrapPage(
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             if (!msg.includes("Download is starting"))
-              throw new Error(`打开失败：${explain(err)}`);
+              throw new Error(`Open failed: ${explain(err)}`);
             // 等 download 事件派发完再返回：实测它总比 page.goto 抛错晚 1–7ms。
             // 没有人订阅时事件处理里当场就取消并置位，这里不会白等。
             const deadline = Date.now() + GOTO_DOWNLOAD_WAIT_MS;
@@ -517,7 +529,7 @@ export function wrapPage(
         if (h.currentIndex <= 0 || h.entries[h.currentIndex - 1]?.url === BLANK)
           return false;
         await page.goBack({ timeout: GOTO_TIMEOUT_MS }).catch((err) => {
-          throw new Error(`后退失败：${explain(err)}`);
+          throw new Error(`Going back failed: ${explain(err)}`);
         });
         await settle();
         return true;
@@ -528,7 +540,7 @@ export function wrapPage(
         const h = await history();
         if (h.currentIndex >= h.entries.length - 1) return false;
         await page.goForward({ timeout: GOTO_TIMEOUT_MS }).catch((err) => {
-          throw new Error(`前进失败：${explain(err)}`);
+          throw new Error(`Going forward failed: ${explain(err)}`);
         });
         await settle();
         return true;
@@ -537,7 +549,7 @@ export function wrapPage(
     async reload() {
       await dialogs.interrupted(async () => {
         await page.reload({ timeout: GOTO_TIMEOUT_MS }).catch((err) => {
-          throw new Error(`刷新失败：${explain(err)}`);
+          throw new Error(`Reload failed: ${explain(err)}`);
         });
         await settle();
       }, undefined);
@@ -572,7 +584,7 @@ export function wrapPage(
       dialogs.interrupted(() => runScript(page, script, ref), {
         kind: "threw",
         message:
-          "页面弹出了对话框，脚本被挂起：先用 browser_dialog 回答，脚本会在回答后继续运行（它的返回值不会再交给你）",
+          "The page showed a dialog and the script is suspended: answer it with browser_dialog first; the script then continues running (its return value will not be given to you anymore)",
       }),
     cookies: (scope) => readCookies(ctx, page, scope),
     setCookie: (cookie) => writeCookie(ctx, page, cookie),
@@ -601,7 +613,7 @@ export function wrapPage(
                 .locator(`aria-ref=${args.to}`)
                 .scrollIntoViewIfNeeded({ timeout: ACTION_TIMEOUT_MS })
                 .catch((err) => {
-                  throw actionError("滚动")(err);
+                  throw actionError("scroll")(err);
                 });
             } else {
               const at = args.at
@@ -669,7 +681,7 @@ export function wrapPage(
           .locator(`aria-ref=${ref}`)
           .click({ timeout: ACTION_TIMEOUT_MS, ...clickOpts(opts) })
           .catch((err) => {
-            throw actionError("点击")(err);
+            throw actionError("click")(err);
           });
         mouse = at;
         await settle();
@@ -680,7 +692,7 @@ export function wrapPage(
         const at = pos ?? mouse;
         if (at === null) throw new Error(NO_MOUSE);
         await page.mouse.click(at.x, at.y, clickOpts(opts)).catch((err) => {
-          throw actionError("点击")(err);
+          throw actionError("click")(err);
         });
         mouse = at;
         await settle();
@@ -711,7 +723,7 @@ export function wrapPage(
                 await locator.fill(text, { timeout: ACTION_TIMEOUT_MS });
               }
             } catch (err) {
-              throw actionError("输入")(err);
+              throw actionError("type")(err);
             }
           }
         }
@@ -723,7 +735,7 @@ export function wrapPage(
     async press(key) {
       await dialogs.interrupted(async () => {
         await page.keyboard.press(key).catch((err) => {
-          throw actionError("按键")(err);
+          throw actionError("key press")(err);
         });
         await settle();
       }, undefined);
@@ -757,7 +769,7 @@ export function wrapPage(
         });
         return Buffer.from(png);
       } catch (err) {
-        throw actionError("元素截图")(err);
+        throw actionError("element screenshot")(err);
       }
     },
     async screenshotRect(rect) {
@@ -781,7 +793,7 @@ export function wrapPage(
         const locator = page.locator(`aria-ref=${ref}`);
         // 判断在浏览器里做（与 collectImages 一样是自包含函数），不在 Node 侧看标签。
         const input = await locator.evaluate(isFileInput).catch((err) => {
-          throw actionError("上传")(err);
+          throw actionError("upload")(err);
         });
         try {
           if (input) {

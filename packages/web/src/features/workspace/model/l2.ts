@@ -162,6 +162,7 @@ export interface TabInit {
   path?: string;
   canvas?: string;
   page?: string;
+  app?: string;
   termId?: string;
   /** preview 标签的 diff 形态（轮末改动卡片 / git 面板 / 团队块打开；turn 为 null 且无 team 表示工作区） */
   diff?: { turn: number | null; path: string; team?: true };
@@ -188,6 +189,7 @@ export function newTab(ctx: Ctx, type: TabType, init: TabInit = {}): Tab {
     if (type === "canvas" && init.canvas !== undefined)
       tab.canvas = init.canvas;
     if (type === "web" && init.page !== undefined) tab.page = init.page;
+    if (type === "app" && init.app !== undefined) tab.app = init.app;
     // 轮末 diff 要知道是哪个会话的哪一轮
     if (type === "preview" && init.sid !== undefined) tab.sid = init.sid;
     if (type === "term" && init.termId !== undefined) tab.termId = init.termId;
@@ -744,6 +746,24 @@ export function revealBrowser(
     ctx,
   );
   return split.ok ? ok({ ...split.value, focus: win.focus }) : split;
+}
+
+/**
+ * 用户要在工作区里看某个应用（应用页的「在工作区里打开」）：已有这个应用的标签就切过去；
+ * 没有就在焦点窗格右侧新开窗格，让它和对话并排。焦点跟过去。
+ */
+export function openApp(win: Window, name: string, ctx: Ctx): Result<Window> {
+  const hit = panesOf(win)
+    .flatMap((p) => p.tabs.map((tab) => ({ pane: p, tab })))
+    .find((h) => h.tab.type === "app" && h.tab.app === name);
+  if (hit) return activateTab(win, hit.pane.pid, hit.tab.id);
+  return splitPane(
+    win,
+    win.focus,
+    "right",
+    newTab(ctx, "app", { app: name }),
+    ctx,
+  );
 }
 
 /**

@@ -1,18 +1,19 @@
 // 位置解析的唯一实现的单测：host 与 path 分开，表驱动覆盖全部规则
-// （不写 / 裸主机 / host:目录名 × path 缺省 / 相对 / 绝对 / ~、主机别名与大小写、子代理场景、附件区、错误原文、安全网）。
+// （不写 / 裸主机 / host:目录名 × path 缺省 / 相对 / 绝对 / ~、主机别名与大小写、子代理场景、ys（含附件区）、错误原文、安全网）。
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import type { ExecEnv } from "../env/types.js";
 import { VirtualEnv } from "../env/virtual.js";
+import { YsEnv } from "../env/ys-env.js";
 import type { Directory } from "../store/directories.js";
 import {
-  ATTACHMENT_ENV_ID,
   COLLAB_ENV_ID,
   LOCAL_ENV_ID,
+  YS_ENV_ID,
 } from "../store/environments.js";
-import { createAddressBook, hostLabel } from "./address.js";
+import { attachmentHint, createAddressBook, hostLabel } from "./address.js";
 
 const root = mkdtempSync(path.join(tmpdir(), "yuanshu-address-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -27,8 +28,11 @@ const stub = (id: string, kind: "local" | "ssh"): ExecEnv =>
 
 const local = stub(LOCAL_ENV_ID, "local");
 const dev1 = stub("e1", "ssh");
-const attachRoot = path.join(root, "attachments", "s1");
-const virtual = new VirtualEnv(attachRoot);
+const ys = new YsEnv({
+  packageDir: path.join(root, "pkg"),
+  home: path.join(root, "home"),
+  attachmentsDir: path.join(root, "attachments"),
+});
 const collabRoot = path.join(root, "collab");
 const collabEnv = new VirtualEnv(collabRoot, COLLAB_ENV_ID);
 
@@ -49,7 +53,7 @@ function book(o: {
   const envs: Record<string, ExecEnv | undefined> = {
     [LOCAL_ENV_ID]: local,
     e1: dev1,
-    [ATTACHMENT_ENV_ID]: virtual,
+    [YS_ENV_ID]: ys,
     [COLLAB_ENV_ID]: collabEnv,
     ...o.envs,
   };
@@ -64,6 +68,8 @@ function book(o: {
     },
     envOf: (d) => envs[d.environmentId] ?? null,
     connectionName: (id) => (id === "e1" ? "dev1" : undefined),
+    // 本会话附件区的属主
+    attachmentOwner: () => "s1",
   });
 }
 
@@ -73,7 +79,7 @@ const TRAIN = dir("d3", "train", "/data/train", "e1");
 const LOGS = dir("d4", "logs", "/var/log/app", "e1");
 const COLLAB_ROOT = path.join(collabRoot, "r1");
 const COLLAB = dir("c1", "collab", COLLAB_ROOT, COLLAB_ENV_ID);
-const ATT = dir("a1", "attachment", attachRoot, ATTACHMENT_ENV_ID);
+const YS = dir("y1", "ys", "/", YS_ENV_ID);
 
 describe("locate：不写 host", () => {
   const b = book({ directories: [PROJ, DOCS, TRAIN], currentId: "d1" });
@@ -217,21 +223,18 @@ describe("locate：主目录在 ssh 主机上", () => {
 describe("locate：子代理（目录子集在别的机器上）", () => {
   // 派发它的会话主目录在本机；子代理只拿到 dev1 上的一个目录。
   const b = book({
-    directories: [
-      TRAIN,
-      dir("a1", "attachment", attachRoot, ATTACHMENT_ENV_ID),
-    ],
+    directories: [TRAIN, YS],
     primaryEnvId: LOCAL_ENV_ID,
     currentId: "d3",
   });
 
-  test("hosts() 只有 dev1 与 attachment；dev1 的标签就是 dev1，不是 local", () => {
-    expect(b.hosts().map((h) => h.label)).toEqual(["dev1", "attachment"]);
+  test("hosts() 只有 dev1 与 ys；dev1 的标签就是 dev1，不是 local", () => {
+    expect(b.hosts().map((h) => h.label)).toEqual(["dev1", "ys"]);
     expect(b.refOf(TRAIN)).toBe("dev1:train");
   });
   test("local 不在它的目录里：未知主机；不写 host 与写 dev1 / dev1:train 都行", async () => {
     await expect(b.locate("local", "/data/x")).rejects.toThrow(
-      'Unknown host "local". Hosts in this session: dev1, attachment.',
+      'Unknown host "local". Hosts in this session: dev1, ys.',
     );
     expect((await b.locate(undefined, "x")).path).toBe("/data/train/x");
     expect((await b.locate("dev1", "/data/x")).path).toBe("/data/x");
@@ -242,55 +245,69 @@ describe("locate：子代理（目录子集在别的机器上）", () => {
   });
 });
 
-describe("locate：附件区（虚拟主机 attachment）", () => {
-  const b = book({ directories: [PROJ, ATT], currentId: "d1" });
+describe("locate：ys（虚拟主机，含附件区）", () => {
+  const b = book({ directories: [PROJ, YS], currentId: "d1" });
 
-  test("以附件区根为 /，展示形式不暴露真实路径", async () => {
-    const at = await b.locate("attachment", "/2026-11-16/ab12cd34-x.png");
-    expect(at.env).toBe(virtual);
-    expect(at.path).toBe(path.join(attachRoot, "2026-11-16", "ab12cd34-x.png"));
-    expect(at.shown).toBe("attachment:/2026-11-16/ab12cd34-x.png");
+  test("以 ys 的根为 /，展示形式不暴露真实路径", async () => {
+    const at = await b.locate("ys", "/skills/pdf/SKILL.md");
+    expect(at.env).toBe(ys);
+    expect(at.path).toBe("/skills/pdf/SKILL.md");
+    expect(at.shown).toBe("ys:/skills/pdf/SKILL.md");
+  });
+
+  test("/attachments 在环境里带上本会话的属主，对外展示去掉它", async () => {
+    const at = await b.locate("ys", "/attachments/2026-11-16/ab12cd34-x.png");
+    expect(at.path).toBe("/attachments/s1/2026-11-16/ab12cd34-x.png");
+    expect(at.shown).toBe("ys:/attachments/2026-11-16/ab12cd34-x.png");
+    expect((await b.locate("ys", "/attachments")).path).toBe("/attachments/s1");
+    // 别的属主写不进来：写出来的名字被当成本属主下的一层目录
+    expect((await b.locate("ys", "/attachments/s2/a.png")).path).toBe(
+      "/attachments/s1/s2/a.png",
+    );
+    // 名字长得像 /attachments 的别的路径不改写
+    expect((await b.locate("ys", "/attachments-x/a")).path).toBe(
+      "/attachments-x/a",
+    );
   });
 
   test("~ 等价于 /", async () => {
-    expect((await b.locate("attachment", "~/x.png")).path).toBe(
-      path.join(attachRoot, "x.png"),
-    );
-    expect((await b.locate("attachment", "~")).path).toBe(attachRoot);
+    expect((await b.locate("ys", "~/x.png")).path).toBe("/x.png");
+    expect((await b.locate("ys", "~")).path).toBe("/");
   });
 
   test("相对路径与缺省 path 拒绝", async () => {
-    await expect(b.locate("attachment", "p")).rejects.toThrow(
-      "A relative path on the attachment host is not accepted. Write an absolute path: /p.",
+    await expect(b.locate("ys", "p")).rejects.toThrow(
+      "A relative path on the ys host is not accepted. Write an absolute path: /p.",
     );
-    await expect(b.locate("attachment", undefined)).rejects.toThrow(
-      "The attachment host needs a path: write an absolute path such as /2026-11-16/ab12cd34-chart.png.",
+    await expect(b.locate("ys", undefined)).rejects.toThrow(
+      "The ys host needs a path: write an absolute path such as /skills/<name>/SKILL.md or /attachments/2026-11-16/ab12cd34-chart.png.",
     );
   });
 
   test("带目录名拒绝", async () => {
-    await expect(b.locate("attachment:x", "/a")).rejects.toThrow(
-      'The attachment host is not a directory. Address its files with host="attachment" and an absolute path, e.g. /2026-11-16/ab12cd34-chart.png.',
+    await expect(b.locate("ys:x", "/a")).rejects.toThrow(
+      'The ys host is not a directory. Address its files with host="ys" and an absolute path, e.g. /skills/<name>/SKILL.md or /attachments/2026-11-16/ab12cd34-chart.png.',
     );
   });
 
-  test("越界（..）直接拒绝", async () => {
-    await expect(b.locate("attachment", "/../x")).rejects.toThrow(
-      "Paths on the attachment host must stay inside it: attachment:/../x.",
+  test("`..` 在虚拟根处被截住，越不出 ys", async () => {
+    expect((await b.locate("ys", "/../x")).path).toBe("/x");
+    expect((await b.locate("ys", "/skills/../../docs/a.md")).path).toBe(
+      "/docs/a.md",
     );
   });
 
-  test("附件区出现在主机清单最后，不是目录引用", () => {
-    expect(b.hosts().map((h) => h.label)).toEqual(["local", "attachment"]);
-    expect(b.labelOf(ATTACHMENT_ENV_ID)).toBe("attachment");
-    expect(() => b.directory("attachment:x")).toThrow(
-      "The attachment host is not a directory.",
+  test("ys 出现在主机清单最后，不是目录引用", () => {
+    expect(b.hosts().map((h) => h.label)).toEqual(["local", "ys"]);
+    expect(b.labelOf(YS_ENV_ID)).toBe("ys");
+    expect(() => b.directory("ys:x")).toThrow(
+      "The ys host is not a directory.",
     );
   });
 });
 
 describe("locate：协作区（虚拟主机 collab）", () => {
-  const b = book({ directories: [PROJ, TRAIN, COLLAB, ATT], currentId: "d1" });
+  const b = book({ directories: [PROJ, TRAIN, COLLAB, YS], currentId: "d1" });
 
   test("以这棵树的根为 /，展示形式不暴露真实路径", async () => {
     const at = await b.locate("collab", "/c1/report.md");
@@ -328,12 +345,12 @@ describe("locate：协作区（虚拟主机 collab）", () => {
     );
   });
 
-  test("两个虚拟主机都在最后，collab 在 attachment 之前；路径里带主机名的安全网也认得 collab", async () => {
+  test("两个虚拟主机都在最后，collab 在 ys 之前；路径里带主机名的安全网也认得 collab", async () => {
     expect(b.hosts().map((h) => h.label)).toEqual([
       "local",
       "dev1",
       "collab",
-      "attachment",
+      "ys",
     ]);
     expect(b.labelOf(COLLAB_ENV_ID)).toBe("collab");
     await expect(b.locate(undefined, "collab:/board.md")).rejects.toThrow(
@@ -387,15 +404,15 @@ describe("locate：安全网（路径里带已知主机名）", () => {
     await expect(b.locate("local", "dev1:/data/x")).rejects.toThrow(why);
   });
 
-  test("大小写原样回显；server 与 attachment 也是已知主机名", async () => {
+  test("大小写原样回显；server 与 ys 也是已知主机名", async () => {
     await expect(b.locate(undefined, "DEV1:/x")).rejects.toThrow(
       'The path "DEV1:/x" starts with a host name. Put the host in the host parameter: host="DEV1", path="/x".',
     );
     await expect(b.locate(undefined, "server:/x")).rejects.toThrow(
       'host="server", path="/x"',
     );
-    await expect(b.locate(undefined, "attachment:/x")).rejects.toThrow(
-      'host="attachment", path="/x"',
+    await expect(b.locate(undefined, "ys:/x")).rejects.toThrow(
+      'host="ys", path="/x"',
     );
   });
 
@@ -476,10 +493,27 @@ describe("hostLabel：一份规则", () => {
       hostLabel("e9", { primaryEnvId: LOCAL_ENV_ID, connectionName: name }),
     ).toBe("e9");
     expect(
-      hostLabel(ATTACHMENT_ENV_ID, {
+      hostLabel(YS_ENV_ID, {
         primaryEnvId: LOCAL_ENV_ID,
         connectionName: name,
       }),
-    ).toBe("attachment");
+    ).toBe("ys");
+  });
+});
+
+describe("attachmentHint", () => {
+  test("只在非 ys 主机上、路径带附件形状（日期目录加八位 hex 前缀）时给提示", () => {
+    const tail = "2026-11-16/ab12cd34-report.pdf";
+    expect(
+      attachmentHint({ host: "local", path: `/home/me/${tail}` }),
+    ).toContain(`host="ys", path="/attachments/${tail}"`);
+    // 已经在 ys 上：路径对而文件不在，再叫它换主机只会误导
+    expect(
+      attachmentHint({ host: "ys", path: `/attachments/${tail}` }),
+    ).toBeNull();
+    // 没有 hex 前缀的普通日期目录不算
+    expect(
+      attachmentHint({ host: "local", path: "/home/me/2026-11-16/report.pdf" }),
+    ).toBeNull();
   });
 });

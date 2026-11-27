@@ -7,6 +7,7 @@ import {
   type MessageAttachment,
   type NoticeBody,
   parseAttachments,
+  type ScheduleNotice,
 } from "../../../api";
 
 // 会话流的纯 reducer：快照整体替换，其余帧按增量套用。
@@ -314,6 +315,24 @@ function parseGoalNotice(v: unknown): GoalNotice | null {
       ? { files: d.files.filter((f): f is string => typeof f === "string") }
       : {}),
     ...(reason ? { reason } : {}),
+  };
+}
+
+// 形状不对的唤醒卡片丢弃
+function parseScheduleNotice(v: unknown): ScheduleNotice | null {
+  const d = obj(v);
+  if (
+    !d ||
+    typeof d.taskId !== "string" ||
+    typeof d.taskName !== "string" ||
+    typeof d.dueAt !== "string"
+  )
+    return null;
+  return {
+    taskId: d.taskId,
+    taskName: d.taskName,
+    dueAt: d.dueAt,
+    prompt: typeof d.prompt === "string" ? d.prompt : "",
   };
 }
 
@@ -679,6 +698,15 @@ export function reduce(s: ConvState, f: Frame): ConvState {
         const goal = parseGoalNotice(d.goal);
         return goal
           ? { ...s, notices: [...s.notices, { kind: "goal", at, ts, goal }] }
+          : s;
+      }
+      if (d.kind === "schedule") {
+        const schedule = parseScheduleNotice(d.schedule);
+        return schedule
+          ? {
+              ...s,
+              notices: [...s.notices, { kind: "schedule", at, ts, schedule }],
+            }
           : s;
       }
       const job = parseJob(d.job);

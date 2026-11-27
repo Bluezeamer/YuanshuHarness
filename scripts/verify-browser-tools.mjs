@@ -462,7 +462,7 @@ try {
     });
     check(
       "scroll：to 与 direction 同给报错",
-      /只给一个/.test(String(bad)),
+      /Give exactly one of to and direction/.test(String(bad)),
       String(bad),
     );
   }
@@ -578,7 +578,7 @@ try {
     const none = await fails("browser_nav", { pageId, action: "back" });
     check(
       "没有上一页时后退报错",
-      /没有上一页/.test(String(none)),
+      /There is no previous page/.test(String(none)),
       String(none),
     );
     const link = refOf(text, "link", "去页 B");
@@ -636,7 +636,8 @@ try {
     const raw = (await run("browser_snapshot", { pageId, raw: true })).text;
     check(
       "snapshot raw：给原始快照，带 ref",
-      raw.startsWith("（原始快照，未压缩）") && /\[ref=e\d+\]/.test(raw),
+      raw.startsWith("(raw snapshot, uncompressed)") &&
+        /\[ref=e\d+\]/.test(raw),
     );
   }
 
@@ -702,7 +703,7 @@ try {
     );
     check(
       "视口截图：说明写了坐标系与可直接用于 x、y",
-      vp.text.includes("1280×800") && vp.text.includes("可直接用于"),
+      vp.text.includes("1280×800") && vp.text.includes("can be used directly"),
     );
     const full = await run("browser_screenshot", { pageId, fullPage: true });
     const fimg = full.content.find((c) => c.type === "image");
@@ -714,7 +715,8 @@ try {
     );
     check(
       "整页截图：说明写了「不能用于点击」与原图尺寸",
-      full.text.includes("不能用于点击") && /原图 1280×\d+/.test(full.text),
+      full.text.includes("cannot be used for clicking") &&
+        /original 1280×\d+/.test(full.text),
       full.text.slice(0, 200),
     );
     const snap = (await run("browser_snapshot", { pageId })).text;
@@ -727,7 +729,10 @@ try {
         Buffer.from(eimg.data, "base64").subarray(1, 4).toString() === "PNG",
       String(eimg?.mimeType),
     );
-    check("元素截图：说明写了不是视口截图", el.text.includes("这不是视口截图"));
+    check(
+      "元素截图：说明写了不是视口截图",
+      el.text.includes("this is not a viewport screenshot"),
+    );
     const before = saved.length;
     const noRead = await run("browser_screenshot", { pageId, read: false });
     check(
@@ -742,7 +747,7 @@ try {
     });
     check(
       "ref 与 fullPage 同给报错",
-      /只能给一个/.test(String(both)),
+      /Only one of ref, fullPage and a region/.test(String(both)),
       String(both),
     );
 
@@ -769,8 +774,9 @@ try {
     );
     check(
       "区域截图：说明写了视口坐标与偏移",
-      region.text.includes("视口坐标 (100,100)–(339,219)") &&
-        region.text.includes("加上 (100,100)"),
+      region.text.includes(
+        "crop of viewport coordinates (100,100)-(339,219)",
+      ) && region.text.includes("plus (100,100) is its viewport coordinate"),
       region.text.slice(0, 200),
     );
     const partial = await fails("browser_screenshot", {
@@ -780,7 +786,7 @@ try {
     });
     check(
       "区域缺角报错",
-      /同时给 fromX/.test(String(partial)),
+      /A region needs all of fromX/.test(String(partial)),
       String(partial),
     );
     const mixed = await fails("browser_screenshot", {
@@ -793,7 +799,7 @@ try {
     });
     check(
       "区域与 fullPage 同给报错",
-      /只能给一个/.test(String(mixed)),
+      /Only one of ref, fullPage and a region/.test(String(mixed)),
       String(mixed),
     );
   }
@@ -802,7 +808,7 @@ try {
   {
     const { pageId } = await open("/nav-a");
     const r = (await run("browser_show", { pageId, note: "看看这个" })).text;
-    check("show：送达 1 个界面", r.includes("1 个在线界面"), r);
+    check("show：送达 1 个界面", r.includes("1 online UIs"), r);
     check(
       "show：订阅者收到页面信息与说明",
       shown.at(-1)?.pageId === pageId &&
@@ -814,7 +820,7 @@ try {
     const none = (await run("browser_show", { pageId })).text;
     check(
       "show：没有在线界面时如实说没送达",
-      none.includes("没有在线的界面"),
+      none.includes("There is no online UI"),
       none,
     );
 
@@ -921,7 +927,7 @@ try {
     const syntax = await fails("browser_dom", { pageId, selector: "div[" });
     check(
       "dom：选择器语法错误说人话",
-      syntax?.includes("选择器无法解析"),
+      syntax?.includes("The selector cannot be parsed"),
       syntax ?? "没报错",
     );
     const both = await fails("browser_dom", {
@@ -931,7 +937,7 @@ try {
     });
     check(
       "dom：selector 与 ref 只能给一个",
-      both?.includes("只能给一个"),
+      both?.includes("Only one of selector and ref"),
       both ?? "没报错",
     );
 
@@ -1015,7 +1021,7 @@ try {
     });
     check(
       "network 请求体：GET 没有请求体时说明原因",
-      noReqBody?.includes("没有请求体"),
+      noReqBody?.includes("has no request body"),
       noReqBody ?? "没报错",
     );
     const bodyAlone = await fails("browser_network", {
@@ -1024,13 +1030,13 @@ try {
     });
     check(
       "network：只给 body 不给 id 报错",
-      bodyAlone?.includes("body 要和 id 一起给"),
+      bodyAlone?.includes("body must be given together with id"),
       bodyAlone ?? "没报错",
     );
     const missing = await fails("browser_network", { pageId, id: 99999 });
     check(
       "network：编号不在缓冲里报错",
-      missing?.includes("没有编号为 99999"),
+      missing?.includes("no request with id 99999"),
       missing ?? "没报错",
     );
 
@@ -1070,7 +1076,7 @@ try {
       "assets 清单：缺省只列图片与媒体，行里有类型、mime、大小、尺寸、alt 与地址",
       list.startsWith("ASSETS: DOM 页 | ") &&
         list.includes("SCOPE: type=image,media") &&
-        /#\d+ image image\/png 70 B 1×1 alt「[^」]+」 \S+\/a\.png/.test(list),
+        /#\d+ image image\/png 70 B 1×1 alt"[^"]+" \S+\/a\.png/.test(list),
       list.slice(0, 700),
     );
     const scripts = (
@@ -1104,7 +1110,7 @@ try {
     });
     check(
       "assets：一次最多 30 个地址",
-      many?.includes("最多 30"),
+      many?.includes("at most 30 addresses"),
       many ?? "没报错",
     );
 
@@ -1159,7 +1165,7 @@ try {
     check(
       "type 选下拉框：没有匹配项时列出可选项",
       none?.includes(
-        "里没有匹配「深圳」的选项。可选：请选择、北京、上海、广州",
+        'has no option matching "深圳". Available: 请选择, 北京, 上海, 广州',
       ),
       none ?? "没报错",
     );
@@ -1170,7 +1176,7 @@ try {
     });
     check(
       "type 选下拉框：禁用的选项说明原因",
-      off?.includes("被禁用"),
+      off?.includes("is disabled and cannot be selected"),
       off ?? "没报错",
     );
   }
@@ -1234,7 +1240,7 @@ try {
     const none = await fails("browser_dialog", { pageId, accept: true });
     check(
       "没有对话框时回答报错",
-      none?.includes("没有等待回答的对话框"),
+      none?.includes("no dialog waiting for an answer"),
       none ?? "没报错",
     );
 
@@ -1370,7 +1376,7 @@ try {
     });
     check(
       "storage：localStorage 带 scope 报错，不静默忽略",
-      bad?.includes("scope 只对 kind=cookies"),
+      bad?.includes("scope only matters for kind=cookies"),
       bad ?? "没报错",
     );
   }
@@ -1479,7 +1485,7 @@ try {
     });
     check(
       "request：GET 带 body 报错",
-      getWithBody?.includes("GET 与 HEAD 不能带 body"),
+      getWithBody?.includes("GET and HEAD cannot carry a body"),
       getWithBody ?? "没报错",
     );
   }
@@ -1590,7 +1596,7 @@ try {
     });
     check(
       "route remove 不存在的编号报错",
-      noSuch?.includes("没有编号为 99"),
+      noSuch?.includes("There is no rule with id 99"),
       noSuch ?? "没报错",
     );
   }
@@ -1658,7 +1664,7 @@ try {
     const bad = await fails("browser_emulate", { pageId, cpuSlowdown: 0.5 });
     check(
       "emulate：cpuSlowdown 小于 1 报错",
-      bad?.includes("≥ 1"),
+      bad?.includes(">= 1"),
       bad ?? "没报错",
     );
 

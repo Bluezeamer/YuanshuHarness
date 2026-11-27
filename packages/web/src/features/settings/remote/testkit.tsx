@@ -293,7 +293,7 @@ export function fakeServer(init: FakeInit, opts: { auto?: boolean } = {}) {
     }
     if (method === "GET" && path === "/api/v1/connections")
       return reply(200, {
-        server: { host: "server", environmentId: "local", label: "本机" },
+        server: { host: "server", environmentId: "local", label: "server" },
         connections: list.map(view),
       });
     if (method === "POST" && path === "/api/v1/connections") {

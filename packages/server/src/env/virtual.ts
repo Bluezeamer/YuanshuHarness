@@ -1,7 +1,6 @@
 // 虚拟环境：只提供文件原语（复用本机 fs），命令一律不执行。
-// 附件区（attachment）与协作区（collab）都是它：目录挂在它下面；权限层会先把命令类工具挡掉，
-// exec 抛错是第二道保险。
-import { ATTACHMENT_ENV_ID } from "../store/environments.js";
+// 协作区（collab）与附件区的服务端读写都是它：目录挂在它下面；权限层会先把命令类工具挡掉，
+// exec 抛错是第二道保险。（ys 主机是更复杂的挂载树，见 ys-env.ts。）
 import { LocalFs } from "./local.js";
 import type { ExecEnv, ExecOptions } from "./types.js";
 
@@ -11,7 +10,7 @@ export class VirtualEnv extends LocalFs implements ExecEnv {
 
   constructor(
     private readonly root: string,
-    id: string = ATTACHMENT_ENV_ID,
+    id: string,
   ) {
     super();
     this.id = id;
@@ -25,6 +24,6 @@ export class VirtualEnv extends LocalFs implements ExecEnv {
     _cwd: string,
     _opts: ExecOptions,
   ): Promise<{ exitCode: number }> {
-    throw new Error("虚拟环境不提供命令执行");
+    throw new Error("This virtual environment does not run commands.");
   }
 }

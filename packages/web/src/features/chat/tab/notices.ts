@@ -2,7 +2,12 @@
 // 本连接实时收到的只知道到达时窗口里已有几条消息（at），换算成绝对序位后合并成一份。
 // 同一张卡（noticeKey 相同）两边都有时以历史的为准。
 
-import { type NoticeAnchor, type NoticeBody, noticeKey } from "../../../api";
+import {
+  type NoticeAnchor,
+  type NoticeBody,
+  noticeKey,
+  noticeSortId,
+} from "../../../api";
 import type { LiveNotice } from "../model/conversation";
 
 export type PlacedNotice = NoticeBody & {
@@ -10,9 +15,6 @@ export type PlacedNotice = NoticeBody & {
   at: number;
   ts: string;
 };
-
-const sortId = (n: NoticeBody): string =>
-  n.kind === "job" ? n.job.id : n.goal.goalId;
 
 export function placeNotices(
   loaded: readonly NoticeAnchor[],
@@ -36,6 +38,6 @@ export function placeNotices(
     (a, b) =>
       a.at - b.at ||
       a.ts.localeCompare(b.ts) ||
-      sortId(a).localeCompare(sortId(b)),
+      noticeSortId(a).localeCompare(noticeSortId(b)),
   );
 }

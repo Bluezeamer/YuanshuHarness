@@ -14,16 +14,15 @@ export interface RuleInfo {
   kind: "path" | "command";
   access: "read" | "write" | null;
   value: string;
+  /** 给人看的写法：命令规则是 `git commit …`、脚本规则是 `python3 /abs/x.py（内容已钉住）`。 */
+  label: string;
   createdAt: string;
 }
-
-// 会话附件区是服务端内部目录（id 固定为 attachment），用户可见的目录列表里不出现。
-const ATTACHMENT_DIRECTORY = "attachment";
 
 export const listDirectories = (token: string | null) =>
   get("/api/v1/directories", token, (b: { directories: DirectoryInfo[] }) => {
     if (!Array.isArray(b.directories)) throw new Error("shape");
-    return b.directories.filter((w) => w.id !== ATTACHMENT_DIRECTORY);
+    return b.directories;
   });
 
 export interface SessionDirectoryInfo {

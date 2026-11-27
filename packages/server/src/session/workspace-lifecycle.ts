@@ -106,7 +106,7 @@ export class WorkspaceLifecycle {
         .filter(
           (s) =>
             this.deps.pool.workspaceIdOf(s.id) === id &&
-            !this.deps.pool.isChild(s.id),
+            this.deps.pool.isListed(s.id),
         ).length,
       terminals: this.deps.terminals
         .list()

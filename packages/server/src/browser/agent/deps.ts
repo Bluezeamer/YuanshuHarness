@@ -48,7 +48,7 @@ export interface BrowserToolsDeps {
   downloads: DownloadWindows;
   /** 下载前的审批（默认每次问，没有「记住」）。 */
   approveDownload: ReturnType<typeof createApproveDownload>;
-  /** 流式存下载（AttachmentDirectories.saveFrom 一类），返回 `[attach_file]` 标记行与大小。 */
+  /** 流式存下载（AttachmentArea.saveFrom 一类），返回 `[attach_file]` 标记行与大小。 */
   saveFile(args: {
     sessionId: string;
     name: string;
@@ -82,7 +82,7 @@ export interface BrowserToolsDeps {
   }): Promise<Verdict>;
   /**
    * 把字节存成本会话的附件，返回 `[attach_file]` 标记行（session/attachments 的 attachmentLine）；
-   * 调用方是 AttachmentDirectories.save。
+   * 调用方是 AttachmentArea.save。
    */
   saveAsset(args: {
     sessionId: string;

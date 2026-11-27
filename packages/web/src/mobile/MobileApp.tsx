@@ -21,10 +21,12 @@ import { createMobileLayout } from "./layout/mobileLayout";
 import { MobileGate } from "./MobileGate";
 import { NavProvider, useRoute } from "./nav/NavProvider";
 import type { Nav } from "./nav/nav";
+import { AppsPage } from "./pages/AppsPage";
 import { ChatPage } from "./pages/ChatPage";
 import { ListPage } from "./pages/ListPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TabPage } from "./pages/TabPage";
+import { TasksPage } from "./pages/TasksPage";
 import { useKeyboardInset } from "./useKeyboardInset";
 
 export function MobileApp({ nav }: { nav: Nav }) {
@@ -117,6 +119,16 @@ function Pages({
         {route.name === "tab" && (
           <div className="m-layer">
             <TabPage tab={route.tab} />
+          </div>
+        )}
+        {route.name === "apps" && (
+          <div className="m-layer">
+            <AppsPage />
+          </div>
+        )}
+        {route.name === "tasks" && (
+          <div className="m-layer">
+            <TasksPage />
           </div>
         )}
         {route.name === "settings" && (

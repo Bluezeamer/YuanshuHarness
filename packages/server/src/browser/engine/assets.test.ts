@@ -404,12 +404,12 @@ describe("fetchAssets", () => {
       {
         url: "https://a.test/a.png",
         ok: false,
-        reason: "超过大小上限（8 B）",
+        reason: "Above the size limit (8 B)",
       },
       {
         url: "https://b.test/b.png",
         ok: false,
-        reason: "超过大小上限（8 B）",
+        reason: "Above the size limit (8 B)",
       },
     ]);
   });
@@ -443,7 +443,7 @@ describe("fetchAssets", () => {
       {
         url: "data:image/gif;base64,AAA",
         ok: false,
-        reason: "浏览器缓存里没有这份资源",
+        reason: "This resource is not in the browser cache",
       },
     ]);
     expect(get).not.toHaveBeenCalled();

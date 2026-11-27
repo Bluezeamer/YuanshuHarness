@@ -106,12 +106,12 @@ describe("browser_cdp", () => {
     const { pageId, page } = await openViaTool(h);
     expect(
       await error(h.run("browser_cdp", { pageId, method: "getCookies" })),
-    ).toBe("method 要写成 Domain.method，如 Network.getCookies");
+    ).toBe("method must be written Domain.method, e.g. Network.getCookies");
     expect(
       await error(h.run("browser_cdp", { pageId, method: "Network." })),
-    ).toBe("method 要写成 Domain.method，如 Network.getCookies");
+    ).toBe("method must be written Domain.method, e.g. Network.getCookies");
     expect(await error(h.run("browser_cdp", { pageId, method: 1 }))).toBe(
-      "method 必须是字符串：Domain.method 形式，如 Network.getCookies",
+      "method must be a string: in the form Domain.method, e.g. Network.getCookies",
     );
     expect(
       await error(
@@ -120,7 +120,7 @@ describe("browser_cdp", () => {
           method: `Network.${"a".repeat(100)}`,
         }),
       ),
-    ).toContain("method 最长 100 个字符");
+    ).toContain("method allows at most 100 characters");
     expect(
       await error(
         h.run("browser_cdp", {
@@ -129,7 +129,7 @@ describe("browser_cdp", () => {
           params: [],
         }),
       ),
-    ).toBe('params 必须是对象，如 {"url": "https://x.test"}');
+    ).toBe('params must be an object, e.g. {"url": "https://x.test"}');
     expect(
       await error(
         h.run("browser_cdp", {
@@ -138,10 +138,10 @@ describe("browser_cdp", () => {
           params: { expression: "x".repeat(100_001) },
         }),
       ),
-    ).toContain("params 序列化后最长 100000 个字符");
+    ).toContain("params allows at most 100000 characters");
     expect(
       await error(h.run("browser_cdp", { pageId: "", method: "Page.enable" })),
-    ).toContain("pageId 必须是");
+    ).toContain("pageId must be");
     expect(page.cdpCalls).toEqual([]);
   });
 
@@ -190,7 +190,7 @@ describe("browser_cdp", () => {
       const failure = error(pending);
       await vi.advanceTimersByTimeAsync(30_001);
       expect(await failure).toBe(
-        "CDP 命令 HeapProfiler.takeHeapSnapshot 30 秒内没有返回",
+        "CDP command HeapProfiler.takeHeapSnapshot did not return within 30 seconds",
       );
     } finally {
       vi.useRealTimers();
@@ -211,7 +211,7 @@ describe("browser_cdp", () => {
     const msg = await error(
       h.run("browser_cdp", { pageId, method: "Page.reload" }),
     );
-    expect(msg).toContain("用户没有批准");
+    expect(msg).toContain("did not approve");
     expect(confirms).toEqual([
       {
         tool: "browser_cdp",

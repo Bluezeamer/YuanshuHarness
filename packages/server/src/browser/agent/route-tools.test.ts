@@ -84,7 +84,7 @@ describe("browser_route 参数形状", () => {
     expect(props).not.toHaveProperty("intent");
     expect(tool.parameters?.required).toEqual(["pageId"]);
     expect(tool.description).toContain("Content-Security-Policy");
-    expect(tool.description).toContain("不可信");
+    expect(tool.description).toContain("untrusted");
   });
 });
 
@@ -96,28 +96,32 @@ describe("browser_route 参数校验", () => {
       await error(
         h.run("browser_route", { pageId, op: "add", pattern: "**/a" }),
       ),
-    ).toBe("add 要给 action：block、mock、modify、patch 之一");
+    ).toBe("add needs action: one of block, mock, modify, patch");
     expect(
       await error(
         h.run("browser_route", { pageId, op: "add", action: "block" }),
       ),
-    ).toContain("pattern 必须是字符串");
+    ).toContain("pattern must be a string");
   });
 
   test("remove 缺 id 报错；list / clear 给了 add 的参数报错", async () => {
     const h = makeToolHarness();
     const { pageId } = await openPage(h);
     expect(await error(h.run("browser_route", { pageId, op: "remove" }))).toBe(
-      "remove 要给 id：先用 op=list 看规则编号",
+      "remove needs id: use op=list first to see the rule ids",
     );
     expect(
       await error(
         h.run("browser_route", { pageId, op: "list", pattern: "**/a" }),
       ),
-    ).toBe("list 不用 pattern：list 只看现有规则，要加规则用 op=add");
+    ).toBe(
+      "list does not take pattern: list only shows existing rules, use op=add to add one",
+    );
     expect(
       await error(h.run("browser_route", { pageId, op: "clear", id: 1 })),
-    ).toBe("clear 不用 id：clear 清掉全部规则，要删一条用 op=remove");
+    ).toBe(
+      "clear does not take id: clear wipes all rules, use op=remove to remove one",
+    );
     expect(
       await error(
         h.run("browser_route", {
@@ -128,7 +132,9 @@ describe("browser_route 参数校验", () => {
           id: 2,
         }),
       ),
-    ).toBe("add 只用规则参数：id 由引擎分配，要删规则用 op=remove");
+    ).toBe(
+      "add only takes rule parameters: the id is assigned by the engine, use op=remove to remove a rule",
+    );
   });
 
   test("不给与动作无关的参数：点名报错", async () => {
@@ -145,7 +151,7 @@ describe("browser_route 参数校验", () => {
         }),
       ),
     ).toBe(
-      "block 不用 body：body 只用于 mock（造响应体）与 modify（改请求体）",
+      "block does not take body: body is only for mock (the response body to fake) and modify (the request body to rewrite)",
     );
     expect(
       await error(
@@ -157,7 +163,9 @@ describe("browser_route 参数校验", () => {
           url: "https://x.test/b",
         }),
       ),
-    ).toBe("mock 不用 url：url 只用于 modify（改成别的地址）");
+    ).toBe(
+      "mock does not take url: url is only for modify (redirect the request to another address)",
+    );
     expect(
       await error(
         h.run("browser_route", {
@@ -168,7 +176,9 @@ describe("browser_route 参数校验", () => {
           error: "failed",
         }),
       ),
-    ).toBe("patch 不用 error：error 只用于 block（Playwright 的 errorCode）");
+    ).toBe(
+      "patch does not take error: error is only for block (Playwright errorCode)",
+    );
   });
 
   test("headers 的值类型：mock 只能字符串，modify / patch 可以 null", async () => {
@@ -184,7 +194,9 @@ describe("browser_route 参数校验", () => {
           headers: { "x-a": null },
         }),
       ),
-    ).toBe("headers 的 x-a 必须是字符串：mock 的 headers 是要造出来的响应头");
+    ).toBe(
+      "header x-a in headers must be a string: the headers of a mock are the response headers to fake",
+    );
     const { page } = { page: h.ctx().pageAt(-1) };
     await h.run("browser_route", {
       pageId,
@@ -212,7 +224,7 @@ describe("browser_route 参数校验", () => {
         }),
       ),
     ).toBe(
-      "modify 没有要改的内容：url、modifyMethod、body、headers 至少给一项",
+      "modify has nothing to change: give at least one of url, modifyMethod, body, headers",
     );
     expect(
       await error(
@@ -223,7 +235,9 @@ describe("browser_route 参数校验", () => {
           action: "patch",
         }),
       ),
-    ).toBe("patch 没有要改的内容：status、headers、replace 至少给一项");
+    ).toBe(
+      "patch has nothing to change: give at least one of status, headers, replace",
+    );
   });
 
   test("mock 缺省 200 与空体；status / delayMs 越界报错", async () => {
@@ -252,7 +266,7 @@ describe("browser_route 参数校验", () => {
           status: 99,
         }),
       ),
-    ).toBe("status 必须是 100–599 的整数，如 500");
+    ).toBe("status must be an integer between 100 and 599, e.g. 500");
     expect(
       await error(
         h.run("browser_route", {
@@ -263,7 +277,7 @@ describe("browser_route 参数校验", () => {
           delayMs: 10_001,
         }),
       ),
-    ).toBe("delayMs 必须是 0–10000 的整数（毫秒）");
+    ).toBe("delayMs must be an integer between 0 and 10000 (milliseconds)");
     expect(page.routeAdds).toEqual([]);
   });
 
@@ -298,7 +312,7 @@ describe("browser_route 参数校验", () => {
           replace: "a",
         }),
       ),
-    ).toContain("replace 必须是数组");
+    ).toContain("replace must be an array");
     expect(
       await error(
         h.run("browser_route", {
@@ -309,7 +323,7 @@ describe("browser_route 参数校验", () => {
           replace: [{ find: "a" }],
         }),
       ),
-    ).toContain("replace 第 1 项的 with 必须是字符串");
+    ).toContain("replace item 1 with must be a string");
     await h.run("browser_route", {
       pageId,
       op: "add",
@@ -428,7 +442,7 @@ describe("browser_route add", () => {
         action: "block",
       }),
     );
-    expect(msg).toContain("没有批准");
+    expect(msg).toContain("did not approve");
     expect(page.routeAdds).toEqual([]);
     expect(h.audit).toEqual([]);
   });
@@ -482,7 +496,7 @@ describe("browser_route 改地址的站点授权", () => {
           url: "/api/items",
         }),
       ),
-    ).toBe("modify 的 url 要写完整的 http(s) 地址");
+    ).toBe("the url of modify must be a full http(s) address");
     expect(page.routeAdds).toEqual([]);
   });
 
@@ -502,7 +516,7 @@ describe("browser_route 改地址的站点授权", () => {
           url: "https://other.test/x",
         }),
       ),
-    ).toBe("用户没有批准访问 https://other.test");
+    ).toBe("The user did not approve access to https://other.test");
     expect(page.routeAdds).toEqual([]);
     expect(h.audit).toEqual([]);
   });
@@ -604,7 +618,7 @@ describe("browser_route remove / clear / list", () => {
     const { pageId } = await openPage(h);
     expect(
       await error(h.run("browser_route", { pageId, op: "remove", id: 7 })),
-    ).toBe("没有编号为 7 的规则");
+    ).toBe("There is no rule with id 7");
     expect(h.audit).toEqual([]);
   });
 
@@ -660,7 +674,7 @@ describe("browser_route remove / clear / list", () => {
     const { pageId } = await openPage(h);
     expect(textOf(await h.run("browser_route", { pageId }))).toBe(
       [
-        "ROUTES: （无标题） | https://example.com/a",
+        "ROUTES: (untitled) | https://example.com/a",
         "RULES: 0 (max 20)",
         "No rules.",
       ].join("\n"),

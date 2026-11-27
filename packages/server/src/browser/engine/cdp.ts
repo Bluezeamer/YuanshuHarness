@@ -40,7 +40,8 @@ export class PageCdp {
 
   private async open(): Promise<CDPSession> {
     if (this.session) return this.session;
-    if (this.closed) throw new Error("页面已关闭，CDP 会话不可用");
+    if (this.closed)
+      throw new Error("The page is closed, the CDP session is unavailable");
     this.session = await this.page.context().newCDPSession(this.page);
     return this.session;
   }

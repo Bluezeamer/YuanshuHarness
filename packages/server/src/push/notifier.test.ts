@@ -1,6 +1,7 @@
 // 通知的触发与策略：真 SessionFeed + 假 send + 假定时器。
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { makeTmpDir } from "../../test/support/tmp-registry.js";
+import type { TaskRecord, TaskRun } from "../schedule/types.js";
 import type { SessionStatus, SessionView } from "../session/library.js";
 import type { FeedEvent } from "../session/session-feed.js";
 import { SessionFeed } from "../session/session-feed.js";
@@ -432,3 +433,84 @@ test("没订阅时什么都不发", async () => {
 // 类型上用一下，说明 FeedEvent 只从这里来（编译期约束，别让 helper 飘走）。
 const _feedEventType: FeedEvent["type"] = "session.updated";
 void _feedEventType;
+
+const taskOf = (
+  notify: TaskRecord["notify"],
+  kind: TaskRecord["kind"] = "session",
+) =>
+  ({
+    id: "t1",
+    name: "每日构建",
+    kind,
+    notify,
+    pausedReason: null,
+  }) as TaskRecord;
+const runOf = (over: Partial<TaskRun> = {}) =>
+  ({
+    id: "r1",
+    taskId: "t1",
+    status: "succeeded",
+    sessionId: "sess-9",
+    exitCode: null,
+    summary: "干完了",
+    denials: [],
+    ...over,
+  }) as TaskRun;
+
+test("任务运行结果：按任务的 notify 推给所有订阅的设备，不看设备的会话偏好与延迟", async () => {
+  device("a", { done: false, error: false, policy: "delay", delaySec: 600 });
+  device("b");
+  notifier.taskRan(taskOf("done"), runOf());
+  await flush();
+  expect(kinds()).toEqual(["task_done", "task_done"]);
+  expect(calls[0]?.payload).toEqual({
+    v: 1,
+    kind: "task_done",
+    sid: "sess-9",
+    title: "每日构建",
+    tag: "t:t1",
+    body: "干完了",
+  });
+});
+
+test("应用反复失败：推给所有订阅的设备，正文只有失败原因的第一行", async () => {
+  device("a", { done: false, error: false, policy: "delay", delaySec: 600 });
+  device("b");
+  notifier.appStopped(
+    "tech-digest",
+    "exited with code 1\nTypeError: secret detail",
+  );
+  await flush();
+  expect(kinds()).toEqual(["app_stopped", "app_stopped"]);
+  expect(calls[0]?.payload).toEqual({
+    v: 1,
+    kind: "app_stopped",
+    sid: "",
+    title: "tech-digest",
+    tag: "a:tech-digest",
+    body: "exited with code 1",
+  });
+});
+
+test("任务运行结果：notify 不要求的不推；脚本任务的正文不带输出", async () => {
+  device("a");
+  notifier.taskRan(taskOf("failure"), runOf());
+  notifier.taskRan(taskOf("none"), runOf({ status: "failed" }));
+  await flush();
+  expect(calls).toEqual([]);
+  notifier.taskRan(
+    taskOf("failure", "script"),
+    runOf({
+      status: "failed",
+      sessionId: null,
+      exitCode: 3,
+      summary: "TOKEN=abc",
+    }),
+  );
+  await flush();
+  expect(calls[0]?.payload).toMatchObject({
+    kind: "task_failed",
+    sid: "",
+    body: "exit code 3",
+  });
+});

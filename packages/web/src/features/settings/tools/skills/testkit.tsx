@@ -25,6 +25,14 @@ export interface FakeSkill {
   /** 环境 id → 该环境上副本的版本（null = 没有副本）。 */
   copies: Record<string, string | null>;
   files: Record<string, string>;
+  /** 内容与安装时不同（只提醒）。 */
+  modified?: boolean;
+  /** 脚本档位；缺省放行。 */
+  scripts?: "allow" | "ask";
+  /** SKILL.md 不在了。 */
+  missing?: boolean;
+  /** 随包的内置技能。 */
+  builtin?: boolean;
 }
 
 const ENVS = ["local", "gpu"];
@@ -47,7 +55,11 @@ export const skill = (
     Date.UTC(2026, 9, 1, 0, 0, 0) - ++seq * 1000,
   ).toISOString(),
   copies: { local: over.version ?? "1.0.0", gpu: over.version ?? "1.0.0" },
-  files: { "SKILL.md": `---\nname: ${name}\n---\n正文 ${name}\n` },
+  // 默认带一个脚本：全局技能清单里有非 Markdown 文件才有 ssh 副本可分发
+  files: {
+    "SKILL.md": `---\nname: ${name}\n---\n正文 ${name}\n`,
+    "scripts/run.sh": "echo\n",
+  },
   ...over,
 });
 
@@ -109,6 +121,9 @@ const distOf = (s: FakeSkill): DistItem[] =>
     };
   });
 
+const hasScripts = (s: FakeSkill) =>
+  Object.keys(s.files).some((p) => !/\.md$/i.test(p));
+
 export const viewOf = (s: FakeSkill, withDist = true): SkillView => ({
   name: s.name,
   description: s.description,
@@ -128,9 +143,17 @@ export const viewOf = (s: FakeSkill, withDist = true): SkillView => ({
         cmp(s.latestVersion, s.version) > 0
       ? "update-available"
       : "ready",
+  modified: s.modified ?? false,
+  hasScripts: hasScripts(s),
+  scripts: s.scripts ?? "allow",
+  missing: s.missing ?? false,
+  builtin: s.builtin ?? false,
   createdAt: s.createdAt,
   updatedAt: s.createdAt,
-  ...(withDist ? { dist: s.scope === "global" ? distOf(s) : [] } : {}),
+  // 只有带脚本的全局技能在 ssh 主机上有副本
+  ...(withDist
+    ? { dist: s.scope === "global" && hasScripts(s) ? distOf(s) : [] }
+    : {}),
 });
 
 const slug = (x: string) =>
@@ -155,7 +178,7 @@ export function skillsRoutes(initial: FakeSkill[] = seedSkills()) {
     const [path = "", query = ""] = full.split("?");
     if (method === "GET" && path === "/api/v1/connections")
       return reply(200, {
-        server: { host: "server", environmentId: "local", label: "本机" },
+        server: { host: "server", environmentId: "local", label: "server" },
         connections: [{ id: "gpu", label: "GPU 训练机" }],
       });
     if (method === "GET" && path === "/api/v1/skills")
@@ -313,8 +336,11 @@ export function skillsRoutes(initial: FakeSkill[] = seedSkills()) {
       });
     }
     if (method === "PATCH" && !sub) {
-      const b = body as { scope?: SkillScope };
+      const b = body as { scope?: SkillScope; scripts?: "allow" | "ask" };
+      if (b.scope === "global" && s.origin?.kind === "observed")
+        return err(409, "observed_project_only", "原地登记的技能只能是项目级");
       if (b.scope) s.scope = b.scope;
+      if (b.scripts) s.scripts = b.scripts;
       // 与服务端一致：旧的 PATCH 路由返回的视图不带分发状态
       return reply(200, viewOf(s, false));
     }

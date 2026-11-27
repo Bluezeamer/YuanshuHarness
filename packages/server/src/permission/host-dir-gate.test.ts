@@ -74,7 +74,7 @@ interface Opts {
   tierA?: Tier;
   tierDev?: Tier;
   /** 目录各自的命令规则。 */
-  commandsB?: string[];
+  commandsB?: { prefix: string[] }[];
   unattended?: boolean;
   answer?: "allow" | "deny" | "remember";
   vars?: VariableMeta[];
@@ -117,6 +117,7 @@ function harness(o: Opts = {}) {
     current: () => PROJ(),
     envOf: (d) => envOf(d) as unknown as ExecEnv,
     connectionName: (id) => (id === "e1" ? "dev1" : undefined),
+    attachmentOwner: () => "own",
   });
   const locate = async (
     hostName: string | undefined,
@@ -203,7 +204,7 @@ describe("命令按目标目录的档位、规则与 cwd 判", () => {
   });
 
   test("目标目录上已记住的命令：在那条命令里直放，当前目录上不生效", async () => {
-    const hit = harness({ commandsB: ["mkdir n"] });
+    const hit = harness({ commandsB: [{ prefix: ["mkdir", "n"] }] });
     expect(
       await hit.run({ host: "local:B", command: "mkdir n" }),
     ).toBeUndefined();
@@ -284,7 +285,7 @@ describe("无人值守（子会话）", () => {
     const h = harness({ unattended: true, answer: "remember" });
     const r = await h.run({ host: "dev1:train", command: "mkdir n" });
     expect(r).toMatchObject({ block: true });
-    expect(r?.reason).toContain("没有人工审批通道");
+    expect(r?.reason).toContain("A subagent has no human approval channel");
     expect(h.added["d-dev"]).toEqual([]);
     expect(h.asked).toEqual([]);
     expect(h.audits.at(-1)).toMatchObject({
@@ -365,7 +366,7 @@ describe("审批卡片", () => {
   test("显式给了 host：卡片写明运行位置（引用与 cwd）", async () => {
     const h = harness();
     await h.run({ host: "local:B", command: "mkdir deep/nested" });
-    expect(h.asked[0]?.body).toContain(`运行位置：local:B（${B}）`);
+    expect(h.asked[0]?.body).toContain(`Runs in: local:B (${B})`);
   });
 
   test("不给 host：卡片里没有运行位置一行（与原来一致）", async () => {

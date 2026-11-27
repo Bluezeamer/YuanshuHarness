@@ -96,14 +96,16 @@ describe("presentBody", () => {
     expect(saved.map((s) => s.name)).toEqual(["network-p1-43-response.bin"]);
   });
 
-  test("超过 fileMaxBytes：抛中文错误，带两端的大小", async () => {
+  test("超过 fileMaxBytes：抛模型可见的错误，带两端的大小", async () => {
     const { deps, saved } = makeDeps({ fileMaxBytes: () => 10 });
     const err = await presentBody(deps, "s1", {
       bytes: Buffer.alloc(2048),
       mime: "text/plain",
       name: "n",
     }).catch((e: unknown) => e as Error);
-    expect((err as Error).message).toBe("内容有 2.0 KB，超过大小上限（10 B）");
+    expect((err as Error).message).toBe(
+      "The content is 2.0 KB, above the size limit (10 B)",
+    );
     expect(saved).toEqual([]);
   });
 

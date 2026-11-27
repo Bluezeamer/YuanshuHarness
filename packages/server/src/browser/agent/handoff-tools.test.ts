@@ -102,11 +102,11 @@ describe("browser_handoff：方向由页面操作者决定", () => {
     );
     expect(
       textOf(await h.run("browser_handoff", { pageId, reason: "登录" })),
-    ).toBe("用户拒绝了接管请求：我不能在这里登录");
+    ).toBe("The user refused the handoff request: 我不能在这里登录");
     // 理由为空串时沿用原来的句号写法
     expect(
       textOf(await h.run("browser_handoff", { pageId, reason: "登录" })),
-    ).toBe("用户拒绝了接管请求。");
+    ).toBe("The user refused the handoff request.");
     expect(h.registry.get(pageId)?.controller).toBe("agent");
   });
 
@@ -120,10 +120,10 @@ describe("browser_handoff：方向由页面操作者决定", () => {
     );
     expect(
       textOf(await h.run("browser_handoff", { pageId, reason: "看数据" })),
-    ).toBe("用户拒绝了使用这个页面的请求：我还要用");
+    ).toBe("The user refused the request to use this page: 我还要用");
     expect(
       textOf(await h.run("browser_handoff", { pageId, reason: "看数据" })),
-    ).toBe("用户拒绝了使用这个页面的请求");
+    ).toBe("The user refused the request to use this page");
     expect(h.registry.get(pageId)?.controller).toBe("user");
   });
 
@@ -137,7 +137,7 @@ describe("browser_handoff：方向由页面操作者决定", () => {
     });
     expect(
       textOf(await h.run("browser_handoff", { pageId, reason: "登录" })),
-    ).toBe("清洗后的页面\n用户补充：已经登录了");
+    ).toBe("清洗后的页面\nUser added: 已经登录了");
   });
 
   test("只写字没选选项：当作拒绝，写的话就是理由", async () => {
@@ -146,7 +146,7 @@ describe("browser_handoff：方向由页面操作者决定", () => {
     h.replies.push({ outcome: "answered", text: "这个页面我不给" });
     expect(
       textOf(await h.run("browser_handoff", { pageId, reason: "登录" })),
-    ).toBe("用户拒绝了接管请求：这个页面我不给");
+    ).toBe("The user refused the handoff request: 这个页面我不给");
     expect(h.registry.get(pageId)?.controller).toBe("agent");
   });
 
@@ -156,10 +156,10 @@ describe("browser_handoff：方向由页面操作者决定", () => {
     h.replies.push({ outcome: "timeout" }, { outcome: "cancelled" });
     expect(
       textOf(await h.run("browser_handoff", { pageId, reason: "登录" })),
-    ).toBe("用户没有回应");
+    ).toBe("The user did not respond");
     expect(
       textOf(await h.run("browser_handoff", { pageId, reason: "登录" })),
-    ).toBe("已取消");
+    ).toBe("Cancelled");
   });
 
   test("等答复期间页面标记为待接管，答复后复位；ask 抛错也复位", async () => {
@@ -266,9 +266,9 @@ describe("browser_handoff：方向由页面操作者决定", () => {
         descriptions.set(t.name, t.description ?? ""),
     } as never);
     const desc = descriptions.get("browser_handoff") ?? "";
-    expect(desc).toContain("请用户接管");
-    expect(desc).toContain("请求使用它");
-    expect(desc).toContain("交给 agent");
+    expect(desc).toContain("ask the user to take over");
+    expect(desc).toContain("a request to use it");
+    expect(desc).toContain("hand to agent");
     expect(desc).toContain("job_start");
   });
 });
@@ -297,7 +297,7 @@ describe("browser_show", () => {
       note: "这是你要的表格",
     });
     expect(textOf(r)).toBe(
-      "已向 1 个在线界面发出展示提示；用户点「查看」才会切到这个页面，你不会收到用户是否查看的通知。需要用户反馈请用 ask_user。",
+      'Sent the show hint to 1 online UIs; the user only switches to this page after clicking "view", and you are not told whether the user looked. Use ask_user if you need user feedback.',
     );
     expect(h.shows).toEqual([
       {
@@ -332,7 +332,7 @@ describe("browser_show", () => {
     h.showDelivered = 0;
     const { pageId } = await openViaTool(h);
     expect(textOf(await h.run("browser_show", { pageId }))).toBe(
-      "没有在线的界面，提示未送达，用户现在看不到这个页面。",
+      "There is no online UI, so the hint was not delivered and the user cannot see this page right now.",
     );
   });
 
@@ -341,7 +341,7 @@ describe("browser_show", () => {
     h.showDelivered = 3;
     const { pageId } = await openViaTool(h);
     expect(textOf(await h.run("browser_show", { pageId }))).toContain(
-      "已向 3 个在线界面发出展示提示",
+      "Sent the show hint to 3 online UIs",
     );
   });
 
@@ -349,7 +349,7 @@ describe("browser_show", () => {
     const h = makeToolHarness();
     await openViaTool(h);
     expect(await error(h.run("browser_show", { pageId: "nope" }))).toBe(
-      "页面 nope 不存在或不在本工作区",
+      "Page nope does not exist or is not in this workspace",
     );
     // 别的工作区的页面：注册表里有，但不属于这个会话的工作区
     const other = makeToolHarness({ workspaceKey: () => "w2" });
@@ -360,7 +360,7 @@ describe("browser_show", () => {
     });
     expect(
       await error(other.run("browser_show", { pageId: mine.page.id })),
-    ).toBe(`页面 ${mine.page.id} 不存在或不在本工作区`);
+    ).toBe(`Page ${mine.page.id} does not exist or is not in this workspace`);
     expect(other.shows).toEqual([]);
   });
 
@@ -373,7 +373,7 @@ describe("browser_show", () => {
     page.calls.length = 0;
 
     const r = await h.run("browser_show", { pageId });
-    expect(textOf(r)).toContain("已向 1 个在线界面");
+    expect(textOf(r)).toContain("Sent the show hint to 1 online");
     expect(h.registry.get(pageId)?.state).toBe("sleeping");
     expect(page.calls).toEqual([]);
     expect(h.ctx().pages).toHaveLength(pages);
@@ -401,7 +401,7 @@ describe("browser_show", () => {
 
     const { pageId } = await openViaTool(h);
     expect(await error(h.run("browser_show", { pageId, note: 3 }))).toContain(
-      "note 必须是字符串",
+      "note must be a string",
     );
   });
 });

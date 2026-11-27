@@ -3,7 +3,7 @@
 import path from "node:path";
 import { SERVER_HOST_ID } from "../env/host-id.js";
 import { isInside, isSensitive } from "../permission/paths.js";
-import { ATTACHMENT_HOST, LOCAL_HOST } from "../session/address.js";
+import { LOCAL_HOST, YS_HOST } from "../session/address.js";
 import { LOCAL_ENV_ID } from "../store/environments.js";
 import type { ProxyContext } from "./net/proxy.js";
 import type { TargetOptions } from "./net/target.js";
@@ -54,8 +54,8 @@ export function targetOptions(
   return {
     findEnv(name) {
       const lower = name.toLowerCase();
-      // 附件区是虚拟主机，浏览器不到那里：当成没有这台主机
-      if (lower === ATTACHMENT_HOST) return null;
+      // ys 是虚拟主机，浏览器不到那里：当成没有这台主机
+      if (lower === YS_HOST) return null;
       if (lower === LOCAL_HOST) return primaryEnvId;
       if (lower === SERVER_HOST_ID) return LOCAL_ENV_ID;
       const list = envs();

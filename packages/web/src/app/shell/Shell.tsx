@@ -1,7 +1,14 @@
-// 新壳：左轨（工作区 → 会话）+ 主区（当前工作区的窗口与窗格），设置页是盖在上面的全屏面板。
-// 路由：/ = 工作区；/settings/<页> = 设置；其余回到 /。
+// 新壳：左轨（工作区 → 会话）+ 主区（当前工作区的窗口与窗格），设置页是盖在上面的全屏面板，应用（与定时任务）是浮窗。
+// 路由：/ = 工作区；/settings/<页> = 设置；/apps/<页> = 应用（定时任务）；其余回到 /。
 // 壳只做拼装与「两套 id 的翻译」，业务都在 features/ 里。
 import { useCallback, useEffect, useState } from "react";
+import {
+  AppsActionsContext,
+  AppsWindow,
+  appsRoutes,
+  useAppsHost,
+  useTasksAttention,
+} from "../../features/apps";
 import { ChatProvider } from "../../features/chat";
 import { ChatTabContext } from "../../features/chat/tab";
 import { SettingsLayout, settingsRoutes } from "../../features/settings";
@@ -71,14 +78,22 @@ function ShellBody({ hosts }: { hosts: ReturnType<typeof useShellHosts> }) {
   const railMin = strip || (railPref ?? compact);
 
   const inSettings = route.name === "settings";
-  // 弹窗与设置页都是全屏层：打开时全局快捷键不抢
-  const modal = dialog !== null || inSettings;
+  const inApps = route.name === "apps";
+  // 弹窗、设置页与应用浮窗都盖在工作区上：打开时全局快捷键不抢
+  const modal = dialog !== null || inSettings || inApps;
 
   useViewingReport();
+  const appsActions = useAppsHost();
+  const appsAttention = useTasksAttention();
 
-  // 不是 / 也不是 /settings/* 的路径（旧的 /capabilities、/sessions/:id 等）回到工作区
+  // 不是 / 也不是 /settings/*、/apps/* 的路径（旧的 /capabilities、/sessions/:id 等）回到工作区
   useEffect(() => {
-    if (route.name !== "workspace" && route.name !== "settings") navigate("/");
+    if (
+      route.name !== "workspace" &&
+      route.name !== "settings" &&
+      route.name !== "apps"
+    )
+      navigate("/");
   }, [route.name]);
 
   const { env: meta, hostLabel } = useChatMeta(hosts);
@@ -86,11 +101,17 @@ function ShellBody({ hosts }: { hosts: ReturnType<typeof useShellHosts> }) {
     const first = settingsRoutes[0];
     if (first) navigate(`/settings/${first.path}`);
   }, []);
+  const openApps = useCallback(() => {
+    const first = appsRoutes[0];
+    if (first) navigate(`/apps/${first.path}`);
+  }, []);
   const openOverview = useCallback(() => setPalette("overview"), []);
 
   const sidebar = useSidebarController({
     openDialog: setDialog,
     openSettings,
+    openApps,
+    appsAttention,
     openOverview,
     hostLabel,
   });
@@ -167,6 +188,11 @@ function ShellBody({ hosts }: { hosts: ReturnType<typeof useShellHosts> }) {
               page={route.name === "settings" ? route.page : undefined}
             />
           </div>
+        )}
+        {inApps && (
+          <AppsActionsContext.Provider value={appsActions}>
+            <AppsWindow page={route.name === "apps" ? route.page : undefined} />
+          </AppsActionsContext.Provider>
         )}
         {dialog?.kind === "workspace" && (
           <WorkspaceDialog

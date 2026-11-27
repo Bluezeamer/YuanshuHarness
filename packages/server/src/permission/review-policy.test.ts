@@ -31,9 +31,11 @@ describe("resolveCriteria", () => {
   test("工作区追加：保留全局并加上标题行", () => {
     expect(
       resolveCriteria("只许改 docs", { mode: "append", text: "不要联网" }),
-    ).toBe("只许改 docs\n\n本工作区的附加要求：\n不要联网");
+    ).toBe(
+      "只许改 docs\n\nAdditional requirements for this workspace:\n不要联网",
+    );
     expect(resolveCriteria(null, { mode: "append", text: "不要联网" })).toBe(
-      `${DEFAULT_CRITERIA}\n\n本工作区的附加要求：\n不要联网`,
+      `${DEFAULT_CRITERIA}\n\nAdditional requirements for this workspace:\n不要联网`,
     );
   });
 

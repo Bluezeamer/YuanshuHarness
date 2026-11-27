@@ -60,8 +60,8 @@ export function hooksExtension(deps: HooksExtensionDeps): ExtensionFactory {
           },
         });
         const extra = [
-          ...out.feedback.map((f) => `[hook 反馈] ${f}`),
-          ...out.context.map((c) => `[hook 上下文] ${c}`),
+          ...out.feedback.map((f) => `[hook feedback] ${f}`),
+          ...out.context.map((c) => `[hook context] ${c}`),
         ];
         if (extra.length === 0) return undefined;
         return {

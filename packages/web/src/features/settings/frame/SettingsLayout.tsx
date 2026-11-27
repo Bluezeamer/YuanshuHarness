@@ -59,7 +59,7 @@ function Frame({ routes, page }: SettingsLayoutProps) {
         ) : (
           <Empty
             title="没有这个设置页"
-            description={`/settings/${page} 不在设置导航里，从左侧选一个分区。`}
+            description={`/settings/${page} 不在导航里，从左侧选一个分区。`}
           />
         )}
       </main>

@@ -1,8 +1,8 @@
 // 会话附件：上传（XHR，带进度）与按 path 读取内容。
-// 上传成功后拿到相对 attachment directory 的 path，发送时只带引用；附件标记行由服务端注入。
+// 上传成功后拿到相对附件区的 path，发送时只带引用；附件标记行由服务端注入。
 import { enc, type RawFailure, raw } from "./http";
 
-/** 上传接口的返回：name 是原始文件名，path 是相对 attachment directory 的路径（目录部分 ASCII，文件名保留原名） */
+/** 上传接口的返回：name 是原始文件名，path 是相对附件区的路径（目录部分 ASCII，文件名保留原名） */
 export interface UploadedAttachment {
   name: string;
   mime: string;

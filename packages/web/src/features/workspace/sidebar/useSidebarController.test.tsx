@@ -183,6 +183,8 @@ function Probe() {
   ctl = useSidebarController({
     openDialog,
     openSettings: vi.fn(),
+    openApps: vi.fn(),
+    appsAttention: false,
     openOverview: vi.fn(),
     hostLabel: (id) => id,
   });

@@ -34,8 +34,9 @@ import { skillsApi } from "./skills.js";
 const md = (name: string, body = "正文", description = `测试 ${name}`) =>
   `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`;
 
-// 每台「环境」是一个本机实现，只是 home 指到不同的临时目录。
+// 每台「环境」是一个本机实现，只是 home 指到不同的临时目录；kind 默认当 ssh 主机（副本只落在 ssh 主机上）。
 class HomeEnv extends LocalEnv {
+  override readonly kind = "ssh" as never;
   constructor(private readonly home: string) {
     super();
   }
@@ -165,9 +166,15 @@ class FakeFetcher implements SkillFetcher {
   }
 }
 
+// 带一个脚本：全局技能清单里有非 Markdown 文件，才会在 ssh 主机上留副本
 const skillFiles = (name: string, version: string): FoundSkill["files"] => [
   { path: "SKILL.md", content: Buffer.from(md(name, `内容 ${version}`)) },
   { path: "references/v.md", content: Buffer.from(`版本 ${version}`) },
+  {
+    path: "scripts/run.sh",
+    content: Buffer.from(`echo ${version}\n`),
+    mode: 0o755,
+  },
 ];
 
 let dir: string;
@@ -183,7 +190,7 @@ let homes: Record<string, string>;
 let hostIds: string[];
 
 const copyDir = (host: string, name: string) =>
-  path.join(homes[host] as string, ".agents/skills/yuanshu", name);
+  path.join(homes[host] as string, ".ys/skills", name);
 const copyMd = (host: string, name: string) =>
   readFileSync(path.join(copyDir(host, name), "SKILL.md"), "utf8");
 
@@ -203,9 +210,12 @@ const setup = async (
     get: (id: string) => envs.get(id) ?? null,
   } as unknown as EnvHub;
   const environments = {
-    list: () => hostIds.map((id) => ({ id, name: id }) as Environment),
+    list: () =>
+      hostIds.map((id) => ({ id, name: id, kind: "ssh" }) as Environment),
     get: (id: string) =>
-      hostIds.includes(id) ? ({ id, name: id } as Environment) : null,
+      hostIds.includes(id)
+        ? ({ id, name: id, kind: "ssh" } as Environment)
+        : null,
   } as unknown as EnvironmentStore;
   fetcher = new FakeFetcher();
   library = new SkillLibrary({
@@ -373,7 +383,12 @@ describe("安装 npm / git：停在待分发", () => {
         .files("code-review")
         .map((f) => f.path)
         .sort(),
-    ).toEqual(["SKILL.md", "references/v.md"]);
+    ).toEqual(["SKILL.md", "references/v.md", "scripts/run.sh"]);
+    // 脚本的可执行位随来源进库
+    expect(skills.get("code-review")?.files).toContainEqual({
+      path: "scripts/run.sh",
+      mode: 0o755,
+    });
   });
 
   test("npm：不写版本时取 latest（候选第一个），版本存包版本", async () => {
@@ -570,17 +585,12 @@ describe("安装 dir 与 observed", () => {
     writeFileSync(path.join(orig, "scripts/a.sh"), "echo a\n");
     return orig;
   };
-  // 纳入后同样标成全局：分发与按环境同步只对全局项成立。
-  const observe = async (p: string, hostId = "h-b") => {
-    const r = await post("/api/v1/skills/install", {
+  const observe = (p: string, hostId = "h-b") =>
+    post("/api/v1/skills/install", {
       source: { kind: "observed", hostId, path: p },
     });
-    const name = r.json().name;
-    if (typeof name === "string") skills.setScope(name, "global");
-    return r;
-  };
 
-  test("observed：原地登记、库里不落任何文件；原件所在环境即一致", async () => {
+  test("observed：原地登记、库里不落任何文件；项目级，不按环境分发", async () => {
     const orig = seedObserved();
     const r = await observe(orig);
     expect(r.statusCode).toBe(201);
@@ -590,11 +600,8 @@ describe("安装 dir 与 observed", () => {
       origin: { kind: "observed", hostId: "h-b", path: orig },
     });
     expect(existsSync(path.join(dir, "skills", "shared-tool"))).toBe(false);
-    expect(await distOf("shared-tool")).toEqual([
-      "local:missing",
-      "h-b:in-sync",
-      "h-c:missing",
-    ]);
+    expect(r.json().scope).toBe("project");
+    expect(await distOf("shared-tool")).toEqual([]);
     // 详情的文件树与预览直接读环境里的原件
     const detail = await get("/api/v1/skills/shared-tool");
     expect(detail.files.map((f: { path: string }) => f.path)).toEqual([
@@ -635,19 +642,22 @@ describe("安装 dir 与 observed", () => {
     );
   });
 
-  test("observed 分发到别的环境；卸载清理分发的副本，原件保留", async () => {
+  test("observed 只能是项目级：不能改成全局、不能分发；卸载时原件保留", async () => {
     const orig = seedObserved();
     await observe(orig);
-    const d = await post("/api/v1/skills/shared-tool/distribute", {
-      hostIds: ["local", "h-b"],
+    const g = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/skills/shared-tool",
+      payload: { scope: "global" },
     });
-    expect(d.statusCode).toBe(200);
-    expect(d.json().results).toEqual([
-      { hostId: "local", status: "added" },
-      { hostId: "h-b", status: "unchanged", message: "原件所在环境，无需分发" },
-    ]);
-    expect(copyMd("local", "shared-tool")).toContain("原件");
-    expect(existsSync(copyDir("h-b", "shared-tool"))).toBe(false);
+    expect(g.statusCode).toBe(409);
+    expect(g.json().error).toBe("observed_project_only");
+    expect(skills.get("shared-tool")?.scope).toBe("project");
+    const d = await post("/api/v1/skills/shared-tool/distribute", {
+      hostIds: ["local"],
+    });
+    expect(d.statusCode).toBe(409);
+    expect(d.json().error).toBe("project_scope");
 
     const b = await post("/api/v1/skills/batch", {
       names: ["shared-tool"],
@@ -657,24 +667,24 @@ describe("安装 dir 与 observed", () => {
       {
         name: "shared-tool",
         ok: true,
-        cleaned: ["local"],
+        cleaned: [],
         failed: [],
         keptInPlace: orig,
       },
     ]);
-    expect(existsSync(copyDir("local", "shared-tool"))).toBe(false);
     expect(readFileSync(path.join(orig, "SKILL.md"), "utf8")).toContain("原件");
     expect((await get("/api/v1/skills")).skills).toEqual([]);
   });
 
-  test("observed 原件改动后，分发推的是当前内容，库里的哈希随之刷新", async () => {
+  test("observed 原件改动后，更新读到当前内容，库里的哈希随之刷新", async () => {
     const orig = seedObserved();
     const before = (await observe(orig)).json().hash;
     writeFileSync(path.join(orig, "SKILL.md"), md("shared-tool", "改后"));
-    await post("/api/v1/skills/shared-tool/distribute", { hostIds: ["local"] });
-    expect(copyMd("local", "shared-tool")).toContain("改后");
+    const r = await post("/api/v1/skills/shared-tool/update");
+    expect(r.json()).toMatchObject({ changed: true });
     expect(skills.get("shared-tool")?.hash).not.toBe(before);
-    expect(await distOf("shared-tool")).toContain("local:in-sync");
+    const file = await get("/api/v1/skills/shared-tool/file?path=SKILL.md");
+    expect(file.content).toContain("改后");
   });
 });
 
@@ -889,6 +899,27 @@ describe("分发达标度：落后与未分发是两回事", () => {
     expect(copyMd("h-c", "code-review")).toContain("手写");
   });
 
+  test("纯文档的全局技能经 ys 读，不分发、不探测；分发请求直接说明无需", async () => {
+    const r = await post("/api/v1/skills", {
+      name: "docs-only",
+      scope: "global",
+      content: md("docs-only"),
+    });
+    expect(r.statusCode).toBe(201);
+    expect(await distOf("docs-only")).toEqual([]);
+    const d = await post("/api/v1/skills/docs-only/distribute", {
+      hostIds: ["h-b"],
+    });
+    expect(d.json().results).toEqual([
+      {
+        hostId: "h-b",
+        status: "unchanged",
+        message: "纯文档技能经 ys 读取，无需分发",
+      },
+    ]);
+    expect(existsSync(copyDir("h-b", "docs-only"))).toBe(false);
+  });
+
   test("探测不到的环境标 missing 并带原因，列表仍然返回；分发到不存在的环境 400", async () => {
     await app.close();
     await setup({ hosts: ["local", "gone"] });
@@ -979,7 +1010,7 @@ describe("批量：逐项结果、部分失败不回滚", () => {
       false,
     ]);
     expect(copyMd("local", "code-review")).toContain("内容 1.4.2");
-    expect(skills.files("code-review")).toHaveLength(2);
+    expect(skills.files("code-review")).toHaveLength(3);
     expect((await get("/api/v1/skills")).skills[0]).toMatchObject({
       enabled: false,
       status: "disabled",
@@ -1133,5 +1164,128 @@ describe("旧路由回归与迁移", () => {
     ]);
     expect(off.skills).toEqual([]);
     expect(off.report.items).toEqual([]);
+  });
+});
+
+describe("内置技能", () => {
+  const pkg = () => path.join(dir, "pkg-skills");
+  const batch = async (action: string, names: string[]) =>
+    (await post("/api/v1/skills/batch", { action, names })).json().results;
+
+  beforeEach(async () => {
+    mkdirSync(path.join(pkg(), "yuanshu"), { recursive: true });
+    writeFileSync(
+      path.join(pkg(), "yuanshu", "SKILL.md"),
+      md("yuanshu", "总览", "元枢自身"),
+    );
+    await app.close();
+    skills = new SkillStore(db, path.join(dir, "skills"), pkg());
+    skills.ensureBuiltin();
+    await setup();
+  });
+
+  test("列表里带 builtin、全局、缺省启用；会话里全局生效", async () => {
+    const v = (await get("/api/v1/skills")).skills.find(
+      (x: { name: string }) => x.name === "yuanshu",
+    );
+    expect(v).toMatchObject({
+      builtin: true,
+      scope: "global",
+      enabled: true,
+      status: "ready",
+      origin: null,
+      hasScripts: false,
+    });
+    expect(
+      resolveSkills(skills.list(), [], []).skills.map((x) => x.name),
+    ).toEqual(["yuanshu"]);
+  });
+
+  test("可以禁用再启用（禁用后退出会话）；不能卸载、不能改作用域、不能改文件", async () => {
+    expect((await batch("disable", ["yuanshu"]))[0].ok).toBe(true);
+    expect(resolveSkills(skills.list(), [], []).skills).toEqual([]);
+    expect((await batch("enable", ["yuanshu"]))[0].ok).toBe(true);
+    expect((await batch("uninstall", ["yuanshu"]))[0]).toMatchObject({
+      ok: false,
+      error: "builtin",
+    });
+    expect(skills.get("yuanshu")).toBeDefined();
+    expect(
+      (await app.inject({ method: "DELETE", url: "/api/v1/skills/yuanshu" }))
+        .statusCode,
+    ).toBe(409);
+    const scope = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/skills/yuanshu",
+      payload: { scope: "project" },
+    });
+    expect(scope.statusCode).toBe(409);
+    expect(scope.json().error).toBe("builtin");
+    expect(skills.get("yuanshu")?.scope).toBe("global");
+    const put = await app.inject({
+      method: "PUT",
+      url: "/api/v1/skills/yuanshu/file",
+      payload: { path: "SKILL.md", content: "x" },
+    });
+    expect(put.statusCode).toBe(409);
+    expect(put.json().error).toBe("builtin");
+    const del = await app.inject({
+      method: "DELETE",
+      url: "/api/v1/skills/yuanshu/file?path=SKILL.md",
+    });
+    expect(del.statusCode).toBe(409);
+    expect(
+      readFileSync(path.join(pkg(), "yuanshu", "SKILL.md"), "utf8"),
+    ).toContain("元枢自身");
+  });
+
+  test("文件可看（详情页的文件树）", async () => {
+    const r = await get("/api/v1/skills/yuanshu");
+    expect(r.files.map((f: { path: string }) => f.path)).toEqual(["SKILL.md"]);
+    const f = await get("/api/v1/skills/yuanshu/file?path=SKILL.md");
+    expect(f.content).toContain("元枢自身");
+  });
+});
+
+describe("prepare 与 commit（skill_install 的两步）", () => {
+  test("prepare 只取回、不入库；commit 按给定作用域入库，带来源与版本", async () => {
+    publishAll("1.4.2");
+    const prep = await library.prepare({
+      kind: "auto",
+      spec: "@acme/pi-skills@1.4.2",
+    });
+    expect(prep).toMatchObject({
+      name: "code-review",
+      version: "1.4.2",
+      origin: { kind: "npm", pkg: "@acme/pi-skills" },
+    });
+    expect(prep.files.map((f) => f.path)).toContain("scripts/run.sh");
+    expect(skills.list()).toEqual([]);
+    const rec = library.commit(prep, "global");
+    expect(rec).toMatchObject({
+      name: "code-review",
+      scope: "global",
+      version: "1.4.2",
+      origin: { kind: "npm", pkg: "@acme/pi-skills" },
+    });
+    expect(skills.list()).toHaveLength(1);
+  });
+
+  test("界面安装仍默认项目级", async () => {
+    publishAll("1.4.2");
+    expect((await install("npm", "@acme/pi-skills@1.4.2")).json().scope).toBe(
+      "project",
+    );
+  });
+
+  test("prepare 不接受原地登记；名字被占用、保留名一样拒绝", async () => {
+    await expect(
+      library.prepare({ kind: "observed", hostId: "local", path: "/x" }),
+    ).rejects.toMatchObject({ code: "invalid_source" });
+    publishAll("1.4.2");
+    await seedNpm();
+    await expect(
+      library.prepare({ kind: "auto", spec: "@acme/pi-skills@1.4.0" }),
+    ).rejects.toMatchObject({ code: "name_exists", status: 409 });
   });
 });

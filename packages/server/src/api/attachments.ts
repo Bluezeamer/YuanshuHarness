@@ -1,4 +1,4 @@
-// 会话附件接口：上传把原始 body 流式写进该会话隐藏的 attachment directory；读取校验路径必须在会话内。
+// 会话附件接口：上传把原始 body 流式写进该会话所属工作区的附件区；读取校验路径必须在会话内。
 // 鉴权由 /api/v1 作用域统一处理（与文件接口同一套）。
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
@@ -8,7 +8,7 @@ import { pipeline } from "node:stream/promises";
 import type { FastifyInstance } from "fastify";
 import { isInside } from "../permission/paths.js";
 import {
-  type AttachmentDirectories,
+  type AttachmentArea,
   mimeOfFile,
   readHead,
   resolveAttachmentPath,
@@ -23,7 +23,7 @@ const SANDBOXED = new Set(["text/html", "image/svg+xml"]);
 
 export async function attachmentsApi(
   app: FastifyInstance,
-  opts: { pool: SessionPool | null; attachments: AttachmentDirectories },
+  opts: { pool: SessionPool | null; attachments: AttachmentArea },
 ): Promise<void> {
   const { pool, attachments } = opts;
   const base = "/api/v1/sessions/:id/attachments";
@@ -100,11 +100,11 @@ export async function attachmentsApi(
     const sessionId = req.params.id;
     if (!sessionExists(sessionId))
       return reply.code(404).send({ error: "not_found" });
-    const ws = attachments.get(sessionId);
-    const abs = ws ? resolveAttachmentPath(ws.path, req.query.path) : null;
-    if (!ws || !abs) return reply.code(400).send({ error: "invalid_path" });
+    const dir = attachments.get(sessionId);
+    const abs = dir ? resolveAttachmentPath(dir, req.query.path) : null;
+    if (!dir || !abs) return reply.code(400).send({ error: "invalid_path" });
     try {
-      const wsReal = (await env.realpath(ws.path)) ?? ws.path;
+      const wsReal = (await env.realpath(dir)) ?? dir;
       const real = await env.realpath(abs);
       if (!real) {
         // 路径解析不了（不存在、悬空链接等）：存在就按越界拒绝，否则如实 404。

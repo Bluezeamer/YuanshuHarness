@@ -33,3 +33,6 @@ packages/server/web/
 # 同上：打包时从仓库根复制进来的 NOTICE 与 licenses
 packages/server/NOTICE
 packages/server/licenses/
+
+# ys 的随包文档：scripts/sync-ys-docs.sh 从 docs/ 拷来，不入库
+packages/server/ys/docs/

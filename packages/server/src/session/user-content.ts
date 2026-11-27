@@ -1,5 +1,5 @@
 // 用户内容（文字 + 附件）的唯一解析入口：所有「用户发给 agent 的内容」都经这里。
-// 客户端只带附件路径引用，服务端在所属工作区的 attachment directory 内重新 stat / 识别 mime；
+// 客户端只带附件路径引用，服务端在所属工作区的附件区内重新 stat / 识别 mime；
 // 图片读字节并压缩成 ImageInput，其余只出标记行。越界、不存在、图片但模型不支持一律整体拒绝。
 import type { ExecEnv } from "../env/types.js";
 import { isInside } from "../permission/paths.js";

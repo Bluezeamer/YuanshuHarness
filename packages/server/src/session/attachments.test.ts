@@ -3,11 +3,10 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { makeTmpDir } from "../../test/support/tmp-registry.js";
-import { openDatabase } from "../store/db.js";
-import { DirectoryStore } from "../store/directories.js";
 import {
   ATTACHMENT_MARKER,
-  AttachmentDirectories,
+  AttachmentArea,
+  attachmentAddress,
   attachmentLine,
   attachmentNameOfPath,
   formatSize,
@@ -112,10 +111,10 @@ test("标记行：注入格式严格符合契约，且能原样解析回来", ()
   expect(lines[0]).toBe(text);
   expect(lines[1]).toBe("");
   expect(lines[2]).toBe(
-    "[attach_file] attachment:/2026-10-27/ab12cd34-a.txt (text/plain, 532 B)",
+    '[attach_file] host="ys" path="/attachments/2026-10-27/ab12cd34-a.txt" (text/plain, 532 B)',
   );
   expect(lines[3]).toBe(
-    "[attach_file] attachment:/2026-10-27/ab12cd35-b.png (image/png, 3.3 MB)",
+    '[attach_file] host="ys" path="/attachments/2026-10-27/ab12cd35-b.png" (image/png, 3.3 MB)',
   );
   expect(lines[2]).toContain(ATTACHMENT_MARKER);
 
@@ -159,9 +158,17 @@ test("标记解析：没有标记时原样返回；只剥离末尾连续的标�
   });
   // 尾部格式不合法的行不剥
   expect(
-    splitAttachmentMarkers("x\n\n[attach_file] attachment:/a (text/plain)")
-      .text,
-  ).toBe("x\n\n[attach_file] attachment:/a (text/plain)");
+    splitAttachmentMarkers(
+      'x\n\n[attach_file] host="ys" path="/attachments/a" (text/plain)',
+    ).text,
+  ).toBe('x\n\n[attach_file] host="ys" path="/attachments/a" (text/plain)');
+  // 旧写法与别的主机、别的目录都不认
+  for (const bad of [
+    "[attach_file] attachment:/2026-10-27/a.txt (text/plain, 1 B)",
+    '[attach_file] host="local" path="/attachments/a" (text/plain, 1 B)',
+    '[attach_file] host="ys" path="/skills/a" (text/plain, 1 B)',
+  ])
+    expect(splitAttachmentMarkers(`x\n\n${bad}`).attachments).toBeUndefined();
 });
 
 test("resolveAttachmentPath：只接受会话 directory 内的相对路径", () => {
@@ -188,19 +195,17 @@ test("attachmentNameOfPath：去掉落盘随机前缀", () => {
   expect(attachmentNameOfPath("./2026-10-27/note.txt")).toBe("note.txt");
   expect(
     attachmentLine({ path: "./a", mime: "text/plain", sizeText: "1 B" }),
-  ).toBe("[attach_file] attachment:/a (text/plain, 1 B)");
+  ).toBe('[attach_file] host="ys" path="/attachments/a" (text/plain, 1 B)');
+  expect(attachmentAddress("./2026-10-27/x.png")).toBe(
+    'host="ys" path="/attachments/2026-10-27/x.png"',
+  );
 });
 
-describe("AttachmentDirectories.reserve / save / saveFrom", () => {
-  /** 真库 + 真 store，数据目录由 tmp-registry 统一删。 */
+describe("AttachmentArea.reserve / save / saveFrom", () => {
+  /** 真文件系统，数据目录由 tmp-registry 统一删。 */
   const setup = (ownerOf?: (sessionId: string) => string) => {
     const dataDir = makeTmpDir("yuanshu-attach-save-");
-    const db = openDatabase(dataDir);
-    const dirs = new AttachmentDirectories(
-      new DirectoryStore(db),
-      dataDir,
-      ownerOf,
-    );
+    const dirs = new AttachmentArea(dataDir, ownerOf);
     /** 会话附件区里的所有文件名（递归、相对会话目录），用来找残留的 .part。 */
     const files = (sessionId: string): string[] => {
       const out: string[] = [];
@@ -302,7 +307,7 @@ describe("AttachmentDirectories.reserve / save / saveFrom", () => {
     expect(attachmentNameOfPath(b.path)).toBe("same.png");
   });
 
-  test("removeSession（没有工作区、回退成会话自己）：目录与 directory 行都清掉，别的会话不受影响", async () => {
+  test("removeSession（没有工作区、回退成会话自己）：目录清掉，别的会话不受影响", async () => {
     const { dirs } = setup();
     await dirs.save("s1", "a.png", Buffer.from("a"));
     await dirs.save("s2", "b.png", Buffer.from("b"));
@@ -320,9 +325,9 @@ describe("AttachmentDirectories.reserve / save / saveFrom", () => {
   test("按工作区存放：同一工作区的会话共用一块附件区，删会话不清；删属主才清", async () => {
     const { dirs } = setup((id) => (id === "loose" ? id : "ws-1"));
     const saved = await dirs.save("parent", "a.png", Buffer.from("a"));
-    // 子会话（同一工作区）看到同一块：路径、归属行都一样
+    // 子会话（同一工作区）看到同一块：路径、属主都一样
     expect(dirs.pathOf("child")).toBe(dirs.pathOf("parent"));
-    expect(dirs.get("child")?.id).toBe(dirs.get("parent")?.id);
+    expect(dirs.ownerOf("child")).toBe(dirs.ownerOf("parent"));
     expect(
       existsSync(path.join(dirs.pathOf("child"), saved.path.slice(2))),
     ).toBe(true);

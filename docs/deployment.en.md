@@ -13,6 +13,7 @@ How to run Yuanshu, configure access control, and use it from a phone. For the p
 | Listen address | `--host` | `YUANSHU_HOST` | `127.0.0.1` |
 | Listen port | `--port` | `YUANSHU_PORT` | `7420` |
 | Data directory | `--data-dir` | `YUANSHU_DATA_DIR` | `~/.yuanshu` |
+| Config directory (ysHome: global conventions, skills, MCP registry, i.e. the files you and the agent author and configure) | none | `YS_HOME` | `~/.ys` |
 | Access token | `--token` | `YUANSHU_TOKEN` | none (may be omitted only when listening on loopback) |
 | Allowed source networks | `--allow-cidr` (comma-separated) | `YUANSHU_ALLOW_CIDR` | unrestricted |
 | Extra trusted page origins | `--trusted-origin` (comma-separated, e.g. `https://ys.example.com`) | `YUANSHU_TRUSTED_ORIGINS` | none |
@@ -30,7 +31,7 @@ Startup checks and access control:
 
 ## Docker
 
-The image is not published yet; build it from the repository root: `docker build -t yuanshu .`. The image runs as user `node` (uid 1000), keeps its data in `/data` and listens on `0.0.0.0:7420`.
+The image is not published yet; build it from the repository root: `docker build -t yuanshu .`. The image runs as user `node` (uid 1000), keeps its data in `/data` and its config (ysHome) in `/data/ys`, both on the data volume (back up or move one volume only), and listens on `0.0.0.0:7420`.
 
 ```bash
 docker run -d --name yuanshu -p 7420:7420 -e YUANSHU_TOKEN -v yuanshu-data:/data yuanshu

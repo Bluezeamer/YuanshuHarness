@@ -28,7 +28,7 @@ export function registerExecTools(
   pi.registerTool({
     name: "browser_exec",
     label: "在页面里执行脚本",
-    description: `在页面自己的 JavaScript 环境里执行一段脚本并取回结果，用来读页面变量与状态、调用页面函数、读 IndexedDB、探测页面用的框架、改 DOM 看效果：快照与 browser_dom 够不着的东西都靠它。script 是一个 async 函数的函数体：可以 await，用 return 给出结果（不 return 就是 undefined）。给了 ref（最近一次快照里的编号，如 e12，iframe 里的 f1e3 也行）时函数体里多一个变量 el，就是那个元素；不给就没有 el。结果在页面里序列化成 JSON（缩进两个空格）：函数写成 [Function 名]，DOM 节点写成 [Element <标签#id.类名>]，环写成 [Circular]，Map 与 Set 写成 {"[Map]": [[k, v]…]} 与 {"[Set]": [v…]}，bigint 写成 123n，NaN / Infinity 写成字符串。脚本里抛的异常不会让工具失败，会照实写成 THREW: 加 name、message 与栈的前几行。30 秒没有返回算超时。脚本能做的事和页面自己的脚本一样多（改页面状态、发请求、跳转都行），所以用它改过页面之后要重新看快照；工具本身不影响快照的对比基线。${UNTRUSTED}`,
+    description: `Run a script in the JavaScript environment of the page and bring back the result, for reading page variables and state, calling page functions, reading IndexedDB, probing which framework the page uses, and changing the DOM to see the effect: everything the snapshot and browser_dom cannot reach goes through it. script is the body of an async function: you can await, and return gives the result (no return means undefined). With ref (an id from the most recent snapshot, e.g. e12, or f1e3 inside an iframe) the body gets an extra variable el, which is that element; without it there is no el. The result is serialized to JSON inside the page (indented by two spaces): functions become [Function name], DOM nodes [Element <tag#id.class>], cycles [Circular], Map and Set {"[Map]": [[k, v]...]} and {"[Set]": [v...]}, bigint 123n, and NaN / Infinity become strings. An exception thrown by the script does not fail the tool; it is reported as THREW: with name, message and the first lines of the stack. No return within 30 seconds counts as a timeout. The script can do as much as the page's own scripts (change page state, send requests, navigate), so re-read the snapshot after using it to change the page; the tool itself does not affect the comparison baseline of snapshots.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
@@ -37,12 +37,12 @@ export function registerExecTools(
           type: "string",
           maxLength: SCRIPT_MAX,
           description:
-            "要执行的 async 函数体：可以 await，用 return 给结果；给了 ref 时可用变量 el",
+            "the async function body to run: you can await, return gives the result; with ref the variable el is available",
         },
         ref: {
           type: "string",
           description:
-            "可选：在这个元素上执行（最近一次快照里的编号，如 e12），函数体里多一个 el",
+            "Optional: run on this element (an id from the most recent snapshot, e.g. e12); the body gets an extra el",
         },
       },
       required: ["pageId", "script"],
@@ -57,11 +57,11 @@ export function registerExecTools(
       const script = stringArg(
         p.script,
         "script",
-        "要执行的 async 函数体，如 return document.title",
+        "the async function body to run, e.g. return document.title",
       );
       if (script.length > SCRIPT_MAX)
         throw new Error(
-          `script 最长 ${SCRIPT_MAX} 字符，现在 ${script.length} 字符：请拆成几段执行`,
+          `script allows at most ${SCRIPT_MAX} characters, now ${script.length}: split it into several runs`,
         );
       const ref = p.ref === undefined ? null : refArg(p.ref);
       return guarded(async () => {
@@ -74,8 +74,8 @@ export function registerExecTools(
         // 脚本可能弹出对话框把页面卡住：这时不去读标题（会一直等），标题写固定说明。
         const title =
           handle.dialog() !== null
-            ? "（页面在等对话框）"
-            : (await handle.title()) || "（无标题）";
+            ? "(page is waiting on a dialog)"
+            : (await handle.title()) || "(untitled)";
         const view = renderExec(outcome, { title, url: handle.url() });
         if (!view.elided) return text(view.text);
         // 工具结果的文字有扩展统一遮罩，落文件的没有：这里自己遮一遍。

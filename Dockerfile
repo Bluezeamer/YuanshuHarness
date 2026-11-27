@@ -44,7 +44,8 @@ RUN npm install -g --omit=dev --no-audit --no-fund /tmp/*.tgz \
  && rm -rf /tmp/*.tgz /root/.npm \
  && mkdir /data \
  && chown node:node /data
-ENV YUANSHU_HOST=0.0.0.0 YUANSHU_DATA_DIR=/data
+# ysHome（全局约定、技能、MCP 登记等创作与配置的文件）也放在数据卷上，备份与迁移只拷 /data
+ENV YUANSHU_HOST=0.0.0.0 YUANSHU_DATA_DIR=/data YS_HOME=/data/ys
 USER node
 EXPOSE 7420
 # 服务转发出口的默认端口段（YUANSHU_FORWARD_PORTS 可改）：要让用户在自己的浏览器里用环境里的服务，运行时要一并发布

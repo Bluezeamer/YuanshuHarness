@@ -1,6 +1,7 @@
 // 对话标签要的会话元信息（标题、状态、agent 现在工作的目录）与主机展示名：桌面壳与手机端共用这一份。
 import { useCallback, useMemo } from "react";
 import type { ChatTabEnv, SessionMeta } from "../../features/chat/tab";
+import { labelHosts } from "../../features/workspace/hostLabels";
 import type { HostInfo } from "../../features/workspace/layoutContext";
 import { useLibraryState } from "../../features/workspace/library/LibraryProvider";
 import { hostIdOf } from "./hosts";
@@ -22,10 +23,24 @@ export function useChatMeta(hosts: readonly HostInfo[]): {
       environmentId,
     [hosts],
   );
+  // 目录 → 它所在工作区的主目录所在的环境：对话页脚里的主机名按那个工作区的叫法（local / server / 连接名）
   const directoryById = useMemo(
     () =>
-      new Map(workspaces.flatMap((w) => w.directories).map((d) => [d.id, d])),
+      new Map(
+        workspaces.flatMap((w) =>
+          w.directories.map(
+            (d) => [d.id, { d, main: w.directories[0] }] as const,
+          ),
+        ),
+      ),
     [workspaces],
+  );
+  const placeName = useCallback(
+    (environmentId: string, main: { environmentId: string } | undefined) =>
+      labelHosts(hosts, main && hostIdOf(main.environmentId)).find(
+        (h) => h.id === hostIdOf(environmentId),
+      )?.name ?? environmentId,
+    [hosts],
   );
   const env = useMemo<ChatTabEnv>(
     () => ({
@@ -33,7 +48,10 @@ export function useChatMeta(hosts: readonly HostInfo[]): {
         const s = titleOf.get(id);
         if (!s) return undefined;
         // agent 现在工作的目录：会话的当前目录 → 在哪台主机、哪个路径
-        const d = s.directoryId ? directoryById.get(s.directoryId) : undefined;
+        const hit = s.directoryId
+          ? directoryById.get(s.directoryId)
+          : undefined;
+        const d = hit?.d;
         return {
           title: s.title,
           agentName: "agent",
@@ -42,7 +60,7 @@ export function useChatMeta(hosts: readonly HostInfo[]): {
             ? {
                 place: {
                   host: hostIdOf(d.environmentId),
-                  hostName: hostLabel(d.environmentId),
+                  hostName: placeName(d.environmentId, hit?.main),
                   path: d.path,
                 },
               }
@@ -50,7 +68,7 @@ export function useChatMeta(hosts: readonly HostInfo[]): {
         };
       },
     }),
-    [titleOf, directoryById, hostLabel],
+    [titleOf, directoryById, placeName],
   );
   return { env, hostLabel };
 }

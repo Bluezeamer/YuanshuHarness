@@ -389,13 +389,13 @@ describe("delayMs", () => {
     const table = watchRoutes(page as never);
     await expect(
       table.add(rule({ delayMs: DELAY_MAX_MS + 1, action: { kind: "block" } })),
-    ).rejects.toThrow("delayMs 要在 0–10000 之间");
+    ).rejects.toThrow("delayMs must be between 0 and 10000");
     await expect(
       table.add(rule({ delayMs: -1, action: { kind: "block" } })),
-    ).rejects.toThrow("delayMs 要在 0–10000 之间");
+    ).rejects.toThrow("delayMs must be between 0 and 10000");
     await expect(
       table.add(rule({ delayMs: 1.5, action: { kind: "block" } })),
-    ).rejects.toThrow("delayMs 要在 0–10000 之间");
+    ).rejects.toThrow("delayMs must be between 0 and 10000");
     expect(table.list()).toEqual([]);
   });
 });
@@ -408,7 +408,9 @@ describe("登记、删除与编号", () => {
       await table.add(rule({ pattern: `**/a${i}`, action: { kind: "block" } }));
     await expect(
       table.add(rule({ pattern: "**/last", action: { kind: "block" } })),
-    ).rejects.toThrow(`每个页面最多 ${ROUTE_MAX} 条拦截规则：先删掉不用的`);
+    ).rejects.toThrow(
+      `At most ${ROUTE_MAX} intercept rules per page: remove the ones you no longer use first`,
+    );
     expect(table.list()).toHaveLength(ROUTE_MAX);
   });
 

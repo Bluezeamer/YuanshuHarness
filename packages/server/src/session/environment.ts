@@ -66,6 +66,10 @@ export const cwdSection = (
     ? `The session works in the directory ${start.ref} (${start.path}). It cannot switch directories; relative paths and bash use it.`
     : `The session starts in its main directory ${start.ref} (${start.path}). The current directory starts there; relative paths and bash use the current directory.`;
 
+// 问到元枢自身（文档、全局技能、MCP、约定）时的入口；随包内容只在升级时变，不影响前缀的稳定
+const YS_POINTER =
+  'Yuanshu\'s own documentation and global configuration (skills, MCP servers, conventions, workflows) are on the virtual host ys. When asked about Yuanshu itself, read(host="ys", path="/README.md") first.';
+
 export function environmentSection(i: EnvironmentInput): string | null {
   if (i.hosts.length === 0) return null;
   const started = i.startedAt
@@ -86,5 +90,6 @@ export function environmentSection(i: EnvironmentInput): string | null {
     );
     for (const d of h.directories) lines.push(`  - ${d.ref}  ${d.path}`);
   }
+  lines.push("", YS_POINTER);
   return lines.join("\n");
 }

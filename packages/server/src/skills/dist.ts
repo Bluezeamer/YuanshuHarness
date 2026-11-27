@@ -1,9 +1,8 @@
 // 分发达标度：读环境上技能副本的同步清单，与库里的哈希对比（对账判据与 sync.ts 相同：清单哈希）。
 import type { ExecEnv } from "../env/types.js";
-import { pathOf } from "../permission/paths.js";
 import type { SkillRecord } from "../store/skills.js";
 import { readEnvSkillDir } from "./env.js";
-import { hashFiles, SKILL_FILE } from "./spec.js";
+import { hashFiles } from "./spec.js";
 import { readManifest } from "./sync.js";
 
 // 每台环境一项：in-sync 与库一致；behind 有副本但与库不同；missing 没有副本（探测不到时也是 missing，并带 error）。
@@ -53,21 +52,13 @@ export class HostGuard {
   }
 }
 
-// 某台环境上这个技能的副本状态；dirs 是应有副本的目录（全局技能一个，项目级技能每个被分配的 directory 一个）。
+// 某台环境上这个技能的副本状态；dirs 是应有副本的目录（ssh 主机上全局技能一个，项目级技能每个被分配的 directory 一个）。
 export async function probeCopies(
   e: ExecEnv,
   hostId: string,
   rec: SkillRecord,
   dirs: string[],
 ): Promise<DistItem> {
-  const o = rec.origin;
-  // observed 的原件就是它所在环境上的那一份。
-  if (o?.kind === "observed" && o.hostId === hostId) {
-    const ok = (await e.stat(pathOf(e).join(o.path, SKILL_FILE)))?.isFile;
-    return ok
-      ? { hostId, version: null, hash: rec.hash, state: "in-sync" }
-      : missing(hostId, "原件已不存在");
-  }
   let found = 0;
   let stale: { hash: string | null; version: string | null } | null = null;
   for (const dir of dirs) {

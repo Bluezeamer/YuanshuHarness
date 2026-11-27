@@ -1,5 +1,5 @@
 // 内置工具的出厂规则矩阵：cwd 内 / cwd 外 × 放行 / 审批（没有「禁止」：不想让模型用就去掉这项能力）。
-// 矩阵只管「按路径落点分档」这一条轴；敏感路径、解释器前缀不可记住、root shell、sudo、
+// 矩阵只管「按路径落点分档」这一条轴；敏感路径、解释器与包装器前缀不吃放行、root shell、sudo、
 // 隐私变量范围这类不对等的约束是不变式，不进矩阵，也不会被「放行」绕过（见 decide.ts）。
 export const POLICIES = ["allow", "ask"] as const;
 export type Policy = (typeof POLICIES)[number];
@@ -51,6 +51,24 @@ export const MATRIX_TOOLS: readonly MatrixTool[] = [
   { name: "team_status", kind: "flat", factory: flat("allow") },
   { name: "team_diff", kind: "flat", factory: flat("allow") },
   { name: "team_disband", kind: "flat", factory: flat("allow") },
+  // 自动化组：skill_install 自己出批准卡（来源、版本、大小、是否含可执行内容），取回之后才知道；
+  // 出厂每次都问，完全允许档或这里设为放行时不问。
+  { name: "skill_install", kind: "flat", factory: flat("ask") },
+  // 任务工具：创建、修改、删除、立即运行各自出批准卡（写明做什么），每次都问；一次性的自唤醒与只读的 task_list 除外。
+  { name: "task_create", kind: "flat", factory: flat("ask") },
+  { name: "task_list", kind: "flat", factory: flat("allow") },
+  { name: "task_update", kind: "flat", factory: flat("ask") },
+  { name: "task_delete", kind: "flat", factory: flat("ask") },
+  { name: "task_run", kind: "flat", factory: flat("ask") },
+  // 应用登记：自己出批准卡（草稿位置、文件数与大小；登记后会在转发端口上对外提供），每次都问。
+  { name: "app_register", kind: "flat", factory: flat("ask") },
+  // 应用新建：自己出批准卡（名称、描述、类型，以及空壳与信任的说明），每次都问。
+  { name: "app_create", kind: "flat", factory: flat("ask") },
+  // 应用删除：同样自己出批准卡（连目录、数据与历史一起删，挂着的任务怎么处理），每次都问。
+  { name: "app_delete", kind: "flat", factory: flat("ask") },
+  // 应用重启：不审批。它只重跑创建时已经批准的命令（app.yaml 的 build / start），而且要求会话已有
+  // 该应用的写授权（改它的文件会给那张卡片，卡片上写明这些命令以 Server 的用户身份执行），没有就拒。
+  { name: "app_restart", kind: "flat", factory: flat("allow") },
   // 浏览器：外部站点由 browser_open 自己审批（按工作区记住），高敏感站点的逐动作确认在工具里；其余只作用于已打开的页面。
   { name: "browser_open", kind: "flat", factory: flat("ask") },
   { name: "browser_pages", kind: "flat", factory: flat("allow") },

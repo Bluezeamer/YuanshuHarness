@@ -117,14 +117,18 @@ export function watchRoutes(page: Page): RouteTable {
   return {
     async add(rule) {
       if (rules.length >= ROUTE_MAX)
-        throw new Error(`每个页面最多 ${ROUTE_MAX} 条拦截规则：先删掉不用的`);
+        throw new Error(
+          `At most ${ROUTE_MAX} intercept rules per page: remove the ones you no longer use first`,
+        );
       if (
         rule.delayMs !== undefined &&
         (!Number.isInteger(rule.delayMs) ||
           rule.delayMs < 0 ||
           rule.delayMs > DELAY_MAX_MS)
       )
-        throw new Error(`delayMs 要在 0–${DELAY_MAX_MS} 之间（整数毫秒）`);
+        throw new Error(
+          `delayMs must be between 0 and ${DELAY_MAX_MS} (integer milliseconds)`,
+        );
       // 登记成功才占用编号：glob 不合法的规则不留在表里，也不占号。
       const info: RouteInfo = { ...rule, id: nextId, hits: 0 };
       const handler = async (route: Route): Promise<void> => {

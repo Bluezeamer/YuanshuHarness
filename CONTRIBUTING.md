@@ -26,6 +26,7 @@ scripts/preview.sh                          # 构建并起一个本机预览服�
 ```
 
 - 在对应的包里跑单个测试：`pnpm --filter yuanshu-harness-web exec vitest run <路径>`（server 同理，包名 `yuanshu-harness-server`）。不要在仓库根目录直接 `npx vitest`，它会把 `node_modules` 里的第三方测试扫进来。
+- 随包目录 `packages/server/ys/`：`README.md` 是手写、入库的；`docs/` 是构建时由 `scripts/sync-ys-docs.sh` 从仓库 `docs/` 拷进去的，不入库（`pack.sh` 与 `preview.sh` 会跑，只跑 `pnpm build` 不会）。它是虚拟主机 `ys` 的 `/README.md` 与 `/docs/`，设计见 [`docs/model/ys-home.md`](docs/model/ys-home.md) §7。
 - 界面、布局、滚动、输入法、终端、各处接线这类改动，单测（jsdom）测不出来，要用 `scripts/verify-*.mjs` 真浏览器脚本验证。每个脚本开头的注释写了它验什么；怎么选、怎么写见 [`.agents/skills/ys-delivery/references/verify-scripts.md`](.agents/skills/ys-delivery/references/verify-scripts.md)。
 - 提 PR 前跑一遍 `scripts/check.sh`，它与 CI 是同一份（要 Docker 与 Chromium，不能跳过）。只想跑其中一段时给阶段名：`core`（类型、lint、单测、构建、装包冒烟）、`ui-settings`、`ui-chat`、`ui-workspace`、`ui-canvas`、`ui-mobile`、`browser`（真机验收）、`image`（镜像冒烟）；CI 把这些阶段并行跑。新增的 `scripts/verify-*.mjs` 要归进某个阶段，漏接会让自检失败。
 

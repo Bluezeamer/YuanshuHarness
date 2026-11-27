@@ -165,7 +165,7 @@ describe.skipIf(!enabled)("Cookie 与 Web 存储（真实 Chromium）", () => {
     try {
       expect(
         await error(writeCookie(ctx, blank, { name: "x", value: "y" })),
-      ).toBe("当前页面不是 http(s) 地址，要给 domain");
+      ).toBe("The current page is not an http(s) address; give domain");
     } finally {
       await blank.close();
     }
@@ -278,7 +278,9 @@ describe.skipIf(!enabled)("Cookie 与 Web 存储（真实 Chromium）", () => {
     const blank = await ctx.newPage();
     try {
       const msg = await error(readWebStorage(blank, "local", { op: "get" }));
-      expect(msg).toContain("这个页面的源不能访问 localStorage");
+      expect(msg).toContain(
+        "The origin of this page cannot access localStorage",
+      );
       expect(msg).toContain("SecurityError");
     } finally {
       await blank.close();

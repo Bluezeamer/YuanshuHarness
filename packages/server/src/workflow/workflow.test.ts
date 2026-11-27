@@ -504,6 +504,8 @@ describe("停止与任务", () => {
       .flatMap((r) => (r.body.messages ?? []) as Msg[])
       .filter((m) => m.role === "tool")
       .map((m) => plain(m.content));
-    expect(results.some((t) => t.includes("用户拒绝了这次运行"))).toBe(true);
+    expect(results.some((t) => t.includes("The user denied this run"))).toBe(
+      true,
+    );
   });
 });

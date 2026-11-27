@@ -43,7 +43,7 @@ description: 元枢 Harness 手机端（`/m/` 入口、手机版导航与页面�
 - 只管外壳：导航请求 network-first、失败回退缓存的壳；带哈希的静态资源 cache-first；**绝不拦 `/api` 与 WebSocket，不缓存带 `Authorization` 的请求**；更新由 sw 通知页面、用户点「刷新」才生效。别抄「cache-first 一切 + Workbox + 从第三方域名 `importScripts`」的示例（会破坏流式，也违反不引第三方域名资源的守卫）。
 - **每条 `push` 必须显示通知**（Chrome 有静默推送预算，违反会弹通用通知；iOS 会撤销订阅）；撤回已发的通知用同 `tag` 替换成低调文案，不要静默关闭。`notificationclick` 里自己 `close()`，已有同源窗口就 `focus()` 并 `postMessage` 导航，否则 `openWindow('/m/…')`。通知上**不放 actions**（Safari 不支持，且批准前要先看命令）。service worker 里读不到 `localStorage` / `sessionStorage`。
 - 订阅一律走 `registration.pushManager`（子作用域下 `window.pushManager` 在 iOS 取不到）；请求权限必须在用户手势里，设置页放按钮，不要在加载时弹。
-- 服务端：VAPID 密钥**生成一次持久化、不轮换**（浏览器每个源只认一个公钥，换了用户要手动清权限）；`subject` 用 `mailto:`（`https://localhost` 在 Safari 返回 `BadJwtToken`）；载荷只放事件 id、类型与几十字文字，**≤ 2 KB**（FCM 桥接的 Firefox 上限约 2744 字节）、不要补零；返回 404 / 410 立即删订阅；`Urgency: high`、TTL 取小时级（审批在服务端会一直挂着）；**不硬编码推送服务白名单**（会挡掉 UnifiedPush 用户）；订阅表按设备令牌绑定，撤销设备即删订阅。
+- 服务端：VAPID 密钥**生成一次持久化、不轮换**（浏览器每个源只认一个公钥，换了用户要手动清权限）；`subject` 用 `mailto:`（`https://localhost` 在 Safari 返回 `BadJwtToken`）；载荷只放事件 id、类型与几十字文字（定时任务的 `task_*` 类另带一句 `body`：会话任务的回复开头或 `exit code N`，tag 按任务，`process` 应用被放弃时的 `app_stopped` 也带 `body`（失败原因的第一行），tag 是 `a:<应用名>`；`public/sw.js` 的 `KIND_TEXT` 加了新类型要同步），**≤ 2 KB**（FCM 桥接的 Firefox 上限约 2744 字节）、不要补零；返回 404 / 410 立即删订阅；`Urgency: high`、TTL 取小时级（审批在服务端会一直挂着）；**不硬编码推送服务白名单**（会挡掉 UnifiedPush 用户）；订阅表按设备令牌绑定，撤销设备即删订阅。
 - Web Push 经 Google 的 FCM：无 Google 服务的设备、服务端连不上 FCM 的部署收不到，这是接受的边界，不为它加别的通道。
 
 ## PWA 壳

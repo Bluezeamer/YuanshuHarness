@@ -2,7 +2,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,12 +38,19 @@ afterEach(async () => {
 const md = (v: string) =>
   `---\nname: code-review\ndescription: 审查 diff\n---\n\n内容 ${v}\n`;
 
-test("安装 → 待分发 → 分发到本机 → 锁定 → 补齐不越过锁定版", async () => {
+test("安装 → 全局 → 本机直接用库目录，无需分发 → 锁定 → 卸载", async () => {
   const fetcher: SkillFetcher = {
     versions: async () => ["1.5.0", "1.4.0"],
     fetch: async (_s, version) => ({
       name: "code-review",
-      files: [{ path: "SKILL.md", content: Buffer.from(md(version)) }],
+      files: [
+        { path: "SKILL.md", content: Buffer.from(md(version)) },
+        {
+          path: "scripts/run.sh",
+          content: Buffer.from(`echo ${version}\n`),
+          mode: 0o755,
+        },
+      ],
     }),
   };
   server = createServer(
@@ -71,35 +80,39 @@ test("安装 → 待分发 → 分发到本机 → 锁定 → 补齐不越过锁
     // biome-ignore lint/suspicious/noExplicitAny: 测试里按需取响应字段
     return { status: r.status, json: (await r.json()) as any };
   };
-  const copy = path.join(
+  // 技能内容就在 ysHome（缺省 ~/.ys）下的 skills 里，本机不再另拷一份
+  const file = path.join(
     process.env.HOME as string,
-    ".agents/skills/yuanshu/code-review/SKILL.md",
+    ".ys/skills/code-review/SKILL.md",
   );
 
   const installed = await call("POST", "/skills/install", {
     source: { kind: "npm", spec: "@acme/pi-skills@1.5.0" },
   });
   expect(installed.status).toBe(201);
-  // 新装默认是项目级：不按环境分发，没有各环境的状态；打开全局后才有，且还没有副本
+  // 新装默认是项目级：不按环境分发，没有各环境的状态
   expect(installed.json.scope).toBe("project");
   expect(installed.json.dist).toEqual([]);
-  expect(existsSync(copy)).toBe(false);
+  expect(readFileSync(file, "utf8")).toContain("内容 1.5.0");
   const flipped = await call("PATCH", "/skills/code-review", {
     scope: "global",
   });
   expect(flipped.status).toBe(200);
-  expect((await call("GET", "/skills")).json.skills[0].dist).toEqual([
-    { hostId: "local", version: null, hash: null, state: "missing" },
-  ]);
+  // 带脚本的全局技能在本机直接用库目录里的脚本（保留可执行位）：没有副本可分发，也不探测本机
+  expect(
+    statSync(path.join(path.dirname(file), "scripts/run.sh")).mode & 0o111,
+  ).not.toBe(0);
+  expect((await call("GET", "/skills")).json.skills[0].dist).toEqual([]);
   const dist = await call("POST", "/skills/code-review/distribute", {
     hostIds: ["local"],
   });
-  expect(dist.json.results).toEqual([{ hostId: "local", status: "added" }]);
-  expect(dist.json.skill.dist[0]).toMatchObject({
-    hostId: "local",
-    state: "in-sync",
-    version: "1.5.0",
-  });
+  expect(dist.json.results).toEqual([
+    {
+      hostId: "local",
+      status: "unchanged",
+      message: "本机直接使用 ys 里的技能，无需分发",
+    },
+  ]);
 
   const locked = await call("POST", "/skills/code-review/lock", {
     version: "1.4.0",
@@ -108,15 +121,10 @@ test("安装 → 待分发 → 分发到本机 → 锁定 → 补齐不越过锁
     version: "1.4.0",
     lockedVersion: "1.4.0",
   });
-  expect((await call("GET", "/skills")).json.skills[0].dist[0].state).toBe(
-    "behind",
+  expect(readFileSync(file, "utf8")).toContain("内容 1.4.0");
+  expect((await call("POST", "/skills/code-review/sync")).json.results).toEqual(
+    [],
   );
-  const synced = await call("POST", "/skills/code-review/sync");
-  expect(synced.json.results).toEqual([{ hostId: "local", status: "updated" }]);
-  expect(synced.json.skill.dist[0]).toMatchObject({
-    state: "in-sync",
-    version: "1.4.0",
-  });
 
   const gone = await call("POST", "/skills/batch", {
     names: ["code-review", "ghost-skill"],
@@ -126,5 +134,5 @@ test("安装 → 待分发 → 分发到本机 → 锁定 → 补齐不越过锁
     true,
     false,
   ]);
-  expect(existsSync(copy)).toBe(false);
+  expect(existsSync(file)).toBe(false);
 });

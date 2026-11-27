@@ -88,7 +88,7 @@ test("同窗格两个终端标签：切换时换成另一个组件实例，不�
     await store.setWorkspace("ws1");
   });
 
-  const pane = screen.getByRole("region", { name: "窗格 · Server" });
+  const pane = screen.getByRole("region", { name: "窗格 · local" });
   const addTerm = async () => {
     await act(async () => {
       fireEvent.click(within(pane).getByRole("button", { name: "新建标签页" }));

@@ -30,6 +30,7 @@ import {
   type Where,
 } from "./tools.js";
 import type { ExecEnv } from "./types.js";
+import { YsEnv } from "./ys-env.js";
 
 interface Tool {
   name: string;
@@ -270,6 +271,24 @@ describe("本机环境的工具", () => {
       (e: unknown) => e,
     )) as Error;
     expect(lsErr.message).toContain(`(on local:${path.join(dir, "nodir")})`);
+  });
+
+  test("找不到的路径长得像附件文件：提示改用 host=ys；别的路径不带这句", async () => {
+    const call = await load(() => ({ env: new LocalEnv(), cwd: dir }));
+    const attach = "/2026-11-16/ab12cd34-report.pdf";
+    const err = (await call("read", { path: attach }).catch(
+      (e: unknown) => e,
+    )) as Error;
+    expect(err.message).toContain(`host="ys", path="/attachments${attach}"`);
+    // 相对路径同样认得出（落在当前目录之下，取日期目录起的尾巴）
+    const rel = (await call("read", { path: attach.slice(1) }).catch(
+      (e: unknown) => e,
+    )) as Error;
+    expect(rel.message).toContain(`host="ys", path="/attachments${attach}"`);
+    const plain = (await call("read", {
+      path: path.join(dir, "2026-11-16", "report.pdf"),
+    }).catch((e: unknown) => e)) as Error;
+    expect(plain.message).not.toContain("attachment");
   });
 
   test("缺省 path：ls / find / grep 作用于 host 给的目录", async () => {
@@ -514,6 +533,68 @@ describe("本机环境的工具", () => {
     );
     // 本机仍不经过环境原语
     expect(s.calls).toEqual([]);
+  });
+});
+
+describe("ys 虚拟主机的工具", () => {
+  // ys 的路径是虚拟的（/AGENTS.md、/skills/…），不能交给 SDK 自带的本地实现去碰真实文件系统：
+  // 六个文件工具都要走环境原语，写进用户目录、读得到随包内容。
+  function ys() {
+    const base = makeTmpDir("yuanshu-tools-ys-");
+    const layout = {
+      packageDir: path.join(base, "pkg"),
+      home: path.join(base, "home"),
+      attachmentsDir: path.join(base, "att"),
+    };
+    mkdirSync(layout.packageDir, { recursive: true });
+    writeFileSync(path.join(layout.packageDir, "README.md"), "ship needle\n");
+    mkdirSync(path.join(layout.home, "skills", "mine"), { recursive: true });
+    writeFileSync(
+      path.join(layout.home, "skills", "mine", "SKILL.md"),
+      "my needle\n",
+    );
+    return { layout, env: new YsEnv(layout) };
+  }
+
+  test("读写与检索：虚拟路径落到真实目录，读得到随包与用户目录里的内容", async () => {
+    const { layout, env } = ys();
+    const call = await load(() => ({ env, cwd: "/" }));
+    expect(await call("read", { path: "/README.md" })).toContain("ship needle");
+    // 这几处用 ys 里才有的路径：真实文件系统里没有 /skills，走了 SDK 的本地实现会报找不到
+    expect(await call("ls", { path: "/skills" })).toContain("mine");
+    expect(await call("find", { path: "/skills", pattern: "*.md" })).toContain(
+      "SKILL.md",
+    );
+    expect(
+      await call("grep", { path: "/skills", pattern: "needle" }),
+    ).toContain("mine/SKILL.md:1: my needle");
+
+    // write 先建父目录（根是合成的），再落到用户目录；edit 读改写同理
+    await call("write", {
+      path: "/AGENTS.md",
+      content: "rule one\n",
+    });
+    expect(readFileSync(path.join(layout.home, "AGENTS.md"), "utf8")).toBe(
+      "rule one\n",
+    );
+    await call("edit", {
+      path: "/AGENTS.md",
+      edits: [{ oldText: "one", newText: "two" }],
+    });
+    expect(readFileSync(path.join(layout.home, "AGENTS.md"), "utf8")).toBe(
+      "rule two\n",
+    );
+  });
+
+  test("只读的地方写不进去，错误写明原因", async () => {
+    const { layout, env } = ys();
+    const call = await load(() => ({ env, cwd: "/" }));
+    await expect(
+      call("write", { path: "/README.md", content: "x" }),
+    ).rejects.toThrow(/read-only/);
+    expect(
+      readFileSync(path.join(layout.packageDir, "README.md"), "utf8"),
+    ).toBe("ship needle\n");
   });
 });
 

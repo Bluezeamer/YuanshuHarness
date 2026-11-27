@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, test } from "vitest";
 import { collector, type Frame, waitFor } from "../../test/support/frames.js";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import {
   type StubReply,
   startStub,
@@ -24,7 +25,6 @@ import {
 import { McpRuntime } from "../mcp/runtime.js";
 import type { ModelResolver } from "../provider/resolve.js";
 import { CapabilityStore } from "../store/capabilities.js";
-import { McpStore } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { SWITCH_MODE } from "./delivery.js";
 import { createSessionFactory } from "./factory.js";
@@ -151,7 +151,7 @@ function boot({ withPackage = true, withMcp = false, switchedOn = true } = {}) {
     sessions.set(o.id, s);
     return s;
   };
-  const mcpStore = new McpStore(data.db);
+  const mcpStore = testMcpStore(data.db);
   const mcp = new McpRuntime({
     mcp: mcpStore,
     secrets: new SecretStore(data.db, loadMasterKey(data.dir)),

@@ -399,7 +399,10 @@ async function main() {
           "确认:true",
       )),
     );
-    const refused = await until(() => sawResult("没有等待回答的对话框"), 60000);
+    const refused = await until(
+      () => sawResult("no dialog waiting for an answer"),
+      60000,
+    );
     check(
       "agent 随后的 browser_dialog 得到「没有等待回答的对话框」，没有重复回答",
       !!refused,

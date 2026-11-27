@@ -54,7 +54,7 @@ describe("isInteractive：会等 tty 输入", () => {
   test("给出原因", async () => {
     expect(await isInteractive("vim x")).toEqual({
       interactive: true,
-      reason: "vim 是编辑器",
+      reason: "vim is an editor",
     });
   });
 });

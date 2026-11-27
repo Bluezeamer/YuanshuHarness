@@ -5,7 +5,7 @@
 //  3) 技能页签：左列表自己滚；悬停卡片；分发真的写到（临时）环境上、卸载真的清掉；禁用；查看文件；搜索；
 //  4) MCP 页签：检测失败点名原因；审批进草稿、保存才落库；切换服务前先问；检测全部。
 //  5) 扩展页签：用本地目录当包（不联网）走 预览 → 安装 → 停用 → 启用 → 卸载，并核对临时 HOME 里的 settings.json 真的跟着变。
-// 技能的分发写进临时 HOME，不碰真实的 ~/.agents；MCP 都指向必然失败的命令与端口，不会真去连外面的服务。
+// 技能内容在临时 HOME 的 ~/.ys/skills 里，不碰真实的 ~/.ys；MCP 都指向必然失败的命令与端口，不会真去连外面的服务。
 // pi 的登记写在 <HOME>/.pi/agent/settings.json，临时 HOME 保证不碰真实的 ~/.pi。
 // 前提：已构建 server 与 web（pnpm build），把 packages/web/dist 同步到 packages/server/web，并装好 Chromium（装法见 scripts/lib/playwright.mjs）。
 // 用法：node scripts/verify-tools.mjs   （SHOTS=目录 顺带存截图）
@@ -94,7 +94,7 @@ async function seed() {
     await api("POST", "/skills/install", {
       source: { kind: "dir", spec: dir },
     });
-    // 新装的技能默认是项目级（不按环境分发）；分发检查用的 skill-03 要先设成全局
+    // 新装的技能默认是项目级；skill-03 设成全局，检查全局技能的内容位置与详情
     if (name === "skill-03")
       await api("PATCH", `/skills/${name}`, { scope: "global" });
   }
@@ -234,6 +234,7 @@ async function toolsTab(browser) {
         "文件与命令",
         "目录与传输",
         "编排与委派",
+        "自动化",
         "浏览器",
         "开发调试",
         "框架工具",
@@ -393,7 +394,8 @@ async function skillsTab(browser) {
 
   check(
     where,
-    (await page.locator(".st-rail .u-lrow").count()) === SKILLS.length,
+    // 另有随包的四个内置技能
+    (await page.locator(".st-rail .u-lrow").count()) === SKILLS.length + 4,
     "左列表条数不对",
   );
   const railM = await metrics(page, ".st-rail-list");
@@ -433,7 +435,24 @@ async function skillsTab(browser) {
   await page.getByLabel("筛选名称、描述或来源").fill("");
   await sleep(300);
 
-  // 分发：写进临时 HOME，卸载再清掉
+  // 内置技能：不能卸载，说明里点明随包发布
+  await rowOf(page, "yuanshu").click();
+  const builtin = page.getByRole("article", { name: "yuanshu 详情" });
+  await builtin.waitFor();
+  check(
+    where,
+    ((await builtin.textContent()) ?? "").includes("内置技能随包发布"),
+    "内置技能详情里没有「随包发布」说明",
+  );
+  await builtin.getByRole("button", { name: "更多操作" }).click();
+  check(
+    where,
+    (await page.getByRole("menuitem", { name: "卸载" }).count()) === 0,
+    "内置技能的菜单里不该有卸载",
+  );
+  await page.keyboard.press("Escape");
+
+  // 全局技能：内容在临时 HOME 的 ~/.ys/skills 里，本机与纯文档技能都没有副本可分发，卸载再清掉
   const name = "skill-03";
   await rowOf(page, name).scrollIntoViewIfNeeded();
   await rowOf(page, name).click();
@@ -441,14 +460,21 @@ async function skillsTab(browser) {
   await art.waitFor();
   check(
     where,
-    (await art.locator(".tp-env").count()) === 1,
-    "分发行数不对（只有本机一个环境）",
+    (await art.locator(".tp-env").count()) === 0,
+    "纯文档的全局技能不该有分发行",
   );
-  const target = join(home, ".agents", "skills", "yuanshu", name, "SKILL.md");
-  check(where, !existsSync(target), "分发前环境里已经有副本");
-  await art.getByRole("button", { name: /^补齐 1 个环境/ }).click();
-  await art.getByText("一致").first().waitFor({ timeout: 6000 });
-  check(where, existsSync(target), "分发后环境里没有副本");
+  check(
+    where,
+    ((await art.textContent()) ?? "").includes("纯文档技能，内容经 ys 读取"),
+    "详情里没有说明纯文档技能经 ys 读取",
+  );
+  const target = join(home, ".ys", "skills", name, "SKILL.md");
+  check(where, existsSync(target), "库目录（~/.ys/skills）里没有它的 SKILL.md");
+  check(
+    where,
+    !existsSync(join(home, ".agents", "skills", "yuanshu", name)),
+    "不该再往 ~/.agents/skills/yuanshu 拷一份",
+  );
   await shot(page, "skills-detail");
 
   // 禁用
@@ -487,7 +513,7 @@ async function skillsTab(browser) {
   await rm.getByRole("button", { name: "卸载" }).click();
   await rm.waitFor({ state: "detached", timeout: 6000 });
   check(where, (await rowOf(page, name).count()) === 0, "卸载后左列表还有它");
-  check(where, !existsSync(target), "卸载后环境里的副本没清掉");
+  check(where, !existsSync(target), "卸载后库目录里的内容没清掉");
   await ctx.close();
 }
 
@@ -525,8 +551,8 @@ async function mcpTab(browser) {
   );
   check(
     where,
-    (await art.getByText("本机（Server）").count()) > 0,
-    "运行位置没写本机",
+    (await art.getByText("server", { exact: true }).count()) > 0,
+    "运行位置没写 server",
   );
   await shot(page, "mcp-failed");
 

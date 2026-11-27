@@ -136,6 +136,7 @@ export function createMobileLayout(nav: Nav): LayoutStore {
     detachPane: no,
     placeSession: no,
     revealBrowser: no,
+    openApp: no,
 
     // ── 「打开某个东西」：推一页 ──
     addTab: (_pid, type, init) => push(mobileTab(type, init)),

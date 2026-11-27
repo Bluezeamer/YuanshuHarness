@@ -23,7 +23,7 @@ export interface Attachment {
   size: number;
   /** 服务端已格式化好的体积文案；有就优先于 size */
   sizeText?: string;
-  /** 相对 attachment directory 的路径；上传成功前为空串 */
+  /** 相对附件区的路径；上传成功前为空串 */
   path: string;
   status: "uploading" | "ready" | "error";
   /** 上传进度 0–100；null 表示进度未知 */

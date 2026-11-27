@@ -248,8 +248,10 @@ describe("响应体", () => {
         base(),
         [],
         null,
-        "BODY: not saved — 内容有 1 MB，超过大小上限",
+        "BODY: not saved — The content is 1 MB, above the size limit",
       ),
-    ).toContain("\nBODY: not saved — 内容有 1 MB，超过大小上限");
+    ).toContain(
+      "\nBODY: not saved — The content is 1 MB, above the size limit",
+    );
   });
 });

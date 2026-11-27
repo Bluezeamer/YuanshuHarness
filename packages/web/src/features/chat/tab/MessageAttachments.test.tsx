@@ -124,7 +124,7 @@ test("排队区里的附件标记行在展示前剥掉", () => {
     {
       queue: [
         [
-          "[attach_file] attachment:/2026/a.html (text/html, 3 B)",
+          '[attach_file] host="ys" path="/attachments/2026/a.html" (text/html, 3 B)',
           "看这个文件",
         ].join("\n"),
       ],

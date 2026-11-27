@@ -21,7 +21,11 @@ const goal = (event: GoalNotice["event"], revision: number): GoalNotice => ({
 });
 
 const idOf = (n: ReturnType<typeof placeNotices>[number]) =>
-  n.kind === "job" ? n.job.id : `${n.goal.event}@${n.goal.revision}`;
+  n.kind === "job"
+    ? n.job.id
+    : n.kind === "goal"
+      ? `${n.goal.event}@${n.goal.revision}`
+      : `${n.schedule.taskId}@${n.schedule.dueAt}`;
 
 test("实时到达的按窗口起点换算成绝对序位", () => {
   const live = [{ kind: "job" as const, at: 2, ts: "t1", job: job("a", "e1") }];
@@ -84,5 +88,26 @@ test("目标卡与任务卡混排；同一目标同一事件同一版本只有�
     [4, "a"],
     [8, "paused@6"],
     [9, "resumed@7"],
+  ]);
+});
+
+test("定时唤醒卡：同一个任务同一个应触发时间是同一张，另一次触发是另一张", () => {
+  const wake = (dueAt: string) => ({
+    taskId: "t1",
+    taskName: "每日构建",
+    dueAt,
+    prompt: "检查",
+  });
+  const placed = placeNotices(
+    [{ kind: "schedule", afterIndex: 4, ts: "h", schedule: wake("d1") }],
+    [
+      { kind: "schedule", at: 1, ts: "l", schedule: wake("d1") },
+      { kind: "schedule", at: 2, ts: "l2", schedule: wake("d2") },
+    ],
+    10,
+  );
+  expect(placed.map((n) => [n.at, idOf(n)])).toEqual([
+    [4, "t1@d1"],
+    [12, "t1@d2"],
   ]);
 });

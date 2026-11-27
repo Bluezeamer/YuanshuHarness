@@ -1,6 +1,6 @@
 // 目标给模型看的文字（英文，框架口吻）：注入消息、收尾消息、三个工具的描述与结果。纯函数，便于单测。
 import type { Goal } from "../store/session-state.js";
-import { injectAttachmentMarkers } from "./attachments.js";
+import { attachmentAddress, injectAttachmentMarkers } from "./attachments.js";
 import { GOAL_MAX } from "./goal.js";
 
 /** 收尾的两类原因：轮数用完、连续没有工具调用。 */
@@ -65,7 +65,9 @@ export function goalText(g: Goal): string {
     `goal_id: ${g.id}`,
     `revision: ${g.revision}`,
     `objective: ${g.text}`,
-    ...(g.attachments ?? []).map((a) => `attachment: ${a.name} (${a.path})`),
+    ...(g.attachments ?? []).map(
+      (a) => `attachment: ${a.name} (${attachmentAddress(a.path)})`,
+    ),
     `set_by: ${g.by}`,
     `state: ${g.state}`,
     `round: ${round}`,

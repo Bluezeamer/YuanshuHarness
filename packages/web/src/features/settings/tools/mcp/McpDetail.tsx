@@ -176,6 +176,8 @@ export function McpDetail({
             }
           />
 
+          <FileIssues issues={state.issues} />
+
           {failed && (
             <InlineNotice tone="danger" className="tp-err">
               {m.handshake?.error ?? "握手失败"}
@@ -216,7 +218,7 @@ export function McpDetail({
             )}
             <ul className="tp-envs" aria-label="运行情况">
               <EnvRow
-                host={m.transport === "http" ? "Server 直连" : "本机（Server）"}
+                host={m.transport === "http" ? "Server 直连" : "server"}
                 tone={st.tone ?? "idle"}
                 state={localState}
               />
@@ -318,5 +320,18 @@ export function McpDetail({
         onDiscard={d.discard}
       />
     </>
+  );
+}
+
+/** mcp.json 里读不了的条目、整个文件读不了：列在详情顶部（agent 或手改文件时才会出现）。 */
+export function FileIssues({ issues }: { issues: readonly string[] }) {
+  return issues.length === 0 ? null : (
+    <InlineNotice tone="warn" role="alert" className="tp-err">
+      {issues.map((t) => (
+        <span key={t} className="tp-issue">
+          {t}
+        </span>
+      ))}
+    </InlineNotice>
   );
 }

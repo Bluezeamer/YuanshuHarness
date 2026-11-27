@@ -63,7 +63,7 @@ test("默认选中第一个；详情：来源、版本、各环境分发、内�
   expect(d.textContent).toContain("1.4.2");
   expect(d.textContent).toContain("最新 1.5.0");
   expect(envs()).toEqual([
-    expect.stringContaining("本机"),
+    expect.stringContaining("server"),
     expect.stringContaining("GPU 训练机"),
   ]);
   expect(envs().every((e) => e?.includes("一致"))).toBe(true);
@@ -151,7 +151,7 @@ test("单个环境的「补齐」「分发」只带该环境", async () => {
 
   choose("release-notes");
   const local = within(detail("release-notes"))
-    .getByText("本机")
+    .getByText("server")
     .closest(".tp-env") as HTMLElement;
   fireEvent.click(within(local).getByRole("button", { name: "分发" }));
   await waitFor(() =>
@@ -176,21 +176,139 @@ test("未分发：主按钮把所有缺副本的环境分发出去", async () =>
   await waitFor(() => expect(status("release-notes")).toBe("一致"));
 });
 
-test("原件所在的环境不推，也不给按钮", async () => {
+test("纯文档的全局技能：不分发、没有环境行，分发区说明经 ys 读取；没有脚本档位", async () => {
+  await mountSkills([
+    skill("notes-only", {
+      files: { "SKILL.md": "---\nname: notes-only\n---\n" },
+    }),
+  ]);
+  expect(status("notes-only")).toBe("就绪");
+  const d = detail("notes-only");
+  expect(d.textContent).toContain("纯文档技能，内容经 ys 读取");
+  expect(envs()).toEqual([]);
+  expect(within(d).queryByRole("switch", { name: /脚本放行/ })).toBeNull();
+  expect(rowOf("notes-only").textContent).not.toMatch(/\d+\/\d+/);
+});
+
+test("带脚本的全局技能：脚本放行开关进草稿，保存只带改了的那一项", async () => {
+  const { fake } = await mountSkills([skill("tool")]);
+  const sw = screen.getByRole("switch", { name: "tool 脚本放行" });
+  expect(sw.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(sw);
+  expect(fake.called("PATCH", /\/skills\/tool$/)).toHaveLength(0);
+  const bar = screen.getByRole("region", { name: "保存" });
+  fireEvent.click(within(bar).getByRole("button", { name: "保存" }));
+  await waitFor(() =>
+    expect(fake.called("PATCH", /\/skills\/tool$/)[0]?.body).toEqual({
+      scripts: "ask",
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("switch", { name: "tool 脚本放行" })
+        .getAttribute("aria-checked"),
+    ).toBe("false"),
+  );
+});
+
+test("项目级技能没有脚本放行开关（只对全局技能的脚本有意义）", async () => {
+  await mountSkills([skill("tool", { scope: "project", copies: {} })]);
+  expect(screen.queryByRole("switch", { name: "tool 脚本放行" })).toBeNull();
+});
+
+test("原地登记的技能：不能改成全局（开关禁用，说明原因）", async () => {
   await mountSkills([
     skill("env-skill", {
+      scope: "project",
       origin: { kind: "observed", hostId: "gpu", path: "/opt/s" },
       version: null,
       latestVersion: null,
-      copies: { local: null, gpu: "—" },
+      copies: {},
     }),
   ]);
-  const gpu = [...document.querySelectorAll<HTMLElement>(".tp-env")].find((e) =>
-    e.textContent?.includes("GPU 训练机"),
-  ) as HTMLElement;
-  expect(gpu.textContent).toContain("原件所在");
-  expect(within(gpu).queryByRole("button")).toBeNull();
-  expect(screen.getByRole("button", { name: "补齐 1 个环境" })).toBeTruthy();
+  const sw = screen.getByRole("switch", { name: "env-skill 全局" });
+  expect(sw.hasAttribute("disabled")).toBe(true);
+  expect(detail("env-skill").textContent).toContain(
+    "只能在勾选了它的工作区里生效",
+  );
+});
+
+test("内置技能：来源写内置，全局开关固定、没有卸载，可以禁用", async () => {
+  const { fake } = await mountSkills([
+    skill("yuanshu", {
+      scope: "global",
+      origin: null,
+      version: null,
+      latestVersion: null,
+      copies: {},
+      builtin: true,
+      files: { "SKILL.md": "x" },
+    }),
+  ]);
+  expect(rowOf("yuanshu").textContent).toContain("内置");
+  expect(
+    screen
+      .getByRole("switch", { name: "yuanshu 全局" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  expect(detail("yuanshu").textContent).toContain("随包发布");
+  fireEvent.click(button("更多操作"));
+  expect(screen.queryByRole("menuitem", { name: "卸载" })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "禁用" })).toBeTruthy();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  fireEvent.click(
+    within(rowOf("yuanshu")).getByRole("button", { name: "yuanshu 的操作" }),
+  );
+  expect(screen.queryByRole("menuitem", { name: "卸载" })).toBeNull();
+  expect(fake.called("DELETE", /yuanshu/)).toHaveLength(0);
+});
+
+test("已修改：列表副标题与详情都提醒，只是提醒不拦截；更新前要确认会覆盖改动", async () => {
+  const { fake } = await mountSkills([
+    skill("tool", {
+      modified: true,
+      version: "1.0.0",
+      latestVersion: "1.1.0",
+      candidates: ["1.1.0", "1.0.0"],
+    }),
+    skill("clean", {
+      version: "1.0.0",
+      latestVersion: "1.1.0",
+      candidates: ["1.1.0", "1.0.0"],
+    }),
+  ]);
+  expect(rowOf("tool").textContent).toContain("已修改");
+  expect(rowOf("clean").textContent).not.toContain("已修改");
+  expect(detail("tool").textContent).toContain(
+    "内容与从来源安装 / 更新时不同了",
+  );
+  // 改过的：点更新先弹确认，取消什么都不发
+  fireEvent.click(button("更新到 1.1.0"));
+  const dlg = await screen.findByRole("dialog", { name: /更新 tool/ });
+  expect(dlg.textContent).toContain("覆盖这些改动");
+  fireEvent.click(within(dlg).getByRole("button", { name: "取消" }));
+  expect(fake.called("POST", /\/skills\/tool\/update$/)).toHaveLength(0);
+  // 确认才更新
+  fireEvent.click(button("更新到 1.1.0"));
+  const dlg2 = await screen.findByRole("dialog", { name: /更新 tool/ });
+  fireEvent.click(within(dlg2).getByRole("button", { name: "更新到 1.1.0" }));
+  await waitFor(() =>
+    expect(fake.called("POST", /\/skills\/tool\/update$/)).toHaveLength(1),
+  );
+  // 没改过的直接更新，不弹确认
+  choose("clean");
+  fireEvent.click(button("更新到 1.1.0"));
+  await waitFor(() =>
+    expect(fake.called("POST", /\/skills\/clean\/update$/)).toHaveLength(1),
+  );
+  expect(screen.queryByRole("dialog", { name: /更新 clean/ })).toBeNull();
+});
+
+test("缺失：SKILL.md 不在了，状态标缺失并给出提示", async () => {
+  await mountSkills([skill("gone", { missing: true })]);
+  expect(status("gone")).toBe("缺失");
+  expect(detail("gone").textContent).toContain("SKILL.md 不见了");
 });
 
 test("选择版本=锁定：锁定后不催更新，补齐只补到锁定版；解除锁定回到可更新", async () => {

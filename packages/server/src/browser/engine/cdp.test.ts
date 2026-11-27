@@ -86,7 +86,9 @@ describe("PageCdp", () => {
     fake.close();
     await Promise.resolve();
     expect(fake.detached).toBe(1);
-    await expect(cdp.send("Runtime.evaluate")).rejects.toThrow(/页面已关闭/);
+    await expect(cdp.send("Runtime.evaluate")).rejects.toThrow(
+      /The page is closed/,
+    );
     expect(fake.sessions).toBe(1);
   });
 

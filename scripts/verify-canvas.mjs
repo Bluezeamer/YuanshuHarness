@@ -1377,7 +1377,7 @@ async function main() {
     check(
       "引用卡上方标 主机:路径（文件名完整），里面渲染 markdown 预览",
       (await refNode.count()) === 1 &&
-        /^本机:\/.*a\.md$/.test(refLabel ?? "") &&
+        /^local:\/.*a\.md$/.test(refLabel ?? "") &&
         (await refNode.locator(".cv-md h1").count()) === 1,
       JSON.stringify(refLabel),
     );

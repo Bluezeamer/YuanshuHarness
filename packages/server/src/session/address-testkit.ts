@@ -11,6 +11,8 @@ export function makeAddressBook(o: {
   primaryId: string;
   envOf: (d: Directory) => ExecEnv | null;
   connectionName?: (envId: string) => string | undefined;
+  /** 附件区属主；缺省 owner1。 */
+  attachmentOwner?: string;
 }): {
   locate: (
     host: string | undefined,
@@ -30,6 +32,7 @@ export function makeAddressBook(o: {
     },
     envOf: o.envOf,
     connectionName: o.connectionName ?? (() => undefined),
+    attachmentOwner: () => o.attachmentOwner ?? "owner1",
   });
   return {
     locate: (host, path) => book.locate(host, path),

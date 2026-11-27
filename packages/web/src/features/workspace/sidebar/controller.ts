@@ -125,6 +125,9 @@ export interface SidebarController {
   pickWorkspace(id: string, ev: MouseEvent): void;
   newWorkspace(): void;
   openSettings(): void;
+  /** 打开「应用」页（定时任务）；attention 为真时入口上亮一枚小点 */
+  openApps(): void;
+  appsAttention: boolean;
   /** 打开「会话总览」（目前是命令面板里的会话列表） */
   openOverview(): void;
   /** 直接按工作区的默认配置建一个并打开，不弹窗 */

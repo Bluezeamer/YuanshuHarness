@@ -61,6 +61,9 @@ const ICON: Record<TabType, ReactNode> = {
   ),
   preview: glyph("M4 2.5h5l3 3v8h-8zM9 2.5v3h3"),
   canvas: glyph("M2.5 3.5h5v4h-5zM9 9h4.5v4H9zM7.5 5.5H11V9"),
+  app: glyph(
+    "M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5H9z",
+  ),
 };
 
 /** 占位标题：类型名 + 路径/地址的末段 */

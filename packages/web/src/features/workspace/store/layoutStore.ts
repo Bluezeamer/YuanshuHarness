@@ -133,6 +133,8 @@ export interface LayoutStore {
   openBrowserPage(pageId: string): boolean;
   /** 用户主动在浏览器里看某个页面：已有浏览器标签就显示它并切过去，没有就在来源窗格右侧新开窗格；焦点跟过去 */
   openInBrowser(fromPid: string, pageId: string): boolean;
+  /** 用户在工作区里看某个应用：已有这个应用的标签就切过去，没有就在焦点窗格右侧新开窗格；焦点跟过去 */
+  openApp(name: string): boolean;
   /** 对话里点文件引用：落点规则与 diff 一致（有预览窗格就用，没有就新开窗格） */
   openFilePreview(
     fromPid: string,
@@ -519,6 +521,7 @@ export function createLayoutStore(opts: LayoutStoreOptions): LayoutStore {
       winAct((w, ctx) => L2.openInBrowser(w, w.focus, pageId, ctx)),
     revealBrowser: (pageId) =>
       winAct((w, ctx) => L2.revealBrowser(w, pageId, ctx)),
+    openApp: (name) => winAct((w, ctx) => L2.openApp(w, name, ctx)),
     openDiff: (fromPid, fromTabId, turn, path, sid) =>
       winAct((w, ctx) =>
         L2.openDiff(w, fromPid, fromTabId, turn, path, ctx, sid),

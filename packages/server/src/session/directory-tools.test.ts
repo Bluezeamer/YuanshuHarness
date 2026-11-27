@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 import {
-  ATTACHMENT_HOST_LINE,
   COLLAB_HOST_LINE,
   type DirectoryView,
   directoriesChangedNotice,
   directoryExtension,
   switchNotice,
+  YS_HOST_LINE,
 } from "./directory-tools.js";
 
 const view = (
@@ -80,10 +80,10 @@ test("list_directories：按主机分组，目录写成 <host>:<name>、没有 i
     list: () => [
       ...views(),
       view({
-        name: "attachment",
-        ref: "attachment:attachment",
-        host: "attachment",
-        hostId: "attachment",
+        name: "ys",
+        ref: "ys:ys",
+        host: "ys",
+        hostId: "ys",
       }),
       view({
         name: "collab",
@@ -106,8 +106,8 @@ test("list_directories：按主机分组，目录写成 <host>:<name>、没有 i
       "    local:docs  /srv/docs",
       "- dev1: connected",
       "    dev1:train  /srv/train",
-      // 顺序跟目录清单：附件区在前，协作区在它之后
-      `- ${ATTACHMENT_HOST_LINE}`,
+      // 顺序跟目录清单：ys 在前，协作区在它之后
+      `- ${YS_HOST_LINE}`,
       `- ${COLLAB_HOST_LINE}`,
     ].join("\n"),
   );
@@ -199,13 +199,13 @@ test("工具说明原文：目录写 <host>:<name>，附件区不是目录，切
     "A directory is written <host>:<name>: that is what switch_directory, spawn_subagent and the host parameter of the file tools and bash accept.",
   );
   expect(t.get("list_directories")?.description).toContain(
-    "the attachment host is read-only and holds the files the user uploaded and tools saved.",
+    "the ys host is virtual (Yuanshu's own files, and /attachments with the files the user uploaded and tools saved).",
   );
   expect(t.get("switch_directory")?.description).toContain(
     "Switch the current directory to another registered directory, written <host>:<name> (see list_directories), possibly on another host.",
   );
   expect(t.get("switch_directory")?.description).toContain(
-    "You can only switch to registered directories; the attachment host is not a directory.",
+    "You can only switch to registered directories; the ys host is not a directory.",
   );
   expect(
     t.get("switch_directory")?.parameters?.properties?.directory?.description,

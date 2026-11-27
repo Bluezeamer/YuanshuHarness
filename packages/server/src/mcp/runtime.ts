@@ -8,6 +8,7 @@ import type {
   McpHandshake,
   McpServerMeta,
   McpStore,
+  McpSync,
   McpToolInfo,
 } from "../store/mcp.js";
 import type { SecretStore } from "../store/secrets.js";
@@ -115,6 +116,9 @@ export function resolveMcp(
 export class McpRuntime {
   private readonly conns = new Map<string, McpConnection>();
   private readonly statuses = new Map<string, McpStatus>();
+  // 状态文件（ys:/mcp.status.json）要的：正在检测的服务，与最近一次检测的三步
+  private readonly checking = new Set<string>();
+  private readonly steps = new Map<string, CheckSteps>();
 
   constructor(
     private readonly deps: {
@@ -131,6 +135,14 @@ export class McpRuntime {
 
   status(name: string): McpStatus | undefined {
     return this.statuses.get(name);
+  }
+
+  isChecking(name: string): boolean {
+    return this.checking.has(name);
+  }
+
+  lastSteps(name: string): CheckSteps | undefined {
+    return this.steps.get(name);
   }
 
   /** 某个 MCP 服务当前的审批档；服务已不在库里返回 undefined。 */
@@ -231,7 +243,9 @@ export class McpRuntime {
   // 检测：丢掉旧连接重走 启动 → 握手 → 列工具，逐步报告；成功时刷新工具缓存。
   async check(name: string): Promise<McpCheck> {
     const conn = this.conn(name);
-    const r = await conn.check();
+    this.checking.add(name);
+    const r = await conn.check().finally(() => this.checking.delete(name));
+    this.steps.set(name, r.steps);
     const failed = Object.values(r.steps).find((x) => x.state === "error");
     const handshake: McpHandshake = {
       ok: r.tools !== null,
@@ -253,6 +267,16 @@ export class McpRuntime {
       steps: r.steps,
       handshake,
     };
+  }
+
+  // mcp.json 被改了（agent 经 ys、或手改）之后：配置变了或没了的服务丢掉旧连接，
+  // 新增与改动的在后台逐个检测（已禁用的跳过，出错不外抛），结果落在 ys:/mcp.status.json。
+  async applySync(r: McpSync): Promise<void> {
+    for (const name of [...r.changed, ...r.removed]) await this.forget(name);
+    for (const name of [...r.added, ...r.changed]) {
+      if (!this.deps.mcp.get(name)?.enabled) continue;
+      await this.check(name).catch(() => undefined);
+    }
   }
 
   // 只测已启用的，逐个串行。
@@ -403,6 +427,7 @@ export class McpRuntime {
     const c = this.conns.get(name);
     this.conns.delete(name);
     this.statuses.delete(name);
+    this.steps.delete(name);
     await c?.close();
   }
 

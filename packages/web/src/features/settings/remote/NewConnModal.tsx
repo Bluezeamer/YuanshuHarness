@@ -25,6 +25,8 @@ const AUTH_OPTIONS = [
 // 服务端的校验码落到对应字段，其余落到表单底部。
 const FIELD_OF: Record<string, keyof FormErrors> = {
   invalid_label: "label",
+  reserved_label: "label",
+  unaddressable_label: "label",
   name_exists: "label",
   invalid_host: "host",
   invalid_port: "port",

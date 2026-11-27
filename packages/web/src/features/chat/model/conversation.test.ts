@@ -286,6 +286,30 @@ test("notice（目标）：按到达位置落点，不动右栏的任务版本�
   expect(last[1]).not.toHaveProperty("maxRounds");
 });
 
+test("notice（定时唤醒）：按到达位置落点；缺任务名或时间的丢弃", () => {
+  const wake = {
+    taskId: "t1",
+    taskName: "每日构建",
+    dueAt: "2026-11-21T01:00:00.000Z",
+    prompt: "检查",
+  };
+  let s = reduce(initial, f("message.ended", { role: "user", text: "做" }));
+  s = reduce(s, f("notice", { kind: "schedule", schedule: wake, ts: "t9" }));
+  expect(s.notices).toEqual([
+    { kind: "schedule", at: 1, ts: "t9", schedule: wake },
+  ]);
+  expect(s.jobsRev).toBe(0);
+  s = reduce(
+    s,
+    f("notice", {
+      kind: "schedule",
+      schedule: { ...wake, taskName: undefined },
+    }),
+  );
+  s = reduce(s, f("notice", { kind: "schedule", schedule: "x" }));
+  expect(s.notices).toHaveLength(1);
+});
+
 test("jobs.updated 只让版本号加一", () => {
   const s = reduce(initial, f("jobs.updated", {}));
   expect(s).toEqual({ ...initial, jobsRev: 1 });

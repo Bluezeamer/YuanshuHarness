@@ -14,7 +14,7 @@ import {
 import { skillView } from "../skills/view.js";
 import type { DirectoryStore } from "../store/directories.js";
 import type { EnvironmentStore } from "../store/environments.js";
-import { isScope, type SkillStore } from "../store/skills.js";
+import { isScope, isScriptPolicy, type SkillStore } from "../store/skills.js";
 import { bad, notFound } from "./lib/reply.js";
 import { skillsLibraryApi, viewWithDist } from "./skills-library.js";
 
@@ -23,6 +23,13 @@ const readOnlySource = (reply: FastifyReply) =>
   reply.code(409).send({
     error: "read_only_source",
     message: "该技能来自外部来源，库里的文件不可编辑",
+  });
+
+// 内置技能随包发布：内容只读、作用域固定为全局、不能删，只有启用开关可调。
+const builtin = (reply: FastifyReply) =>
+  reply.code(409).send({
+    error: "builtin",
+    message: "内置技能随包发布，只能启用或禁用",
   });
 
 export interface SkillsApiDeps {
@@ -103,16 +110,37 @@ export async function skillsApi(
     "/api/v1/skills/:name",
     async (req, reply) => {
       const body = isObject(req.body) ? req.body : {};
-      if (!isScope(body.scope)) return bad(reply, "invalid_scope");
-      const r = skills.setScope(req.params.name, body.scope);
-      return r ? skillView(r) : notFound(reply);
+      if (body.scope === undefined && body.scripts === undefined)
+        return bad(reply);
+      if (body.scope !== undefined && !isScope(body.scope))
+        return bad(reply, "invalid_scope");
+      if (body.scripts !== undefined && !isScriptPolicy(body.scripts))
+        return bad(reply, "invalid_scripts");
+      const rec = skills.get(req.params.name);
+      if (!rec) return notFound(reply);
+      if (rec.source === "builtin" && body.scope !== undefined)
+        return builtin(reply);
+      // observed 的内容留在环境里，没有可全局共享的副本
+      if (body.scope === "global" && rec.origin?.kind === "observed")
+        return reply.code(409).send({
+          error: "observed_project_only",
+          message: "原地登记的技能内容在环境里，只能是项目级",
+        });
+      if (body.scope !== undefined) skills.setScope(rec.name, body.scope);
+      if (body.scripts !== undefined) skills.setScripts(rec.name, body.scripts);
+      return skillView(skills.get(rec.name) ?? rec);
     },
   );
 
   app.delete<{ Params: { name: string } }>(
     "/api/v1/skills/:name",
-    async (req, reply) =>
-      skills.remove(req.params.name) ? reply.code(204).send() : notFound(reply),
+    async (req, reply) => {
+      if (skills.get(req.params.name)?.source === "builtin")
+        return builtin(reply);
+      return skills.remove(req.params.name)
+        ? reply.code(204).send()
+        : notFound(reply);
+    },
   );
 
   app.get<{ Params: { name: string }; Querystring: { path?: string } }>(
@@ -141,6 +169,7 @@ export async function skillsApi(
         return bad(reply, "invalid_content");
       const skill = skills.get(req.params.name);
       if (!skill) return notFound(reply);
+      if (skill.source === "builtin") return builtin(reply);
       if (skill.origin !== null) return readOnlySource(reply);
       const r = skills.writeFile(
         req.params.name,
@@ -158,6 +187,7 @@ export async function skillsApi(
       if (!rel) return bad(reply, "invalid_path");
       const skill = skills.get(req.params.name);
       if (!skill) return notFound(reply);
+      if (skill.source === "builtin") return builtin(reply);
       if (skill.origin !== null) return readOnlySource(reply);
       const r = skills.removeFile(req.params.name, rel);
       return r.ok ? skillView(r.value) : bad(reply, "invalid_file", r.error);

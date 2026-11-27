@@ -32,6 +32,11 @@
     margin-top: 16px;
   }
 
+  /* mcp.json 的问题：一条一行 */
+  .tp-issue {
+    display: block;
+  }
+
   .tp-inline {
     display: inline-flex;
     flex-wrap: wrap;

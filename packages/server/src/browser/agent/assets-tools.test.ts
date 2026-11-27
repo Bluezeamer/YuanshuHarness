@@ -77,7 +77,7 @@ describe("browser_assets 清单", () => {
       [
         "ASSETS: 示例页 | https://example.com/a",
         "SCOPE: type=image,media",
-        "#1 image image/png 70 B 40×40 alt「普通图」 https://example.com/a.png",
+        `#1 image image/png 70 B 40×40 alt"普通图" https://example.com/a.png`,
         "#2 media audio/mpeg 300.0 KB - https://example.com/s.mp3",
       ].join("\n"),
     );
@@ -100,7 +100,7 @@ describe("browser_assets 清单", () => {
     const { pageId } = await openViaTool(h);
     expect(
       await error(h.run("browser_assets", { pageId, ref: "x1" })),
-    ).toContain("ref 必须是最近一次快照里的元素编号");
+    ).toContain("ref must be an element id from the most recent snapshot");
   });
 
   test("休眠页照样走 registry.use（唤醒后列清单）", async () => {
@@ -181,7 +181,7 @@ describe("browser_assets 保存", () => {
     ]);
     expect(out).toContain("Saved 1 of 2 assets");
     expect(out).toContain(
-      "FAILED https://cdn.test/a.png: 用户没有批准访问 https://cdn.test",
+      "FAILED https://cdn.test/a.png: The user did not approve access to https://cdn.test",
     );
     expect(out).toContain("https://other.test/b.png");
     // 只有批准的那个进了取字节的清单
@@ -204,7 +204,7 @@ describe("browser_assets 保存", () => {
     expect(out).toBe(
       [
         "Saved 0 of 1 assets",
-        "FAILED data:image/png;base64,AA: 清单外的地址只支持 http 与 https",
+        "FAILED data:image/png;base64,AA: addresses outside the listing only support http and https",
       ].join("\n"),
     );
   });
@@ -216,7 +216,9 @@ describe("browser_assets 保存", () => {
       await h.run("browser_assets", { pageId, urls: ["https://"] }),
     );
     expect(out).toContain("Saved 0 of 1 assets");
-    expect(out).toContain("FAILED https://: 地址无法解析成绝对地址");
+    expect(out).toContain(
+      "FAILED https://: the address cannot be resolved to an absolute address",
+    );
   });
 
   test("取字节失败逐个列地址与原因", async () => {
@@ -331,13 +333,13 @@ describe("browser_assets 保存", () => {
     );
     expect(
       await error(h.run("browser_assets", { pageId, urls: many })),
-    ).toContain("urls 一次最多 30 个地址，现在 31 个");
+    ).toContain("urls takes at most 30 addresses at once, now 31");
     expect(
       await error(h.run("browser_assets", { pageId, urls: [] })),
-    ).toContain("urls 不能是空数组");
+    ).toContain("urls must not be an empty array");
     expect(
       await error(h.run("browser_assets", { pageId, urls: [1] })),
-    ).toContain("urls 的第 1 项必须是非空字符串");
+    ).toContain("item 1 of urls must be a non-empty string");
   });
 
   test("urls 与 ref / type 同时给：ref 与 type 被忽略，不报错", async () => {
@@ -392,9 +394,9 @@ describe("browser_assets 保存", () => {
       }) => tools.set(t.name, t as never),
     } as never);
     const t = tools.get("browser_assets");
-    expect(t?.description).toContain("不带 urls 先列清单");
-    expect(t?.description).toContain("站点授权");
-    expect(t?.description).toContain("不可信");
+    expect(t?.description).toContain("Without urls it first lists them");
+    expect(t?.description).toContain("site authorization");
+    expect(t?.description).toContain("untrusted");
     const props = t?.parameters?.properties ?? {};
     expect(Object.keys(props).sort()).toEqual([
       "pageId",

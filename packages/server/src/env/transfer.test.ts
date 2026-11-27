@@ -83,8 +83,14 @@ describe.each(pairs)("传输 %s", (_name, srcEnv, dstEnv, enabled) => {
     writeFileSync(path.join(src, "sub", "b.txt"), "hello");
   });
   const end = (env: ExecEnv, p: string) => ({ env, path: p });
-  const run = (from: string, to: string, opts?: { overwrite?: boolean }) =>
-    transfer(end(srcEnv(), from), end(dstEnv(), to), opts);
+  const run = (
+    from: string,
+    to: string,
+    opts?: {
+      overwrite?: boolean;
+      skip?: (rel: string, isDirectory: boolean) => boolean;
+    },
+  ) => transfer(end(srcEnv(), from), end(dstEnv(), to), opts);
 
   test.skipIf(!enabled)("单个文件按给定路径落地，二进制不变", async () => {
     const r = await run(path.join(src, "a.bin"), path.join(dst, "new.bin"));
@@ -107,6 +113,46 @@ describe.each(pairs)("传输 %s", (_name, srcEnv, dstEnv, enabled) => {
       "hello",
     );
   });
+
+  test.skipIf(!enabled)(
+    "skip 谓词：整个不遍历、不计数、不拷贝；rel 是相对源根的 posix 路径",
+    async () => {
+      mkdirSync(path.join(src, "dist", "deep"), { recursive: true });
+      writeFileSync(path.join(src, "dist", "deep", "a.js"), "bundled");
+      writeFileSync(path.join(src, "skip.txt"), "bye");
+      const seen: string[] = [];
+      const r = await run(src, path.join(dst, "tree"), {
+        skip: (rel, isDirectory) => {
+          seen.push(`${rel}${isDirectory ? "/" : ""}`);
+          return rel === "dist" || rel === "skip.txt";
+        },
+      });
+      expect(r).toEqual({ files: 2, bytes: 9, skippedLinks: 0 });
+      expect(seen).toContain("dist/");
+      // 被排除的目录不再往里遍历
+      expect(seen).not.toContain("dist/deep/");
+      expect(readdirSync(path.join(dst, "tree")).sort()).toEqual([
+        "a.bin",
+        "sub",
+      ]);
+    },
+  );
+
+  test.skipIf(!enabled)(
+    "skip 先于符号链接检查：被排除的符号链接不算问题，没排除的照常计数",
+    async () => {
+      symlinkSync("/etc/passwd", path.join(src, "skip-link"));
+      symlinkSync("/etc/passwd", path.join(src, "kept-link"));
+      const r = await run(src, path.join(dst, "tree"), {
+        skip: (rel) => rel === "skip-link",
+      });
+      expect(r).toEqual({ files: 2, bytes: 9, skippedLinks: 1 });
+      expect(readdirSync(path.join(dst, "tree")).sort()).toEqual([
+        "a.bin",
+        "sub",
+      ]);
+    },
+  );
 
   test.skipIf(!enabled)("冲突时一个文件都不写，overwrite 才覆盖", async () => {
     writeFileSync(path.join(dst, "a.bin"), "old");
@@ -242,7 +288,7 @@ describe.each(pairs)("传输 %s", (_name, srcEnv, dstEnv, enabled) => {
       expect(existsSync(path.join(dst, "a.bin"))).toBe(
         err.completed.length === 1,
       );
-      expect(err.message).toContain("未回滚");
+      expect(err.message).toContain("not rolled back");
       expect(readdirSync(path.join(dst, "sub"))).toEqual([]);
     },
   );

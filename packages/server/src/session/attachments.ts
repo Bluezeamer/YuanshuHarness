@@ -1,16 +1,14 @@
-// 会话附件：附件区（虚拟主机 attachment）、附件文件命名/mime/大小格式化，以及注入消息里的
+// 会话附件：附件区（ys 主机的 /attachments）、附件文件命名/mime/大小格式化，以及注入消息里的
 // `[attach_file]` 标记的生成与解析。上传/读取接口、send_message、事件与历史投影共用这一份。
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import type { ExecEnv } from "../env/types.js";
 import { VirtualEnv } from "../env/virtual.js";
 import { isInside } from "../permission/paths.js";
-import type { Directory, DirectoryStore } from "../store/directories.js";
-import { ATTACHMENT_ENV_ID } from "../store/environments.js";
-import { ATTACHMENT_HOST } from "./address.js";
+import { YS_HOST } from "./address.js";
 
-export const ATTACHMENT_DIRECTORY_NAME = "attachment";
 /** 附件引用（事件与历史里给前端展示的形式）。 */
 export interface AttachmentRef {
   name: string;
@@ -162,10 +160,10 @@ const cutBytes = (s: string, max: number): string => {
   return out;
 };
 
-// 落盘文件名：只换掉路径分隔符、单引号（标记行拿它定界）与控制字符，其余（含中文）原样保留，并各自限长。
+// 落盘文件名：只换掉路径分隔符、引号（标记行拿双引号定界）与控制字符，其余（含中文）原样保留，并各自限长。
 // 路径里的目录部分（日期、随机前缀）仍是 ASCII，只有这最后一段文件名可以带非 ASCII。
 const cleanSegment = (raw: string, max: number): string =>
-  cutBytes(raw.replace(/[\\/']|\p{Cc}/gu, "_"), max) || "_";
+  cutBytes(raw.replace(/[\\/'"]|\p{Cc}/gu, "_"), max) || "_";
 
 /** 把用户给的原始文件名规范成可落盘的安全名（保留扩展名、限长）。 */
 export function sanitizeAttachmentName(raw: string): string {
@@ -180,17 +178,24 @@ export function sanitizeAttachmentName(raw: string): string {
 }
 
 // 注入给模型的标记行；格式是跨端契约，不要随意改动。
-// 地址里的路径是原来相对路径去掉开头的 `./`（前端解析时换回去）。
+// 写成 host 与 path 两个带引号的参数，模型原样抄进工具调用（不用自己在冒号处拆）；
+// path 是 ys 里的 `/attachments/…`，即原来相对路径去掉开头的 `./` 再加上这个前缀（前端解析时换回去）。
 export const ATTACHMENT_MARKER = "[attach_file]";
-const ATTACHMENT_LINE =
-  /^\[attach_file\] attachment:\/([^\n]+) \(([^,()\n]+), ([^()\n]+)\)$/;
+const ATTACHMENTS_DIR = "/attachments/";
+const ATTACHMENT_LINE = new RegExp(
+  `^\\[attach_file\\] host="${YS_HOST}" path="${ATTACHMENTS_DIR}([^"\\n]+)" \\(([^,()\\n]+), ([^()\\n]+)\\)$`,
+);
+
+/** 附件在 ys 上的地址写法（host 与 path 两个参数）：标记行与目标文字共用。 */
+export const attachmentAddress = (relPath: string): string =>
+  `host="${YS_HOST}" path="${ATTACHMENTS_DIR}${relPath.replace(/^\.\//, "")}"`;
 
 export const attachmentLine = (a: {
   path: string;
   mime: string;
   sizeText: string;
 }): string =>
-  `${ATTACHMENT_MARKER} ${ATTACHMENT_HOST}:/${a.path.replace(/^\.\//, "")} (${a.mime}, ${a.sizeText})`;
+  `${ATTACHMENT_MARKER} ${attachmentAddress(a.path)} (${a.mime}, ${a.sizeText})`;
 
 /** 用户原文后追加空行 + 每个附件一行；没有附件时原样返回。 */
 export function injectAttachmentMarkers(
@@ -283,23 +288,28 @@ export async function readHead(
 }
 
 /**
- * 每个属主一块隐藏的 attachment directory（`<data-dir>/attachments/<ownerId>`）。
- * 属主是会话所属的工作区：同一工作区里的根会话、子代理、工作流 agent 看到的是同一块只读空间。
+ * 附件区：每个属主一块（`<data-dir>/attachments/<ownerId>`），对 agent 是 ys 主机的 `/attachments`（只读）。
+ * 属主是会话所属的工作区：同一工作区里的根会话、子代理、工作流 agent 看到的是同一块。
  * 没有工作区的会话（创建中、测试夹具）退回成会话自己。首次上传时惰性创建；
- * 文件原语走虚拟环境，命令执行在环境层就不可用。
+ * 这里的写入走服务端自己的文件原语，不经 ys。
  */
-export class AttachmentDirectories {
+export class AttachmentArea {
   readonly root: string;
   readonly env: VirtualEnv;
 
   constructor(
-    private readonly directories: DirectoryStore,
     dataDir: string,
     // 会话 id → 属主（工作区 id）；缺省就是会话自己。
-    private readonly ownerOf: (sessionId: string) => string = (id) => id,
+    private readonly owner: (sessionId: string) => string = (id) => id,
   ) {
     this.root = path.join(dataDir, "attachments");
-    this.env = new VirtualEnv(this.root);
+    // 服务端自己读写附件用（id 不是对 agent 暴露的主机 ys：工具与权限层认 ys 的 id，别在这里撞名）
+    this.env = new VirtualEnv(this.root, "attachments");
+  }
+
+  /** 会话的附件区属主：ys 的 `/attachments` 落在 `<root>/<属主>`。 */
+  ownerOf(sessionId: string): string {
+    return this.owner(sessionId);
   }
 
   /** 附件区在磁盘上的位置：按属主，不按会话。 */
@@ -307,28 +317,17 @@ export class AttachmentDirectories {
     return path.join(this.root, this.ownerOf(sessionId));
   }
 
-  get(sessionId: string): Directory | undefined {
-    return this.directories.getByPath(
-      this.pathOf(sessionId),
-      ATTACHMENT_ENV_ID,
-    );
+  /** 这块附件区已经建出来（上传过东西）才有路径。 */
+  get(sessionId: string): string | undefined {
+    const dir = this.pathOf(sessionId);
+    return existsSync(dir) ? dir : undefined;
   }
 
-  /** 首次上传时建目录与 directory；并发请求最终拿到同一行。 */
-  async ensure(sessionId: string): Promise<Directory> {
+  /** 首次上传时建目录。 */
+  async ensure(sessionId: string): Promise<string> {
     const dir = this.pathOf(sessionId);
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    const existing = this.directories.getByPath(dir, ATTACHMENT_ENV_ID);
-    if (existing) return existing;
-    this.directories.create(
-      ATTACHMENT_DIRECTORY_NAME,
-      dir,
-      new Date(),
-      ATTACHMENT_ENV_ID,
-    );
-    const ws = this.directories.getByPath(dir, ATTACHMENT_ENV_ID);
-    if (!ws) throw new Error("附件 directory 创建失败");
-    return ws;
+    return dir;
   }
 
   /**
@@ -339,13 +338,8 @@ export class AttachmentDirectories {
     await this.removeOwner(sessionId);
   }
 
-  /** 属主（工作区）删除：连目录带 directory 行一起清掉；没上传过东西就什么也不剩，也不报错。 */
+  /** 属主（工作区）删除：连目录一起清掉；没上传过东西就什么也不剩，也不报错。 */
   async removeOwner(ownerId: string): Promise<void> {
-    const ws = this.directories.getByPath(
-      path.join(this.root, ownerId),
-      ATTACHMENT_ENV_ID,
-    );
-    if (ws) this.directories.remove(ws.id);
     await rm(path.join(this.root, ownerId), { recursive: true, force: true });
   }
 
@@ -357,13 +351,13 @@ export class AttachmentDirectories {
     sessionId: string,
     rawName: string,
   ): Promise<{ relative: string; abs: string; safe: string }> {
-    const ws = await this.ensure(sessionId);
+    const base = await this.ensure(sessionId);
     const day = dayOf(new Date());
-    const dir = path.join(ws.path, day);
+    const dir = path.join(base, day);
     await this.env.mkdirp(dir, 0o700);
     const safe = sanitizeAttachmentName(rawName);
     const relative = `./${day}/${randomBytes(4).toString("hex")}-${safe}`;
-    return { relative, abs: path.join(ws.path, relative.slice(2)), safe };
+    return { relative, abs: path.join(base, relative.slice(2)), safe };
   }
 
   /** 把一段字节存成会话附件：先写同目录临时名再 rename，失败不留残文件。 */

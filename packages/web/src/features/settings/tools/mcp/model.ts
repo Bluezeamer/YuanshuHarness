@@ -1,4 +1,4 @@
-import type { McpView } from "../../../../api/mcpLibrary";
+import type { McpFileState, McpView } from "../../../../api/mcpLibrary";
 import { relTime } from "../common/format";
 
 export const NO_DESCRIPTION = "来源未提供描述";
@@ -8,6 +8,18 @@ export const targetOf = (m: McpView): string =>
   m.transport === "http"
     ? (m.conf.url ?? "")
     : [m.conf.command ?? "", ...(m.conf.args ?? [])].join(" ").trim();
+
+/** mcp.json 的问题，一句一条；没有问题返回空数组。 */
+export const fileIssues = (f: McpFileState): string[] => [
+  ...(f.broken
+    ? [
+        `mcp.json 现在读不了（${f.broken}），沿用上一次读到的内容，修好之前不能在这里改动。`,
+      ]
+    : []),
+  ...f.problems.map(
+    (p) => `${p.name}：${p.messages.join("；")}。这一条没有加载。`,
+  ),
+];
 
 /** 工具总数：握手返回的数优先，没握手过用缓存。 */
 export const toolCount = (m: McpView): number =>

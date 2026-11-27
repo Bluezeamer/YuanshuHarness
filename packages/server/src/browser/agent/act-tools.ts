@@ -33,7 +33,7 @@ const TYPE_MAX = 2000;
 // 对话框摘要在确认卡片与审计里最多写这么长（不写 prompt 的输入）。
 const DIALOG_SUMMARY_MAX = 60;
 const NO_DIALOG =
-  "这个页面现在没有等待回答的对话框（可能已被用户回答，或超时自动取消了）";
+  "This page has no dialog waiting for an answer right now (it may already have been answered by the user, or auto-cancelled on timeout)";
 // 逐键输入每个字符都要发完整的按键事件，慢，所以上限小得多。
 const PER_KEY_MAX = 200;
 const SCROLL_AMOUNT_MAX = 20000;
@@ -56,7 +56,7 @@ const NAV_TEXT: Record<NavAction, string> = {
 };
 /** 点击的三种目标写法：ref、一对坐标、都不给（点当前鼠标位置）；三击能选中一整段文字，选字不用拖拽。 */
 const CLICK_TARGET_USAGE =
-  "点击目标给 ref（如 e12），或给 x 和 y（视口坐标），或都不给（点当前鼠标位置，先用 browser_move 移动）；只给 x 或只给 y 不行";
+  "Click target: give ref (e.g. e12), or x and y (viewport coordinates), or neither (click the current mouse position, move it first with browser_move); giving only x or only y is not allowed";
 
 /** 鼠标动作的位置目标：ref 或一对坐标，二选一必给。 */
 function targetArg(p: {
@@ -70,12 +70,14 @@ function targetArg(p: {
   const hasPoint = p.x !== undefined || p.y !== undefined;
   if (hasRef && hasPoint)
     throw new Error(
-      `${p.names.ref} 与 ${p.names.x}、${p.names.y} 只能给一组：${p.usage}`,
+      `${p.names.ref} and ${p.names.x}, ${p.names.y} are mutually exclusive: ${p.usage}`,
     );
   if (!hasRef && !hasPoint) throw new Error(p.usage);
   if (hasRef) return { ref: refArg(p.ref) };
   if (p.x === undefined || p.y === undefined)
-    throw new Error(`${p.names.x} 与 ${p.names.y} 要成对给：${p.usage}`);
+    throw new Error(
+      `${p.names.x} and ${p.names.y} must be given together: ${p.usage}`,
+    );
   return { x: coordArg(p.x, "x"), y: coordArg(p.y, "y") };
 }
 
@@ -87,7 +89,7 @@ function targetText(target: PointTarget): string {
 function directionArg(v: unknown): ScrollDirection | undefined {
   if (v === undefined) return undefined;
   if (typeof v !== "string" || !SCROLL_DIRECTIONS.includes(v as never))
-    throw new Error("direction 只能是 up、down、left、right");
+    throw new Error("direction must be one of up, down, left, right");
   return v as ScrollDirection;
 }
 
@@ -156,29 +158,30 @@ export function registerActTools(
   pi.registerTool({
     name: "browser_click",
     label: "点击页面元素",
-    description: `点击页面里的一个元素或一个坐标，返回点击后的页面内容。点 ref 会自动滚到它可见处，不需要先滚动。count 为 2 是双击（双击编辑、双击打开），为 3 是三击（选中一整段文字，选文字不用拖拽）。button 为 right 弹右键菜单，只对网站自己实现的菜单有意义（浏览器原生右键菜单在无头模式下既不渲染也读不到）。不给目标就点当前鼠标位置（browser_move 之后用）。${UNTRUSTED}${DOWNLOAD_HINT}`,
+    description: `Click an element or a coordinate on the page and return the page content after the click. Clicking a ref scrolls it into view automatically, no need to scroll first. count 2 is a double click (double-click to edit, double-click to open), 3 is a triple click (selects a whole run of text; selecting text needs no dragging). button right opens a context menu, which only matters for menus the site implements itself (the native browser context menu neither renders nor can be read in headless mode). Without a target the current mouse position is clicked (after browser_move).${UNTRUSTED}${DOWNLOAD_HINT}`,
     parameters: {
       type: "object",
       properties: {
         pageId: { type: "string", minLength: 1 },
-        ref: { type: "string", description: "元素编号，如 e12" },
+        ref: { type: "string", description: "element id, e.g. e12" },
         x: {
           type: "number",
-          description: `视口横坐标，0–${VIEWPORT.width - 1}`,
+          description: `viewport x coordinate, 0-${VIEWPORT.width - 1}`,
         },
         y: {
           type: "number",
-          description: `视口纵坐标，0–${VIEWPORT.height - 1}`,
+          description: `viewport y coordinate, 0-${VIEWPORT.height - 1}`,
         },
         count: {
           type: "integer",
           enum: [1, 2, 3],
-          description: "点击次数，缺省 1；2 是双击，3 是三击（全选一段文字）",
+          description:
+            "number of clicks, default 1; 2 is a double click, 3 is a triple click (selects a whole run of text)",
         },
         button: {
           type: "string",
           enum: ["left", "right"],
-          description: "鼠标键，缺省 left",
+          description: "mouse button, default left",
         },
         intent: {
           type: "string",
@@ -202,22 +205,26 @@ export function registerActTools(
       const hasRef = p.ref !== undefined;
       const hasPoint = p.x !== undefined || p.y !== undefined;
       if (hasRef && hasPoint)
-        throw new Error(`ref 与 x、y 只能给一组：${CLICK_TARGET_USAGE}`);
+        throw new Error(
+          `ref and x, y are mutually exclusive: ${CLICK_TARGET_USAGE}`,
+        );
       const ref = hasRef ? refArg(p.ref) : null;
       let point: { x: number; y: number } | null = null;
       if (hasPoint) {
         if (p.x === undefined || p.y === undefined)
-          throw new Error(`x 与 y 要成对给：${CLICK_TARGET_USAGE}`);
+          throw new Error(
+            `x and y must be given together: ${CLICK_TARGET_USAGE}`,
+          );
         point = { x: coordArg(p.x, "x"), y: coordArg(p.y, "y") };
       }
       const count = (p.count === undefined ? 1 : p.count) as 1 | 2 | 3;
       if (count !== 1 && count !== 2 && count !== 3)
-        throw new Error("count 只能是 1、2、3");
+        throw new Error("count must be 1, 2 or 3");
       const button = (p.button === undefined ? "left" : p.button) as
         | "left"
         | "right";
       if (button !== "left" && button !== "right")
-        throw new Error("button 只能是 left 或 right");
+        throw new Error("button must be left or right");
       const intent = intentArg(p.intent);
       const opts = { count, button };
       return guarded(async () => {
@@ -267,7 +274,7 @@ export function registerActTools(
   pi.registerTool({
     name: "browser_type",
     label: "在页面输入",
-    description: `往输入框输入文字，返回输入后的页面内容。默认整段插入（快）；若输入后页面没反应（按钮仍是灰的、联想不出现——页面依赖按键事件），用 perKey: true 逐键重试（慢，每个字符发完整的按键事件，最长 200 字符）。带 ref 会替换框内原有内容（text 为空串表示清空）；要追加就先点击聚焦、再不带 ref 输入。给 ref 就输入到那个输入框，不给就输入到当前聚焦的元素。ref 指到原生下拉框（<select>，快照里是 combobox）时，text 是要选的选项（按文字或 value 匹配；多选框用换行分隔多项），不是输入文字。submit 为 true 时输入后回车。${UNTRUSTED}`,
+    description: `Type text into an input and return the page content after typing. By default the text is inserted as one piece (fast); if the page does not react (the button stays disabled, suggestions do not appear — the page depends on key events), retry with perKey: true to type key by key (slow: every character sends a full key event, at most 200 characters). With ref the existing content of the input is replaced (an empty text clears it); to append, click to focus first and then type without ref. With ref the text goes into that input, without it into the currently focused element. When ref points at a native dropdown (<select>, shown as combobox in the snapshot), text is the option to select (matched by label or value; separate multiple options with newlines), not text to type. With submit true, Enter is pressed after typing.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
@@ -275,16 +282,21 @@ export function registerActTools(
         text: {
           type: "string",
           maxLength: TYPE_MAX,
-          description: "要输入的文字（下拉框时是要选的选项）",
+          description:
+            "the text to type (for a dropdown, the option to select)",
         },
         ref: {
           type: "string",
-          description: "可选：输入框编号，如 e12（也可以指下拉框）",
+          description:
+            "Optional: id of the input, e.g. e12 (may also point at a dropdown)",
         },
-        submit: { type: "boolean", description: "输入后是否回车，缺省否" },
+        submit: {
+          type: "boolean",
+          description: "whether to press Enter after typing, default no",
+        },
         perKey: {
           type: "boolean",
-          description: `逐键输入（每个字符发完整按键事件），页面只认按键事件时用；最长 ${PER_KEY_MAX} 字符`,
+          description: `type key by key (every character sends a full key event); use it when the page only reacts to key events; at most ${PER_KEY_MAX} characters`,
         },
         intent: {
           type: "string",
@@ -304,7 +316,7 @@ export function registerActTools(
         intent?: unknown;
       };
       const pageId = pageIdArg(p.pageId);
-      const input = stringArg(p.text, "text", "要输入的文字");
+      const input = stringArg(p.text, "text", "the text to type");
       const ref = p.ref === undefined ? null : refArg(p.ref);
       const submit = p.submit === true;
       const perKey = p.perKey === true;
@@ -312,8 +324,8 @@ export function registerActTools(
       if (input.length > limit)
         throw new Error(
           perKey
-            ? `逐键输入最长 ${PER_KEY_MAX} 字符，现在 ${input.length} 字符：请分段输入，或改用默认的整段输入`
-            : `text 最长 ${TYPE_MAX} 字符，现在 ${input.length} 字符`,
+            ? `per-key typing allows at most ${PER_KEY_MAX} characters, now ${input.length}: type it in several parts, or use the default whole-text insert`
+            : `text allows at most ${TYPE_MAX} characters, now ${input.length}`,
         );
       const intent = intentArg(p.intent);
       return guarded(async () => {
@@ -361,7 +373,7 @@ export function registerActTools(
   pi.registerTool({
     name: "browser_press",
     label: "按键",
-    description: `在页面上按一个键，如 Enter、Tab、Escape、ArrowDown。返回按键后的页面内容。${UNTRUSTED}${DOWNLOAD_HINT}`,
+    description: `Press one key on the page, e.g. Enter, Tab, Escape, ArrowDown. Returns the page content after the key press.${UNTRUSTED}${DOWNLOAD_HINT}`,
     parameters: {
       type: "object",
       properties: {
@@ -370,7 +382,7 @@ export function registerActTools(
           type: "string",
           minLength: 1,
           maxLength: 40,
-          description: "键名，如 Enter",
+          description: "key name, e.g. Enter",
         },
         intent: {
           type: "string",
@@ -390,9 +402,9 @@ export function registerActTools(
       const key = stringArg(
         p.key,
         "key",
-        "键名如 Enter、Tab、Escape、ArrowDown",
+        "a key name such as Enter, Tab, Escape, ArrowDown",
       );
-      if (key === "") throw new Error("key 不能是空串");
+      if (key === "") throw new Error("key must not be empty");
       const intent = intentArg(p.intent);
       return guarded(async () => {
         const handle = await deps.registry.use(pageId, sessionId, "act");
@@ -421,19 +433,20 @@ export function registerActTools(
   pi.registerTool({
     name: "browser_dialog",
     label: "回答页面对话框",
-    description: `页面弹出 alert / confirm / prompt / beforeunload 时，页面会被对话框挂起（卡住）：快照、截图、点击都会一直等，其它工具会拒绝并提示先回答。用这个工具回答：accept 为 true 是确定（confirm 的确定、prompt 的确认），false 是取消；prompt 用 text 给输入（不给就用对话框自带的默认值）。用户在界面上也能回答，先答先得。不回答的话 120 秒后自动取消。${UNTRUSTED}`,
+    description: `When the page shows an alert / confirm / prompt / beforeunload dialog, the page is suspended by it: snapshots, screenshots and clicks all wait forever, and other tools refuse and tell you to answer it first. Answer it with this tool: accept true is OK (confirm's OK, prompt's accept), false is cancel; for prompt give the input in text (without it the dialog's own default value is used). The user can answer in the UI as well, whichever comes first wins. If nobody answers, it is auto-cancelled after 120 seconds.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
         pageId: { type: "string", minLength: 1 },
         accept: {
           type: "boolean",
-          description: "true 是确定，false 是取消",
+          description: "true is OK, false is cancel",
         },
         text: {
           type: "string",
           maxLength: TYPE_MAX,
-          description: "可选：prompt 的输入；不给就用对话框的默认值",
+          description:
+            "Optional: the prompt input; without it the dialog's default value is used",
         },
         intent: {
           type: "string",
@@ -452,15 +465,15 @@ export function registerActTools(
       };
       const pageId = pageIdArg(p.pageId);
       if (typeof p.accept !== "boolean")
-        throw new Error("accept 必须是 true（确定）或 false（取消）");
+        throw new Error("accept must be true (OK) or false (cancel)");
       const accept = p.accept;
       const input =
         p.text === undefined
           ? undefined
-          : stringArg(p.text, "text", "prompt 的输入文字");
+          : stringArg(p.text, "text", "the text to type into the prompt");
       if (input !== undefined && input.length > TYPE_MAX)
         throw new Error(
-          `text 最长 ${TYPE_MAX} 字符，现在 ${input.length} 字符`,
+          `text allows at most ${TYPE_MAX} characters, now ${input.length}`,
         );
       const intent = intentArg(p.intent);
       return guarded(async () => {
@@ -491,19 +504,19 @@ export function registerActTools(
   pi.registerTool({
     name: "browser_move",
     label: "移动鼠标",
-    description: `把鼠标移到页面元素或坐标上，返回页面内容。只悬停才出现的菜单、按钮只能靠它；移完可以不带目标用 browser_click 点当前位置。ref 的位置现查，视口外会先滚到可见处。鼠标位置在页面整页导航之后清空。${UNTRUSTED}`,
+    description: `Move the mouse onto an element or a coordinate of the page and return the page content. Menus and buttons that only appear on hover can only be reached this way; after moving you can click the current position with browser_click without a target. The position of a ref is looked up now, and anything outside the viewport is scrolled into view first. The mouse position is cleared after a full page navigation.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
         pageId: { type: "string", minLength: 1 },
-        ref: { type: "string", description: "元素编号，如 e12" },
+        ref: { type: "string", description: "element id, e.g. e12" },
         x: {
           type: "number",
-          description: `视口横坐标，0–${VIEWPORT.width - 1}`,
+          description: `viewport x coordinate, 0-${VIEWPORT.width - 1}`,
         },
         y: {
           type: "number",
-          description: `视口纵坐标，0–${VIEWPORT.height - 1}`,
+          description: `viewport y coordinate, 0-${VIEWPORT.height - 1}`,
         },
         intent: {
           type: "string",
@@ -528,7 +541,7 @@ export function registerActTools(
         y: p.y,
         names: { ref: "ref", x: "x", y: "y" },
         usage:
-          "移动鼠标要选一个目标：给 ref（如 e12），或给 x 和 y（视口坐标），二选一",
+          "Moving the mouse needs one target: give ref (e.g. e12), or x and y (viewport coordinates)",
       });
       const intent = intentArg(p.intent);
       return guarded(async () => {
@@ -553,35 +566,39 @@ export function registerActTools(
   pi.registerTool({
     name: "browser_scroll",
     label: "滚动页面",
-    description: `滚动页面，返回滚动后的页面内容。读页面不需要滚动（快照已含全页），滚动只用于触发懒加载 / 分页加载（无限滚动）、滚动页面里的内部容器、截图前定位；PgUp / PgDn 用 browser_press，点元素也不需要先滚。两种用法：to 把某个元素滚进视口；direction 朝一个方向滚，amount 是像素（缺省一屏），落点 ref 或 x、y 指定在哪个元素 / 坐标处滚（缺省视口中心）。触发加载要注意：①滚动之后会等页面内容变化（新增的元素、新发出的请求跑完），最多等约 2.5 秒，所以新加载的内容通常就在这一次返回里；没有东西可加载时只多等不到 1 秒。返回 NO CHANGES 多半是真没有更多了，但响应慢于 2.5 秒、或滚动很久之后才发请求的站点会漏——不放心就再滚一次；连续两次都没有新增、ACTION 行里的页面总高度（形如 of N）也不再变大，才说明到底了。②一次滚动最多触发一批加载，要加载更多就用默认的一屏步长连续滚；一次滚几千像素没有好处，有的站点（实测过知乎）还会因此根本不触发加载。③要找的元素已经在快照里，就直接用 to 滚过去，不必一屏一屏滚着找。${UNTRUSTED}`,
+    description: `Scroll the page and return the page content after scrolling. Reading a page needs no scrolling (the snapshot already covers the whole page); scrolling is only for triggering lazy / paged loading (infinite scroll), scrolling an inner container of the page, and positioning before a screenshot; use browser_press for PgUp / PgDn, and clicking an element needs no scrolling either. Two usages: to scrolls an element into the viewport; direction scrolls one way, amount is in pixels (default one screen), and ref or x, y picks the element / coordinate to scroll at (default the center of the viewport). When triggering loading, note: 1) after scrolling it waits for the page content to change (new elements appear, newly issued requests finish), at most about 2.5 seconds, so newly loaded content is usually in this same result; when there is nothing to load it only waits a bit less than 1 second. NO CHANGES in the result mostly means there really is no more content, but sites that respond slower than 2.5 seconds or fire requests long after the scroll are missed — scroll again if unsure; only when two scrolls in a row add nothing and the total page height in the ACTION line (of N) stops growing is the end reached. 2) One scroll triggers at most one batch of loading; to load more, keep scrolling with the default one-screen step; scrolling thousands of pixels at once does not help, and some sites (Zhihu was measured) then do not trigger loading at all. 3) If the element you need is already in the snapshot, just scroll to it with to instead of paging down step by step.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
         pageId: { type: "string", minLength: 1 },
-        to: { type: "string", description: "滚到这个元素进入视口，如 e12" },
+        to: {
+          type: "string",
+          description: "scroll this element into the viewport, e.g. e12",
+        },
         direction: {
           type: "string",
           enum: [...SCROLL_DIRECTIONS],
-          description: "滚动方向",
+          description: "scroll direction",
         },
         amount: {
           type: "integer",
           minimum: 1,
           maximum: SCROLL_AMOUNT_MAX,
           description:
-            "滚动距离（像素），缺省一屏；触发加载请用缺省值连续滚，不要一次滚很远",
+            "scroll distance in pixels, default one screen; to trigger loading keep scrolling with the default value instead of one long jump",
         },
         ref: {
           type: "string",
-          description: "可选：在哪个元素处滚（页面里的内部容器），缺省视口中心",
+          description:
+            "Optional: scroll at this element (an inner container of the page), default the center of the viewport",
         },
         x: {
           type: "number",
-          description: `可选：在哪个视口横坐标处滚，0–${VIEWPORT.width - 1}`,
+          description: `Optional: scroll at this viewport x coordinate, 0-${VIEWPORT.width - 1}`,
         },
         y: {
           type: "number",
-          description: `可选：在哪个视口纵坐标处滚，0–${VIEWPORT.height - 1}`,
+          description: `Optional: scroll at this viewport y coordinate, 0-${VIEWPORT.height - 1}`,
         },
         intent: {
           type: "string",
@@ -607,7 +624,7 @@ export function registerActTools(
       const direction = directionArg(p.direction);
       if ((to === null) === (direction === undefined))
         throw new Error(
-          "to 与 direction 要给且只给一个：给 to 是滚到某个元素，给 direction 是朝一个方向滚",
+          "Give exactly one of to and direction: to scrolls to an element, direction scrolls one way",
         );
       if (
         to !== null &&
@@ -616,7 +633,9 @@ export function registerActTools(
           p.x !== undefined ||
           p.y !== undefined)
       )
-        throw new Error("amount 与 ref、x、y 只能跟 direction 一起给");
+        throw new Error(
+          "amount, ref, x and y can only be given together with direction",
+        );
       let amount: number | undefined;
       if (p.amount !== undefined) {
         const v = p.amount;
@@ -627,7 +646,7 @@ export function registerActTools(
           v > SCROLL_AMOUNT_MAX
         )
           throw new Error(
-            `amount 必须是 1–${SCROLL_AMOUNT_MAX} 之间的整数（像素）`,
+            `amount must be an integer between 1 and ${SCROLL_AMOUNT_MAX} (pixels)`,
           );
         amount = v;
       }
@@ -639,7 +658,7 @@ export function registerActTools(
           y: p.y,
           names: { ref: "ref", x: "x", y: "y" },
           usage:
-            "落点给 ref，或给 x 和 y（视口坐标），二选一；不给就在视口中心滚",
+            "The scroll position: give ref, or x and y (viewport coordinates); without them it scrolls at the center of the viewport",
         });
       const intent = intentArg(p.intent);
       const args: ScrollArgs =
@@ -689,28 +708,28 @@ export function registerActTools(
   pi.registerTool({
     name: "browser_drag",
     label: "拖拽",
-    description: `用真实鼠标事件从一处按下、移动、松开到另一处（网页原生拖放与滑块都能用），返回拖拽后的页面内容。两端各给 ref 或 x、y（视口坐标），ref 的位置现查，坐标必须在视口内。选中文字不用拖拽，用 browser_click 的 count: 3。验证码类的拖动校验常会检测轨迹，不承诺成功，这类页面请用 browser_handoff 请用户接管。${UNTRUSTED}`,
+    description: `Press, move and release with real mouse events from one place to another (native drag and drop as well as sliders work), returning the page content after dragging. Give ref or x, y (viewport coordinates) at each end; the position of a ref is looked up now, and coordinates must be inside the viewport. Selecting text needs no dragging, use browser_click with count: 3. Drag captcha checks often inspect the path, so success is not guaranteed; on such pages ask the user to take over with browser_handoff.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
         pageId: { type: "string", minLength: 1 },
-        fromRef: { type: "string", description: "起点元素编号，如 e5" },
+        fromRef: { type: "string", description: "start element id, e.g. e5" },
         fromX: {
           type: "number",
-          description: `起点视口横坐标，0–${VIEWPORT.width - 1}`,
+          description: `start viewport x coordinate, 0-${VIEWPORT.width - 1}`,
         },
         fromY: {
           type: "number",
-          description: `起点视口纵坐标，0–${VIEWPORT.height - 1}`,
+          description: `start viewport y coordinate, 0-${VIEWPORT.height - 1}`,
         },
-        toRef: { type: "string", description: "终点元素编号，如 e9" },
+        toRef: { type: "string", description: "end element id, e.g. e9" },
         toX: {
           type: "number",
-          description: `终点视口横坐标，0–${VIEWPORT.width - 1}`,
+          description: `end viewport x coordinate, 0-${VIEWPORT.width - 1}`,
         },
         toY: {
           type: "number",
-          description: `终点视口纵坐标，0–${VIEWPORT.height - 1}`,
+          description: `end viewport y coordinate, 0-${VIEWPORT.height - 1}`,
         },
         intent: {
           type: "string",
@@ -738,14 +757,15 @@ export function registerActTools(
         y: p.fromY,
         names: { ref: "fromRef", x: "fromX", y: "fromY" },
         usage:
-          "起点给 fromRef（如 e5），或给 fromX 和 fromY（视口坐标），二选一",
+          "For the start give fromRef (e.g. e5), or fromX and fromY (viewport coordinates)",
       });
       const to = targetArg({
         ref: p.toRef,
         x: p.toX,
         y: p.toY,
         names: { ref: "toRef", x: "toX", y: "toY" },
-        usage: "终点给 toRef（如 e9），或给 toX 和 toY（视口坐标），二选一",
+        usage:
+          "For the end give toRef (e.g. e9), or toX and toY (viewport coordinates)",
       });
       const intent = intentArg(p.intent);
       const summary = `拖拽 ${targetText(from)} → ${targetText(to)}`;
@@ -770,7 +790,7 @@ export function registerActTools(
   pi.registerTool({
     name: "browser_nav",
     label: "页面后退 / 前进 / 刷新",
-    description: `后退、前进或刷新当前页面，返回页面内容。后退与前进通常改地址，会重新读页面；刷新与交出前对比。没有上一页 / 下一页时报错。${UNTRUSTED}`,
+    description: `Go back, go forward or reload the current page and return the page content. Back and forward usually change the address, so the page is re-read; a reload is compared with the state before. Errors when there is no previous / next page.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
@@ -778,7 +798,7 @@ export function registerActTools(
         action: {
           type: "string",
           enum: [...NAV_ACTIONS],
-          description: "back 后退、forward 前进、reload 刷新",
+          description: "back goes back, forward goes forward, reload refreshes",
         },
         intent: {
           type: "string",
@@ -797,17 +817,21 @@ export function registerActTools(
       const pageId = pageIdArg(p.pageId);
       const action = p.action;
       if (typeof action !== "string" || !NAV_ACTIONS.includes(action as never))
-        throw new Error("action 只能是 back、forward、reload");
+        throw new Error("action must be back, forward or reload");
       const intent = intentArg(p.intent);
       return guarded(async () => {
         // 不逐动作确认，但仍过租约并写审计与回放。
         const handle = await deps.registry.use(pageId, sessionId, "act");
         if (action === "back") {
           if (!(await handle.back()))
-            throw new Error("没有上一页，后退没有生效");
+            throw new Error(
+              "There is no previous page, going back had no effect",
+            );
         } else if (action === "forward") {
           if (!(await handle.forward()))
-            throw new Error("没有下一页，前进没有生效");
+            throw new Error(
+              "There is no next page, going forward had no effect",
+            );
         } else await handle.reload();
         await acted("browser_nav", pageId, NAV_TEXT[action as NavAction]);
         return text(
@@ -831,7 +855,10 @@ export function registerActTools(
       type: "object",
       properties: {
         pageId: { type: "string", minLength: 1 },
-        ref: { type: "string", description: "上传入口的元素编号，如 e12" },
+        ref: {
+          type: "string",
+          description: "element id of the upload entry, e.g. e12",
+        },
         files: {
           type: "array",
           minItems: 1,
@@ -864,15 +891,17 @@ export function registerActTools(
       const ref = refArg(p.ref);
       const raw = p.files;
       if (!Array.isArray(raw) || raw.length === 0)
-        throw new Error(`files 至少要有一个文件，最多 ${UPLOAD_MAX_FILES} 个`);
+        throw new Error(
+          `files needs at least one file, at most ${UPLOAD_MAX_FILES}`,
+        );
       if (raw.length > UPLOAD_MAX_FILES)
         throw new Error(
-          `一次最多上传 ${UPLOAD_MAX_FILES} 个文件，现在给了 ${raw.length} 个`,
+          `At most ${UPLOAD_MAX_FILES} files can be uploaded at once, now ${raw.length} were given`,
         );
       const files = raw.map((it) => {
         if (typeof it !== "string" || it === "")
           throw new Error(
-            "每个 files 项都要是一个非空路径：相对 base 的路径，或绝对路径",
+            "Every files item must be a non-empty path: relative to base, or absolute",
           );
         return it;
       });
@@ -897,7 +926,12 @@ export function registerActTools(
           })),
         });
         if (!verdict.allowed)
-          return text(withNote("用户没有批准上传，已取消。", verdict.note));
+          return text(
+            withNote(
+              "The user did not approve the upload; cancelled.",
+              verdict.note,
+            ),
+          );
         // 内容读进内存交给浏览器：交路径再删源文件的话，页面真正读时就读不到了。
         const limit = Math.min(deps.fileMaxBytes(), UPLOAD_MAX_TOTAL_BYTES);
         const payloads: { name: string; buffer: Buffer }[] = [];

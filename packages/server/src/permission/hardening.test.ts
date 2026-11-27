@@ -247,7 +247,7 @@ describe("M1#1：符号链接指向敏感文件", () => {
     const h = harness({
       cwd: dir,
       directoryCtx: dirAt(dir, {
-        rules: { path: [], command: ["rm pub2"] },
+        rules: { path: [], command: [{ prefix: ["rm", "pub2"] }] },
       }),
     });
     expect(await h.call("bash", { command: "rm pub2" })).toBeUndefined();
@@ -274,7 +274,7 @@ describe("M4 评审 #5：审批弹窗完整展示命令", () => {
     const r = await h.call("bash", { command: cmd(9000) });
     expect(h.asked).toHaveLength(0);
     expect(r).toMatchObject({ block: true });
-    expect(r?.reason).toContain("无法完整展示");
+    expect(r?.reason).toContain("cannot be shown to the user in full");
   });
 
   test("auto 档下命令长到审核方看不全：不送审，降级给用户", async () => {
@@ -289,6 +289,8 @@ describe("M4 评审 #5：审批弹窗完整展示命令", () => {
     await h.call("bash", { command: cmd(2500) });
     expect(reviewed).toBe(0);
     expect(h.asked).toHaveLength(1);
-    expect(h.asked[0]?.body).toContain("自动审核看不全");
+    expect(h.asked[0]?.body).toContain(
+      "too long for the reviewer to see in full",
+    );
   });
 });

@@ -207,7 +207,7 @@ test("观察态：agent 的页面地址只读，点「手动操作」请求接�
   seed(p);
   connect(p);
   const addr = screen.getByLabelText("页面地址") as HTMLInputElement;
-  expect(addr.value).toBe("Server:3000/a");
+  expect(addr.value).toBe("local:3000/a");
   expect(addr.readOnly).toBe(true);
   expect(screen.queryByRole("button", { name: "后退" })).toBeNull();
   // 左下角小标：谁在用
@@ -827,7 +827,7 @@ test("页面列表：「端口」一栏列出此刻在监听的端口，点一�
   await waitFor(() => expect(api.getPorts).toHaveBeenCalledWith(null, "ws1"));
   expect(within(dialog).getByText("端口")).toBeTruthy();
   expect(within(dialog).getByLabelText("添加转发端口")).toBeTruthy();
-  expect(within(dialog).queryByText("Server:3000")).toBeNull();
+  expect(within(dialog).queryByText("local:3000")).toBeNull();
 
   // 关掉再打开：重新取，这回有两个端口
   fireEvent.keyDown(dialog, { key: "Escape" });
@@ -844,7 +844,7 @@ test("页面列表：「端口」一栏列出此刻在监听的端口，点一�
   fireEvent.click(button("打开地址"));
   dialog = await screen.findByRole("dialog", { name: "浏览器页面" });
   expect(api.getPorts).toHaveBeenCalledTimes(2);
-  expect(await within(dialog).findByText("Server:3000")).toBeTruthy();
+  expect(await within(dialog).findByText("local:3000")).toBeTruthy();
 
   const fresh = pageView({ id: "pg9", userOpened: true, controller: "user" });
   api.openPage.mockImplementation(async () => {
@@ -867,7 +867,7 @@ test("页面列表：端口取不到时只是没有这些行（不留着上一�
   seed();
   fireEvent.click(button("打开地址"));
   let dialog = await screen.findByRole("dialog", { name: "浏览器页面" });
-  expect(await within(dialog).findByText("Server:3000")).toBeTruthy();
+  expect(await within(dialog).findByText("local:3000")).toBeTruthy();
 
   fireEvent.keyDown(dialog, { key: "Escape" });
   await waitFor(() =>
@@ -878,7 +878,7 @@ test("页面列表：端口取不到时只是没有这些行（不留着上一�
   dialog = await screen.findByRole("dialog", { name: "浏览器页面" });
   await waitFor(() => expect(api.getPorts).toHaveBeenCalledTimes(2));
   await waitFor(() =>
-    expect(within(dialog).queryByText("Server:3000")).toBeNull(),
+    expect(within(dialog).queryByText("local:3000")).toBeNull(),
   );
   expect(within(dialog).getByLabelText("添加转发端口")).toBeTruthy();
   expect(within(dialog).getByLabelText("打开地址")).toBeTruthy();
@@ -917,7 +917,7 @@ test("端口行的「在本机浏览器打开」：转发出来并在新窗口�
   const spy = vi.spyOn(window, "open").mockReturnValue(popup as never);
   try {
     const dialog = await openPanel();
-    const row = rowOf(dialog, "Server:3000");
+    const row = rowOf(dialog, "local:3000");
     expect(within(row).getByRole("img", { name: "未转发" })).toBeTruthy();
 
     api.getForwards.mockResolvedValue({ ok: true, data: [FWD] });
@@ -934,11 +934,11 @@ test("端口行的「在本机浏览器打开」：转发出来并在新窗口�
     expect(popup.opener).toBeNull();
     await waitFor(() =>
       expect(
-        within(rowOf(dialog, "Server:3000")).getByText("转发端口 7501"),
+        within(rowOf(dialog, "local:3000")).getByText("转发端口 7501"),
       ).toBeTruthy(),
     );
     expect(
-      within(rowOf(dialog, "Server:3000")).getByRole("img", { name: "转发中" }),
+      within(rowOf(dialog, "local:3000")).getByRole("img", { name: "转发中" }),
     ).toBeTruthy();
   } finally {
     spy.mockRestore();
@@ -960,7 +960,7 @@ test("转发失败：关掉预先开的窗口，原因用提示条给出", async
     seed();
     fireEvent.click(button("打开地址"));
     const dialog = await screen.findByRole("dialog", { name: "浏览器页面" });
-    const row = await waitFor(() => rowOf(dialog, "Server:3000"));
+    const row = await waitFor(() => rowOf(dialog, "local:3000"));
     fireEvent.click(
       within(row).getByRole("button", { name: "在本机浏览器打开" }),
     );
@@ -989,7 +989,7 @@ test("已转发的行：「在本机浏览器打开」直接开窗口（不再�
     fireEvent.click(button("打开地址"));
     const dialog = await screen.findByRole("dialog", { name: "浏览器页面" });
     const row = await waitFor(() => {
-      const r = rowOf(dialog, "Server:3000");
+      const r = rowOf(dialog, "local:3000");
       within(r).getByText("转发端口 7501");
       return r;
     });
@@ -1024,7 +1024,7 @@ test("「停止转发」：请求停掉并重新取列表，行上回到「未�
   api.closeForward.mockResolvedValue({ ok: true, data: undefined });
   const dialog = await openPanel();
   const row = await waitFor(() => {
-    const r = rowOf(dialog, "Server:3000");
+    const r = rowOf(dialog, "local:3000");
     within(r).getByText("转发端口 7501");
     return r;
   });
@@ -1041,14 +1041,14 @@ test("「停止转发」：请求停掉并重新取列表，行上回到「未�
   // 3000 还在监听：行留着，回到未转发
   await waitFor(() =>
     expect(
-      within(rowOf(dialog, "Server:3000")).getByRole("img", { name: "未转发" }),
+      within(rowOf(dialog, "local:3000")).getByRole("img", { name: "未转发" }),
     ).toBeTruthy(),
   );
 
   // 9000 是手动加的、没被检测到：停掉后这一行就没了
   api.getForwards.mockResolvedValue({ ok: true, data: [] });
   fireEvent.click(
-    within(rowOf(dialog, "Server:9000")).getByRole("button", {
+    within(rowOf(dialog, "local:9000")).getByRole("button", {
       name: "停止转发",
     }),
   );
@@ -1056,7 +1056,7 @@ test("「停止转发」：请求停掉并重新取列表，行上回到「未�
     expect(api.closeForward).toHaveBeenCalledWith(null, "ws1", "f2"),
   );
   await waitFor(() =>
-    expect(within(dialog).queryByText("Server:9000")).toBeNull(),
+    expect(within(dialog).queryByText("local:9000")).toBeNull(),
   );
 });
 
@@ -1068,7 +1068,7 @@ test("手动添加转发：输入 3000 回车，不要求被检测到，不自�
   const spy = vi.spyOn(window, "open");
   try {
     const dialog = await openPanel();
-    expect(within(dialog).queryByText("Server:3000")).toBeNull();
+    expect(within(dialog).queryByText("local:3000")).toBeNull();
     const input = within(dialog).getByLabelText(
       "添加转发端口",
     ) as HTMLInputElement;
@@ -1079,7 +1079,7 @@ test("手动添加转发：输入 3000 回车，不要求被检测到，不自�
     );
     // 没被检测到（端口列表是空的），但手动转发的这一行在
     expect(await within(dialog).findByText("转发端口 7501")).toBeTruthy();
-    expect(within(dialog).getByText("Server:3000")).toBeTruthy();
+    expect(within(dialog).getByText("local:3000")).toBeTruthy();
     expect(input.value).toBe("");
     expect(spy).not.toHaveBeenCalled();
   } finally {
@@ -1123,7 +1123,7 @@ test("控制台是 https 访问时：添加、打开、复制都不做，原因�
     fireEvent.click(button("打开地址"));
     const dialog = await screen.findByRole("dialog", { name: "浏览器页面" });
     const row = await waitFor(() => {
-      const r = rowOf(dialog, "Server:3000");
+      const r = rowOf(dialog, "local:3000");
       within(r).getByText("转发端口 7501");
       return r;
     });
@@ -1168,7 +1168,7 @@ test("页面列表：点端口打开失败时，原因留在列表里", async ()
     status: 409,
     message: "激活的页面已达上限，先关掉一个",
   });
-  fireEvent.click(await within(dialog).findByText("Server:3000"));
+  fireEvent.click(await within(dialog).findByText("local:3000"));
   expect(
     await within(dialog).findByText("激活的页面已达上限，先关掉一个"),
   ).toBeTruthy();

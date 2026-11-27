@@ -1,5 +1,5 @@
 // 仅测试用：用一个固定的 Where 造单目录的位置解析，让大批旧测试少改夹具。
-// host 只认 local / server / attachment（别的主机名按未知拒绝），目录名不认；
+// host 只认 local / server / 环境自己的 id（ys 等，别的主机名按未知拒绝），目录名不认；
 // 真实规则本身由 session/address.test.ts 与 permission/address-gate.test.ts 专门覆盖。
 import path from "node:path";
 import { LocalEnv } from "../env/local.js";
@@ -67,7 +67,7 @@ export function locateAt(
 ): (host: string | undefined, path: string | undefined) => Promise<Located> {
   const ctx = ctxAt(cwd, o);
   const virtual = ctx.where.env.kind === "virtual";
-  // 虚拟环境按它的 id 取主机名（附件区 attachment、协作区 collab）
+  // 虚拟环境按它的 id 取主机名（ys、协作区 collab）
   const host = virtual ? (ctx.where.env as { id: string }).id : "local";
   const pm = path;
   return async (askedHost, askedPath) => {

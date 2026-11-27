@@ -20,16 +20,20 @@ const DEFAULT_TYPES = ["image", "media"];
 /** 可选的地址数组：不是数组、有非字符串、空数组、超过上限都直接报错。 */
 function urlsArg(v: unknown): string[] | null {
   if (v === undefined) return null;
-  if (!Array.isArray(v)) throw new Error("urls 必须是地址数组");
+  if (!Array.isArray(v)) throw new Error("urls must be an array of addresses");
   if (v.length === 0)
-    throw new Error("urls 不能是空数组：要取资源就给至少一个地址");
+    throw new Error(
+      "urls must not be an empty array: give at least one address to fetch resources",
+    );
   if (v.length > URLS_MAX)
     throw new Error(
-      `urls 一次最多 ${URLS_MAX} 个地址，现在 ${v.length} 个：请分几次取`,
+      `urls takes at most ${URLS_MAX} addresses at once, now ${v.length}: fetch them in several calls`,
     );
   return v.map((u, i) => {
     if (typeof u !== "string" || u === "")
-      throw new Error(`urls 的第 ${i + 1} 项必须是非空字符串（地址）`);
+      throw new Error(
+        `item ${i + 1} of urls must be a non-empty string (an address)`,
+      );
     return u;
   });
 }
@@ -38,12 +42,12 @@ function urlsArg(v: unknown): string[] | null {
 function typesArg(v: unknown): string[] {
   if (v === undefined) return [...DEFAULT_TYPES];
   if (typeof v !== "string")
-    throw new Error("type 必须是逗号分隔的类型，如 image,media");
+    throw new Error("type must be comma-separated types, e.g. image,media");
   const types = v
     .split(",")
     .map((t) => t.trim().toLowerCase())
     .filter((t) => t !== "");
-  if (types.length === 0) throw new Error("type 不能是空串");
+  if (types.length === 0) throw new Error("type must not be empty");
   return [...new Set(types)];
 }
 
@@ -58,7 +62,7 @@ export function registerAssetTools(
   pi.registerTool({
     name: "browser_assets",
     label: "页面资源",
-    description: `把页面里的资源（图片、音视频、脚本、样式、字体等）存进本会话的附件区。不带 urls 先列清单（只读）：给出页面此刻已加载的资源、地址、大小与图片的尺寸，占位图与真图一眼可辨；带 urls 就按地址保存这些资源。地址可以来自清单，也可以来自 browser_dom、快照里看到的地址。保存时优先从浏览器缓存取（不发新请求、与页面同一身份），取不到才用本上下文发一次新请求（同样带页面的登录态、走同一个出口）；清单外（页面没加载过）的地址要过与 browser_open 相同的站点授权。清单只含页面已加载的资源：favicon、fetch / XHR 请求不在里面（看网络请求用调试组的工具）；data: 内联图在清单里只有说明、不能按地址取，要存用 browser_screenshot 的 ref 截图。${UNTRUSTED}`,
+    description: `Save resources of the page (images, audio and video, scripts, styles, fonts and so on) into the attachments of this session. Without urls it first lists them (read-only): the resources the page has loaded right now with their addresses, sizes and image dimensions, so placeholders and real images are easy to tell apart; with urls it saves those resources by address. Addresses can come from the listing or from browser_dom and the snapshot. Saving prefers the browser cache (no new request, same identity as the page) and only falls back to one new request from this context (also with the page's login state and the same egress); addresses outside the listing (that the page never loaded) need the same site authorization as browser_open. The listing only contains resources the page has loaded: favicon and fetch / XHR requests are not in it (use the debugging tools to see network requests); inline data: images only appear as a note and cannot be fetched by address, save them with a ref screenshot of browser_screenshot.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
@@ -67,17 +71,17 @@ export function registerAssetTools(
           type: "array",
           items: { type: "string", minLength: 1 },
           maxItems: URLS_MAX,
-          description: `要保存的地址（相对地址按页面地址解析），最多 ${URLS_MAX} 个；给了就不列清单`,
+          description: `the addresses to save (relative addresses are resolved against the page address), at most ${URLS_MAX}; giving them skips the listing`,
         },
         ref: {
           type: "string",
           description:
-            "可选：只列这个元素子树里引用的资源（快照编号，如 e12）；只在列清单时用，给 urls 时忽略",
+            "Optional: only list resources referenced in the subtree of this element (a snapshot id, e.g. e12); only used when listing, ignored when urls is given",
         },
         type: {
           type: "string",
           description:
-            "可选：只要这些类型，逗号分隔（如 script,stylesheet），缺省是 image,media；只在列清单时用，给 urls 时忽略",
+            "Optional: only these types, comma-separated (e.g. script,stylesheet), default image,media; only used when listing, ignored when urls is given",
         },
       },
       required: ["pageId"],
@@ -96,7 +100,7 @@ export function registerAssetTools(
       const ref = urls !== null || p.ref === undefined ? null : refArg(p.ref);
       return guarded(async () => {
         const handle = await deps.registry.use(pageId, sessionId, "observe");
-        const title = (await handle.title()) || "（无标题）";
+        const title = (await handle.title()) || "(untitled)";
         const pageUrl = handle.url();
 
         // 清单外地址的站点授权：解析阶段被拒的、拒签的都记成该地址的失败原因。
@@ -138,12 +142,15 @@ export function registerAssetTools(
         for (const [i, url] of absolute.entries()) {
           const raw = urls[i] ?? "";
           if (url === null) {
-            fail(raw, "地址无法解析成绝对地址");
+            fail(raw, "the address cannot be resolved to an absolute address");
             continue;
           }
           if (!loaded.has(url)) {
             if (!/^https?:/i.test(url)) {
-              fail(url, "清单外的地址只支持 http 与 https");
+              fail(
+                url,
+                "addresses outside the listing only support http and https",
+              );
               continue;
             }
             const no = await permit(url);

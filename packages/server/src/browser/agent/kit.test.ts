@@ -303,7 +303,7 @@ describe("站点授权（kit.authorize）", () => {
         resolveTarget("https://a.test/x", TARGETS),
         "https://a.test/x",
       ),
-    ).toBe("用户没有批准访问 https://a.test");
+    ).toBe("The user did not approve access to https://a.test");
   });
 });
 
@@ -375,7 +375,7 @@ describe("逐动作确认（kit.confirmAction 的 host 参数）", () => {
     expect(err.message).toContain("github.com");
     expect(err.message).toContain("发送 DELETE 请求到 github.com");
     // 用户没写字：不追加
-    expect(err.message).not.toContain("用户补充");
+    expect(err.message).not.toContain("User note");
   });
 
   test("被拒且写了理由：说明后面接上", async () => {
@@ -385,9 +385,9 @@ describe("逐动作确认（kit.confirmAction 的 host 参数）", () => {
       .confirmAction(c.handle, "browser_click", "点击 e1", "github.com")
       .catch((e: unknown) => e)) as Error;
     expect(err.message).toContain(
-      "用户没有批准在 github.com 上执行「点击 e1」",
+      'The user did not approve "点击 e1" on github.com',
     );
-    expect(err.message).toContain("用户补充：别动线上环境");
+    expect(err.message).toContain("User note: 别动线上环境");
   });
 });
 
@@ -403,6 +403,8 @@ describe("站点授权：用户写了拒绝理由", () => {
         resolveTarget("https://a.test/x", TARGETS),
         "https://a.test/x",
       ),
-    ).toBe("用户没有批准访问 https://a.test\n用户补充：先别开外网");
+    ).toBe(
+      "The user did not approve access to https://a.test\nUser note: 先别开外网",
+    );
   });
 });

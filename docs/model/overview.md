@@ -23,7 +23,7 @@ Verified: 2026-11-19（对着代码核对：`session/{prompts,delivery,pool,agen
 | O2 | **审批与执行分离**：审批是独立事件，有超时（`outcome` 为 `answered` / `timeout` / `cancelled`）、有审计、跨端同步。 |
 | O3 | **能力白名单默认最小**：模型能用的工具只有「启用集合」里的。创建会话时让 pi 注册并允许的工具名是一份定死的宽名单（`session/delivery.ts` 的 `allowlist()`：能力目录、框架工具、`mcp__*` 与 `*` 通配；pi 的白名单创建后改不了），真正的开关在运行时：每次运行前按能力求值（基线、会话增减、模式的操作，见 [`prompt.md`](prompt.md) §2）算出启用集合，把 pi 的启用工具设成它，并拦住集合外的调用（`deliveryExtension`）。不在集合里的工具调用会被拦下并给出原因，工具的增减靠状态通知告诉模型、不改前缀；框架工具必须显式并入、不受模式限制。送达机制见 [`prompt-delivery.md`](prompt-delivery.md) §3。 |
 | O4 | **每个状态有唯一 owner**，不得两处写入。 |
-| O5 | **库归 Server**：技能、MCP 登记、卡片、预设、供应商、密钥都存在 Server 的库里；技能经同步放进目标环境，见 [`skills.md`](skills.md)。MCP：http 型由 Server 直连，stdio 型的进程起在会话主目录（逻辑 local）所在的主机上（本机，或经 ssh 在远端），见 [`plugin.md`](plugin.md) §6。 |
+| O5 | **库归 Server**：技能、MCP 登记、卡片、预设、供应商、密钥都归 Server；其中技能内容与 MCP 连接配置是 ysHome 里的文件（`skills/`、`mcp.json`，agent 经虚拟主机 `ys` 读写，库登记元数据、清单与选项，见 [`ys-home.md`](ys-home.md)），其余存在库里；技能的脚本经同步放进目标环境，见 [`skills.md`](skills.md)。MCP：http 型由 Server 直连，stdio 型的进程起在会话主目录（逻辑 local）所在的主机上（本机，或经 ssh 在远端），见 [`plugin.md`](plugin.md) §6。 |
 | O6 | **隐私变量的值只在执行端出现一次**，名字与描述进上下文，值不进，见 [`variables.md`](variables.md)。 |
 
 ## 3. 系统结构
@@ -44,7 +44,10 @@ web（SPA；桌面入口 + 手机入口 /m/） ── REST + WebSocket ──→
 | 状态 | owner |
 |---|---|
 | 连接、密钥、供应商凭据、隐私变量 | Server 的库 |
+| 技能内容、MCP 连接配置 | Server 本机的 `<ysHome>/skills/`、`<ysHome>/mcp.json`（库里只有技能的元数据与文件清单、MCP 的选项与状态；agent 经 `ys` 读写，见 [`ys-home.md`](ys-home.md)） |
 | 会话配置 | Server 的 `session_configs` |
+| 定时任务与运行记录 | Server 的 `tasks` / `task_runs`（[`schedule.md`](schedule.md)）；任务运行出来的会话带 `sessions.task_id`，用户发话后清掉（转正），脚本日志在 `<数据目录>/schedule/runs/` |
+| 内部应用 | 登记在 Server 的 `apps` 表（名字、类型、转发端口、是否启用、来源）；内容、自述与修改历史在 `<ysHome>/apps/<名>/`（自己的 git 仓库，`data/`、依赖与构建产物不进库；声明在 `app.yaml`、自述在 `APP.md`；agent 经 `ys` 读写，[`apps.md`](apps.md)）；`dynamic` 应用的构建与进程由 Server 持有（构建产物与依赖在 Server 上重建，进程随 Server 一起重启） |
 | 每个工作区的布局（窗口、窗格树、标签） | Server（`/workspaces/:id/layout`，带版本号与 revision 校验） |
 | 标签的视图状态 `afx`（宽度、筛选、展开态） | 跟标签一起存进布局，不另存全局状态 |
 | 「当前看哪个工作区」、侧栏折叠等纯显示偏好 | 浏览器本地（多窗口互不覆盖，见 `workspace.md` §6） |

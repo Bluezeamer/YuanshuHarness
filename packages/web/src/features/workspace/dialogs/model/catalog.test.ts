@@ -28,6 +28,7 @@ test("能力单元：派发工具合成一项「子代理」，不再单列；�
     "unit:subagent",
     "unit:canvas",
     "unit:team",
+    "unit:automation",
     "unit:devtools",
   ]);
   expect(lib.find((c) => c.id === "unit:subagent")).toMatchObject({
@@ -46,6 +47,7 @@ test("能力单元：派发工具合成一项「子代理」，不再单列；�
     "unit:subagent",
     "unit:canvas",
     "unit:team",
+    "unit:automation",
   ]);
 });
 

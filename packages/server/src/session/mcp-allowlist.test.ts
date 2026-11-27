@@ -6,10 +6,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, test } from "vitest";
+import { testMcpStore } from "../../test/support/mcp-store.js";
 import { testData, testPool, testPresets } from "../../test/support/stub.js";
 import { McpRuntime } from "../mcp/runtime.js";
 import { CapabilityStore } from "../store/capabilities.js";
-import { McpStore } from "../store/mcp.js";
 import { loadMasterKey, SecretStore } from "../store/secrets.js";
 import { createSessionFactory } from "./factory.js";
 import type { SessionFactory } from "./pool.js";
@@ -35,7 +35,7 @@ function boot() {
   const dir = mkdtempSync(path.join(tmpdir(), "yuanshu-allow-"));
   const data = testData(path.join(dir, "data"));
   const secrets = new SecretStore(data.db, loadMasterKey(data.dir));
-  const store = new McpStore(data.db);
+  const store = testMcpStore(data.db);
   const mcp = new McpRuntime({
     mcp: store,
     secrets,

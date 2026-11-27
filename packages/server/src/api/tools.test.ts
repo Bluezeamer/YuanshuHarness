@@ -189,6 +189,7 @@ describe("GET /tools", () => {
         "job_remind",
         "deliver",
         "post",
+        "request_permission",
         "switch_mode",
         "todo_write",
         "update_goal",

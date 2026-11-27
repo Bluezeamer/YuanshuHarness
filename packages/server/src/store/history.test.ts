@@ -534,6 +534,24 @@ describe("卡片锚点（projectNotices）", () => {
     ]);
   });
 
+  test("定时唤醒卡片：注入的消息进投影，序位与消息投影对得上", () => {
+    const dir = dirOf();
+    const schedule = {
+      taskId: "t1",
+      taskName: "nightly",
+      dueAt: iso(NOW),
+      prompt: "check the build",
+    };
+    const file = write(dir, [
+      message("m1", null, NOW, "user", "一"),
+      notice("s1", "m1", NOW + 1, "yuanshu.schedule", { schedule }),
+      message("m2", "s1", NOW + 2, "assistant", "答"),
+    ]);
+    expect(readNotices(file, dir, NOTICE_ID)).toEqual([
+      { afterIndex: 1, ts: iso(NOW + 1), kind: "schedule", schedule },
+    ]);
+  });
+
   test("没有卡片条目时为空数组", () => {
     const dir = dirOf();
     const file = write(dir, [message("m1", null, NOW, "user", "一")]);

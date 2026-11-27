@@ -2,8 +2,9 @@ import { uuidv7 } from "../id.js";
 import type { Db } from "./db.js";
 
 export const LOCAL_ENV_ID = "local";
-// 虚拟的「附件」环境：不登记、不出现在环境列表，只供工作区的 attachment directory 使用。
-export const ATTACHMENT_ENV_ID = "attachment";
+// 虚拟的「ys」环境（元枢自身的配置面，docs/model/ys-home.md）：不登记、不出现在环境列表；
+// 附件区是它下面的 /attachments。
+export const YS_ENV_ID = "ys";
 // 虚拟的「协作区」环境：同样不登记、不出现在环境列表；子树里的每个目录都是它上面的一个地址。
 export const COLLAB_ENV_ID = "collab";
 export const OS_TYPES = ["posix", "windows"] as const;

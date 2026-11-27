@@ -1,6 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { isObject } from "../lib/validate.js";
 import {
+  describeCommandRule,
+  parseCommandRule,
+} from "../permission/command-rules.js";
+import {
   DirectoryInputError,
   type DirectoryResolver,
   type ResolvedDirectory,
@@ -85,7 +89,13 @@ export async function directoriesApi(
     async (req, reply) => {
       if (!directories.get(req.params.id))
         return reply.code(404).send({ error: "not_found" });
-      return { rules: rules.list(req.params.id) };
+      // label：给人看的写法（命令规则是 `git commit …` 这种，不是存库的 JSON）；读不懂的旧值原样显示，仍可删除
+      return {
+        rules: rules.list(req.params.id).map((r) => {
+          const rule = r.kind === "command" ? parseCommandRule(r.value) : null;
+          return { ...r, label: rule ? describeCommandRule(rule) : r.value };
+        }),
+      };
     },
   );
 

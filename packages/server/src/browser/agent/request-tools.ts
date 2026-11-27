@@ -37,13 +37,13 @@ const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 const IDENTITY_PATTERN = /^[A-Za-z0-9_.-]+$/;
 
 const URL_HINT =
-  "要请求的地址，可以是相对地址（按页面地址解析），如 /api/items?limit=1";
+  "the address to request, may be relative (resolved against the page address), e.g. /api/items?limit=1";
 
 function methodArg(v: unknown): Method {
   if (v === undefined) return "GET";
   if (typeof v === "string" && (METHODS as readonly string[]).includes(v))
     return v as Method;
-  throw new Error(`method 只能是 ${METHODS.join("、")}，缺省 GET`);
+  throw new Error(`method must be one of ${METHODS.join(", ")}, default GET`);
 }
 
 /** 请求头：对象、值都是字符串；名字大小写不敏感，这里原样交给上下文。 */
@@ -51,12 +51,14 @@ function headersArg(v: unknown): Record<string, string> {
   if (v === undefined) return {};
   if (typeof v !== "object" || v === null || Array.isArray(v))
     throw new Error(
-      'headers 必须是对象，如 {"Content-Type": "application/json"}',
+      'headers must be an object, e.g. {"Content-Type": "application/json"}',
     );
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(v)) {
     if (typeof value !== "string")
-      throw new Error(`headers 的 ${name} 必须是字符串（值不帮转成 JSON）`);
+      throw new Error(
+        `header ${name} in headers must be a string (values are not converted to JSON for you)`,
+      );
     out[name] = value;
   }
   return out;
@@ -64,15 +66,17 @@ function headersArg(v: unknown): Record<string, string> {
 
 function bodyArg(v: unknown): string | undefined {
   if (v === undefined) return undefined;
-  if (typeof v !== "string") throw new Error("body 必须是字符串");
+  if (typeof v !== "string") throw new Error("body must be a string");
   if (v.length > BODY_MAX)
-    throw new Error(`body 最长 ${BODY_MAX} 个字符，现在 ${v.length} 个`);
+    throw new Error(
+      `body allows at most ${BODY_MAX} characters, now ${v.length}`,
+    );
   return v;
 }
 
 function followArg(v: unknown): boolean {
   if (v === undefined) return false;
-  if (typeof v !== "boolean") throw new Error("follow 必须是布尔值");
+  if (typeof v !== "boolean") throw new Error("follow must be a boolean");
   return v;
 }
 
@@ -85,7 +89,7 @@ function identityArg(v: unknown): string | undefined {
     v.length > IDENTITY_MAX
   )
     throw new Error(
-      `identity 只能用字母、数字、下划线、点与连字符，最长 ${IDENTITY_MAX} 个字符`,
+      `identity may only use letters, digits, underscores, dots and hyphens, at most ${IDENTITY_MAX} characters`,
     );
   return v;
 }
@@ -97,11 +101,13 @@ function absoluteUrl(raw: string, pageUrl: string): string {
     url = new URL(raw, pageUrl);
   } catch {
     throw new Error(
-      `url 解析不了：${raw}（相对地址按页面地址解析，页面地址是 ${pageUrl}）`,
+      `cannot resolve url: ${raw} (relative addresses are resolved against the page address, which is ${pageUrl})`,
     );
   }
   if (url.protocol !== "http:" && url.protocol !== "https:")
-    throw new Error(`url 只支持 http 与 https，现在的是 ${url.protocol}`);
+    throw new Error(
+      `url only supports http and https, this one is ${url.protocol}`,
+    );
   return url.href;
 }
 
@@ -126,14 +132,15 @@ export function registerRequestTools(
   pi.registerTool({
     name: "browser_request",
     label: "以页面身份发请求",
-    description: `以这个页面所在浏览器上下文的身份自己发一次 HTTP 请求并看响应：带这个上下文的 cookie 与代理出口，所以与页面里的请求是同一个登录态、同一个出口；响应里的 Set-Cookie 也会写回这个上下文。用来重放接口、改参数测越权与校验、带登录态调 API。要看页面自己发了什么请求用 browser_network。不自动加任何头：Referer、Origin、Content-Type 这些要自己给（cookie 与代理由上下文负责）。缺省不跟随重定向，3xx 原样返回（含 Location），想跟就再发一次；follow 为 true 才自动跟随（最多 ${REDIRECT_MAX} 跳，每一跳都要过站点授权）。给 identity 就用一个与页面隔离的命名身份发（自己的 cookie 罐、同一个出口）：先用它登录，再拿它访问页面的资源看有没有越权。访问新站点要过与 browser_open 相同的站点授权；POST 等会改变远端状态的方法在高敏感站点要用户逐次确认。响应体文本内联前 4000 字符，更长或二进制存成附件。30 秒超时。${UNTRUSTED}`,
+    description: `Send one HTTP request yourself with the identity of the browser context this page lives in and look at the response: it carries the cookies and the proxy egress of that context, so it has the same login state and the same egress as requests made by the page; Set-Cookie in the response is written back into that context. Use it to replay API calls, probe authorization and validation by changing parameters, and call APIs with a login state. To see what requests the page itself made, use browser_network. No header is added automatically: give Referer, Origin, Content-Type and the like yourself (cookies and the proxy are up to the context). By default redirects are not followed and 3xx is returned as it is (including Location); send again to follow it, or set follow to true to follow automatically (at most ${REDIRECT_MAX} hops, each hop still needs site authorization). With identity the request is sent as a named identity isolated from the page (its own cookie jar, same egress): sign in with it first, then use it to reach the page's resources and check for privilege escalation. New sites go through the same site authorization as browser_open; methods that change remote state such as POST need per-action confirmation on high-sensitivity sites. The response body is inlined up to the first 4000 characters; longer or binary bodies are saved as attachments. 30 second timeout.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
         pageId: {
           type: "string",
           minLength: 1,
-          description: "借哪个页面的上下文（cookie、代理、相对地址的基准）",
+          description:
+            "which page to borrow the context from (cookies, proxy, base for relative addresses)",
         },
         url: {
           type: "string",
@@ -144,28 +151,28 @@ export function registerRequestTools(
         method: {
           type: "string",
           enum: [...METHODS],
-          description: "可选：HTTP 方法，缺省 GET",
+          description: "Optional: HTTP method, default GET",
         },
         headers: {
           type: "object",
           description:
-            "可选：请求头，值都是字符串；名字大小写不敏感。不会自动加任何头",
+            "Optional: request headers, all values are strings; names are case-insensitive. No header is added automatically",
         },
         body: {
           type: "string",
           maxLength: BODY_MAX,
           description:
-            "可选：请求体（GET 与 HEAD 不能带）；JSON 要自己写成字符串并给 Content-Type",
+            "Optional: request body (not allowed for GET and HEAD); write JSON as a string yourself and give Content-Type",
         },
         follow: {
           type: "boolean",
-          description: `可选：true 时自动跟随重定向（最多 ${REDIRECT_MAX} 跳）；缺省 false，3xx 原样返回`,
+          description: `Optional: true follows redirects automatically (at most ${REDIRECT_MAX} hops); default false, 3xx is returned as it is`,
         },
         identity: {
           type: "string",
           maxLength: IDENTITY_MAX,
           description:
-            "可选：用一个与页面隔离的命名身份发（自己的 cookie 罐，同一出口）；只能字母、数字、下划线、点与连字符",
+            "Optional: send it as a named identity isolated from the page (its own cookie jar, same egress); only letters, digits, underscores, dots and hyphens",
         },
       },
       required: ["pageId", "url"],
@@ -178,12 +185,16 @@ export function registerRequestTools(
       const pageId = pageIdArg(p.pageId);
       const raw = stringArg(p.url, "url", URL_HINT);
       if (raw.length > URL_MAX)
-        throw new Error(`url 最长 ${URL_MAX} 个字符，现在 ${raw.length} 个`);
+        throw new Error(
+          `url allows at most ${URL_MAX} characters, now ${raw.length}`,
+        );
       const method = methodArg(p.method);
       const headers = headersArg(p.headers);
       const body = bodyArg(p.body);
       if (body !== undefined && (method === "GET" || method === "HEAD"))
-        throw new Error("GET 与 HEAD 不能带 body：要带 body 请用 POST 等方法");
+        throw new Error(
+          "GET and HEAD cannot carry a body: use POST or another method to send a body",
+        );
       const follow = followArg(p.follow);
       const identity = identityArg(p.identity);
 
@@ -268,7 +279,7 @@ export function registerRequestTools(
           if (!redirect) break;
           // hops 里已有的条数就是已经跟随过的跳数：到上限就不再发下一跳。
           if (hops.length > REDIRECT_MAX) {
-            stopped = `已经跟随了 ${REDIRECT_MAX} 跳重定向，没有继续跟随`;
+            stopped = `Already followed ${REDIRECT_MAX} redirect hops, stopped following`;
             break;
           }
           let next: string;
@@ -276,7 +287,7 @@ export function registerRequestTools(
             next = new URL(location, currentUrl).href;
           } catch {
             // 下一跳地址解析不了：停在这一跳，把 Location 原样写出来。
-            stopped = `下一跳的地址解析不了：${location}`;
+            stopped = `Cannot resolve the address of the next hop: ${location}`;
             break;
           }
           hop.location = location;
@@ -291,7 +302,7 @@ export function registerRequestTools(
           currentUrl = next;
         }
 
-        if (final === null) throw new Error("没有发出请求");
+        if (final === null) throw new Error("No request was sent");
         const { res } = final;
         await kit.acted(
           "browser_request",

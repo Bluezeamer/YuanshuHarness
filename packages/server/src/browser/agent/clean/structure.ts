@@ -40,7 +40,7 @@ function fold(lines: string[], keepPara: boolean): Row[] {
   const gap = (to: number): void => {
     if (gapFrom < 0 || to <= gapFrom) return;
     out.push({
-      text: `      … L${gapFrom + 1}–${to}（${to - gapFrom} 行未列出）`,
+      text: `      … L${gapFrom + 1}–${to} (${to - gapFrom} line(s) not listed)`,
       end: to,
     });
     gapFrom = -1;
@@ -75,12 +75,12 @@ function fold(lines: string[], keepPara: boolean): Row[] {
 }
 
 const cut = (n: number): string =>
-  `      … 结构视图在 L${n} 处截断（其余部分请用搜索）`;
+  `      … structure view truncated at L${n} (use search for the rest)`;
 
 /**
  * 结构视图（设计稿 §8.3）：标题整行保留；每个标题段（两个标题之间的连续非标题行）里只显示第一条
  * paragraph 行（截到 structureLineChars 字符，超出写 ` …(+N)`）；其余写成声明行
- * `      … L<起>–<止>（<n> 行未列出）`。行号是全页行号。mech 是 mechanical() 的输出。
+ * `      … L<起>–<止> (<n> 行未列出)`。行号是全页行号。mech 是 mechanical() 的输出。
  */
 export function structureView(
   mech: string,

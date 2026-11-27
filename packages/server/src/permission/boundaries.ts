@@ -41,7 +41,7 @@ export const BOUNDARIES: readonly Boundary[] = [
     id: "opaque",
     title: "无法静态分析的命令",
     detail:
-      "shell 包装里看不清要做什么的写法：bash script.sh 这类脚本文件或标准输入、嵌套包装、包装内解析不了的脚本，只交人工。单层可解析的 bash -c '…' 会展开后照常判定。",
+      "shell 包装里看不清要做什么的写法：标准输入、嵌套包装、包装内解析不了的脚本、读不到或超过 256 KiB 的脚本文件，只交人工。单层可解析的 bash -c '…' 会展开后照常判定；读得到的脚本文件（bash x.sh、python3 x.py、./run.sh）按内容哈希记住，审核模型看得到内容。",
     inFull: false,
   },
   {
@@ -59,6 +59,20 @@ export const BOUNDARIES: readonly Boundary[] = [
     inFull: false,
   },
   {
+    id: "ys-write",
+    title: "修改元枢自己的全局配置（ys）",
+    detail:
+      "经 ys 主机修改全局技能、全局约定 AGENTS.md、命名工作流：每个会话、每类内容要你授权一次（全局生效，影响所有会话），任何档位都问，不交审核模型；子代理一律拒绝。随包的文档与内置技能、附件区只读。",
+    inFull: true,
+  },
+  {
+    id: "ys-home",
+    title: "命令修改 ysHome",
+    detail:
+      "Server 本机的 ysHome（默认 ~/.ys）：命令在 skills/ 之外修改它，必须人工批准，且不可记住（「通过」档放行）。文件工具不许用真实路径直接访问它，会被指回 ys 主机。",
+    inFull: false,
+  },
+  {
     id: "variable-scope",
     title: "隐私变量超出适用范围",
     detail:
@@ -67,5 +81,5 @@ export const BOUNDARIES: readonly Boundary[] = [
   },
 ];
 
-/** 首词在其中的命令不可「记住」，每次都要审批。 */
+/** 首词在其中的命令不吃工具矩阵的「放行」，每次都要审批（可按完整前缀「通过并记住」；裸解释器的前缀不可记）。 */
 export const NO_REMEMBER_COMMANDS: readonly string[] = [...NO_REMEMBER_FIRST];

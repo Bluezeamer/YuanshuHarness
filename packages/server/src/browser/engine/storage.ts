@@ -129,7 +129,7 @@ export async function writeCookie(
   const url = page.url();
   // 没给 domain 就只能按页面地址写；地址没有 Cookie 语义时 Playwright 会报一个难懂的错误。
   if (cookie.domain === undefined && !cookieUrl(url))
-    throw new Error("当前页面不是 http(s) 地址，要给 domain");
+    throw new Error("The current page is not an http(s) address; give domain");
   const attrs = {
     name: cookie.name,
     value: cookie.value,
@@ -183,6 +183,8 @@ export async function readWebStorage(
   try {
     return await frame.evaluate(webStorageOp, { kind, op });
   } catch (err) {
-    throw new Error(`这个页面的源不能访问 ${kind}Storage：${firstLine(err)}`);
+    throw new Error(
+      `The origin of this page cannot access ${kind}Storage: ${firstLine(err)}`,
+    );
   }
 }

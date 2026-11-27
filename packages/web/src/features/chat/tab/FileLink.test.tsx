@@ -133,7 +133,7 @@ test("图片引用了不存在的主机：占位里写明原因", async () => {
 test("附件区地址：图片按附件区接口读（路径换成相对附件区根的写法）", async () => {
   render(
     <Markdown
-      text="![图](file:attachment:/2026-11-16/ab12cd34-c.png)"
+      text="![图](file:ys:/attachments/2026-11-16/ab12cd34-c.png)"
       sessionId="s1"
     />,
   );

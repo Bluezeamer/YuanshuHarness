@@ -2,6 +2,7 @@ import { registerSubTab } from "../../features/chat/exec";
 import { registerJobTab } from "../../features/chat/job";
 import { registerChatTab } from "../../features/chat/tab";
 import { registerTerminalTab } from "../../features/workspace";
+import { registerAppTab } from "../../features/workspace/tabs/app";
 import { registerCanvasTab } from "../../features/workspace/tabs/canvas";
 import { registerFilesTab } from "../../features/workspace/tabs/files";
 import { registerPreviewTab } from "../../features/workspace/tabs/preview";
@@ -17,4 +18,5 @@ export function registerAllTabs(): void {
   registerPreviewTab();
   registerWebTab();
   registerCanvasTab();
+  registerAppTab();
 }

@@ -358,6 +358,26 @@ const SCENES = [
       await sleep(800);
     },
   ],
+  [
+    "tasks",
+    async (page) => {
+      await toList(page);
+      await page.getByRole("button", { name: /^定时任务/ }).click();
+      await page.waitForSelector(".m-task");
+      await sleep(400);
+    },
+  ],
+  [
+    "tasks-open",
+    async (page) => {
+      await toList(page);
+      await page.getByRole("button", { name: /^定时任务/ }).click();
+      await page.waitForSelector(".m-task");
+      await page.locator(".m-task .m-row").first().click();
+      await page.waitForSelector(".m-run");
+      await sleep(400);
+    },
+  ],
 ];
 
 const problems = new Map(); // `${kind} ${scene} ${el}` -> { widths, what }
@@ -403,6 +423,27 @@ async function main() {
   const plain = await api("POST", "/sessions", { workspaceId: ws.id });
   await api("PATCH", `/sessions/${plain.id}`, { title: "乙的会话 1" });
   await api("POST", "/sessions", { workspaceId: long.id });
+  // 定时任务：一个名字很长的失败脚本任务（跑一次留下失败记录，列表入口上有小点）与一个会话任务
+  const failing = await api("POST", "/tasks", {
+    kind: "script",
+    name: LONG_TITLE,
+    description: LONG_TITLE,
+    schedule: { cron: "30 2 * * *", timezone: "Asia/Shanghai" },
+    spec: { host: "server", command: `echo ${LONG_URL} >&2; exit 3` },
+  });
+  await api("POST", "/tasks", {
+    kind: "session",
+    name: "晨报",
+    schedule: { cron: "0 8 * * *", timezone: "Asia/Shanghai" },
+    workspaceId: ws.id,
+    spec: { prompt: "写晨报" },
+  });
+  await api("POST", `/tasks/${failing.id}/run`, {});
+  for (let i = 0; i < 100; i++) {
+    const { runs } = await api("GET", `/tasks/${failing.id}/runs`);
+    if (runs[0] && runs[0].status !== "running") break;
+    await sleep(100);
+  }
 
   const pairing = await api("POST", "/devices/pairing", {});
   const paired = await api(

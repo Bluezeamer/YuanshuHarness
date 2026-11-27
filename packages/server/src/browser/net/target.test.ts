@@ -199,7 +199,7 @@ describe("拒绝的输入", () => {
     "file:///etc/passwd",
     "data:text/html,x",
     "chrome://settings",
-    "attachment:/a.html",
+    "ys:/attachments/a.html",
     "view-source:http://example.com",
     "javascript:alert(1)",
     "ftp://example.com/x",

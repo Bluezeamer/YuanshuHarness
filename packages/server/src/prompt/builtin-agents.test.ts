@@ -2,10 +2,15 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { makeTmpDir } from "../../test/support/tmp-registry.js";
 import { splitAttachmentMarkers } from "../session/attachments.js";
 import { selectPresets } from "../session/preset-selection.js";
+import { FRAMEWORK_TOOLS, TOOLS } from "../session/tool-catalog.js";
 import { type Db, openDatabase } from "../store/db.js";
 import { BASELINE_GROUP, PromptCardStore } from "../store/prompt-cards.js";
 import { PromptPresetStore } from "../store/prompt-presets.js";
-import { BASELINE_AGENT_ID, BASELINE_MODE_ID } from "./baseline.js";
+import {
+  BASELINE_AGENT_ID,
+  BASELINE_MODE_ID,
+  baselineCards,
+} from "./baseline.js";
 import {
   BUILTIN_PRESET_IDS,
   ensureBuiltinAgents,
@@ -27,6 +32,22 @@ afterEach(() => db.close());
 
 const ensure = () => ensureBuiltinAgents({ cards, presets });
 
+test("pi 原生卡有正文：读不到提示词资产要报错，不能悄悄变空（打包漏带 prompts 时就是静默变空）", () => {
+  for (const id of ["k-identity-pi", "k-tools", "k-rules"])
+    expect(
+      baselineCards().find((c) => c.id === id)?.body.length,
+    ).toBeGreaterThan(100);
+
+  const saved = process.env.YUANSHU_PROMPTS_DIR;
+  process.env.YUANSHU_PROMPTS_DIR = makeTmpDir("yuanshu-no-prompts-");
+  try {
+    expect(() => baselineCards()).toThrow("缺少提示词资产");
+  } finally {
+    if (saved === undefined) delete process.env.YUANSHU_PROMPTS_DIR;
+    else process.env.YUANSHU_PROMPTS_DIR = saved;
+  }
+});
+
 test("内置预设的 id 集合与判定", () => {
   for (const id of [
     BASELINE_AGENT_ID,
@@ -39,12 +60,13 @@ test("内置预设的 id 集合与判定", () => {
   expect(isBuiltinPreset("p-user-made")).toBe(false);
 });
 
-test("全新库只 ensure 一次：七张基线卡 + 页面阅读卡，三个预设（coder-full 在 page-reader 之前）", () => {
+test("全新库只 ensure 一次：十张卡（九张基线卡 + 页面阅读卡），三个预设（coder-full 在 page-reader 之前）", () => {
   ensure();
 
   const all = cards.list();
   expect(all.map((c) => c.id).sort()).toEqual(
     [
+      "k-async",
       "k-attachments",
       "k-identity-pi",
       "k-mode-plan",
@@ -52,6 +74,7 @@ test("全新库只 ensure 一次：七张基线卡 + 页面阅读卡，三个预
       "k-paths",
       "k-rules",
       "k-showing",
+      "k-skills",
       "k-tools",
     ].sort(),
   );
@@ -85,6 +108,7 @@ test("coder-full 的段与组装产物：preamble 只有 pi 身份，没有任�
   expect(preset?.nodes.map((n) => n.id)).toEqual([
     "a1-identity",
     "a1-tools",
+    "a1-async",
     "a1-hosts",
     "a1-skills",
     "a1-env",
@@ -98,6 +122,7 @@ test("coder-full 的段与组装产物：preamble 只有 pi 身份，没有任�
   expect(prompt.preamble).not.toContain("你是一名务实的工程助手");
   expect(Object.keys(prompt.sections)).toEqual([
     "tools-rules",
+    "background-work",
     "hosts-and-files",
   ]);
   expect(prompt.sections["tools-rules"]).toContain(
@@ -108,16 +133,40 @@ test("coder-full 的段与组装产物：preamble 只有 pi 身份，没有任�
   expect(capabilities).toBeNull();
 });
 
-test("叠加的三张卡：英文；示例写法与代码里的契约一致（标记行能被解析、地址形式齐全）", () => {
+test("叠加的五张卡：英文；示例写法与代码里的契约一致（标记行能被解析、地址形式齐全）", () => {
   ensure();
-  const ours = ["k-paths", "k-attachments", "k-showing"].map(
-    (id) => cards.get(id)?.body ?? "",
-  );
+  const ours = [
+    "k-async",
+    "k-paths",
+    "k-attachments",
+    "k-skills",
+    "k-showing",
+  ].map((id) => cards.get(id)?.body ?? "");
   for (const body of ours) {
     expect(body.length).toBeGreaterThan(200);
     expect(body).not.toMatch(/[\u4e00-\u9fff]/);
   }
-  const [paths, attachments, showing] = ours as [string, string, string];
+  const [asyncCard, paths, attachments, skillsCard, showing] = ours as [
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  // 后台与等待：只写现有工具，并且把「不轮询」「不在前台等」说在前面
+  for (const word of ["remind_after", "job_start", "job_list", "job_stop"])
+    expect(asyncCard).toContain(word);
+  // 卡里点名的工具都真实存在（目录改名或删掉时，这张卡要跟着改）
+  const known = new Set([...TOOLS, ...FRAMEWORK_TOOLS].map((t) => t.name));
+  for (const name of asyncCard.match(/\b(?:bash|job_\w+)\b/g) ?? [])
+    expect(known.has(name), name).toBe(true);
+  expect(asyncCard).toContain("Do not poll");
+  expect(asyncCard).toContain("sleep");
+  // 主机名：local / server 的含义、逐字照写；冒号后是目录名还是路径要分清
+  expect(paths).toContain("never translate");
+  expect(paths).toContain("server is the machine this harness runs on");
+  expect(paths).toContain("not a path");
+  expect(paths).toContain("not a directory name");
   // 三形态的 host 规则：不写 / 裸主机（要绝对路径）/ host:目录；bash 只收 host:目录
   expect(paths).toContain("<host>:<name>");
   expect(paths).toContain("Omit host");
@@ -140,12 +189,20 @@ test("叠加的三张卡：英文；示例写法与代码里的契约一致（�
     },
   ]);
   expect(attachments).toContain("transfer_files");
-  expect(attachments).toContain('read(host="attachment", path="/2026-11-16/');
+  expect(attachments).toContain(
+    'read(host="ys", path="/attachments/2026-11-16/',
+  );
   expect(attachments).toContain("read-only");
+  // 技能：全局技能的位置在 ys 上（读时写 host），脚本经 $YS_SKILLS 在真实主机上跑；改技能走 ys
+  expect(skillsCard).toContain(
+    'read(host="ys", path="/skills/<name>/SKILL.md")',
+  );
+  expect(skillsCard).toContain('bash "$YS_SKILLS/<name>/scripts/run.sh"');
+  expect(skillsCard).toContain('host="ys"');
   expect(showing).toContain(
     "![short description](file:<host>:<absolute path>)",
   );
-  expect(showing).toContain("file:attachment:/");
+  expect(showing).toContain("file:ys:/attachments/");
   expect(showing).toContain("base64");
 });
 
@@ -264,10 +321,10 @@ test("幂等：重复调用不产生重复行，createdAt 不变；卡片正文�
   });
   // 段恢复成定义里的样子，不多不少
   expect(presets.detail(PAGE_READER_PRESET_ID)?.nodes).toHaveLength(1);
-  expect(presets.detail(BASELINE_AGENT_ID)?.nodes).toHaveLength(5);
+  expect(presets.detail(BASELINE_AGENT_ID)?.nodes).toHaveLength(6);
   expect(presets.detail(BASELINE_MODE_ID)?.nodes).toHaveLength(1);
   expect(presets.count()).toBe(3);
-  expect(cards.count()).toBe(8);
+  expect(cards.count()).toBe(10);
 });
 
 test("内置卡片只读：update 与 remove 都拒绝，可以复制一份再改", () => {

@@ -25,7 +25,7 @@ export async function presentBody(
   const max = deps.fileMaxBytes();
   if (bytes.length > max)
     throw new Error(
-      `内容有 ${sizeText(bytes.length)}，超过大小上限（${sizeText(max)}）`,
+      `The content is ${sizeText(bytes.length)}, above the size limit (${sizeText(max)})`,
     );
 
   let decoded: string | null = null;

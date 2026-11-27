@@ -30,7 +30,7 @@ const RESET: EmulationPatch = {
 /** 可选布尔参数：不传返回 undefined。 */
 function boolArg(v: unknown, name: string): boolean | undefined {
   if (v === undefined) return undefined;
-  if (typeof v !== "boolean") throw new Error(`${name} 必须是布尔值`);
+  if (typeof v !== "boolean") throw new Error(`${name} must be a boolean`);
   return v;
 }
 
@@ -43,7 +43,7 @@ function numberArg(
 ): number | undefined {
   if (v === undefined) return undefined;
   if (typeof v !== "number" || !Number.isFinite(v) || v < min)
-    throw new Error(`${name} 必须是 ≥ ${min} 的数：${hint}`);
+    throw new Error(`${name} must be a number >= ${min}: ${hint}`);
   return v;
 }
 
@@ -56,7 +56,7 @@ function enumArg<T extends string>(
   if (v === undefined) return undefined;
   if (typeof v === "string" && (values as readonly string[]).includes(v))
     return v as T;
-  throw new Error(`${name} 只能是 ${values.join("、")}`);
+  throw new Error(`${name} must be one of ${values.join(", ")}`);
 }
 
 /** 可选字符串参数：不传返回 undefined；传了必须非空且不超过上限。 */
@@ -68,9 +68,11 @@ function limitedArg(
 ): string | undefined {
   if (v === undefined) return undefined;
   const s = stringArg(v, name, hint);
-  if (s === "") throw new Error(`${name} 不能是空串：${hint}`);
+  if (s === "") throw new Error(`${name} must not be empty: ${hint}`);
   if (s.length > max)
-    throw new Error(`${name} 最长 ${max} 个字符，现在 ${s.length} 个`);
+    throw new Error(
+      `${name} allows at most ${max} characters, now ${s.length}`,
+    );
   return s;
 }
 
@@ -86,61 +88,68 @@ export function registerEmulateTools(
   pi.registerTool({
     name: "browser_emulate",
     label: "模拟页面运行环境",
-    description: `模拟这个页面的运行环境，用来测页面在弱网 / 离线、CPU 变慢、深色模式与减少动效、换了 UA、换了语言与时区、关了缓存时的表现。只改给了的项，其余不动；reset: true 先撤销全部模拟再应用同一次调用里的其它项；什么都不给就是看当前状态（不确认、不记审计）。撤销某一项：给 cpuSlowdown: 1、colorScheme: "no-preference"、reducedMotion: "no-preference"，或者直接用 reset。视口固定 1280×800，这里不能改设备尺寸：要模拟设备尺寸用 browser_cdp 发 Emulation.setDeviceMetricsOverride，但那会让截图坐标与点击坐标错位，用完要撤销。覆盖只在这个页面存活：页面关闭、或休眠之后被唤醒就没了。${UNTRUSTED}`,
+    description: `Emulate the runtime environment of this page, to test how it behaves on a slow / offline network, with a slower CPU, in dark mode and with reduced motion, with another UA, another language and timezone, and with caching turned off. Only the given items change, everything else stays; reset: true undoes all emulation first and then applies the other items of the same call; with nothing given you just look at the current state (no confirmation, no audit). To undo one item: cpuSlowdown: 1, colorScheme: "no-preference", reducedMotion: "no-preference", or simply reset. The viewport is fixed at 1280×800 and the device size cannot be changed here: to emulate a device size send Emulation.setDeviceMetricsOverride with browser_cdp, but that makes screenshot and click coordinates disagree, so undo it afterwards. Overrides only live as long as this page: they are gone when the page closes or after it sleeps and wakes up.${UNTRUSTED}`,
     parameters: {
       type: "object",
       properties: {
         pageId: { type: "string", minLength: 1 },
-        offline: { type: "boolean", description: "true 断网，false 恢复" },
+        offline: {
+          type: "boolean",
+          description: "true goes offline, false restores the network",
+        },
         latencyMs: {
           type: "number",
-          description: "弱网的网络延迟（毫秒，≥ 0）；给了任一项就按这组限速",
+          description:
+            "network latency of the slow network (milliseconds, >= 0); giving any of these applies the whole throttle group",
         },
         downloadKbps: {
           type: "number",
-          description: "弱网的下载带宽（kbit/s，≥ 0）；没给的方向不限",
+          description:
+            "download bandwidth of the slow network (kbit/s, >= 0); a direction that is not given is unlimited",
         },
         uploadKbps: {
           type: "number",
-          description: "弱网的上传带宽（kbit/s，≥ 0）；没给的方向不限",
+          description:
+            "upload bandwidth of the slow network (kbit/s, >= 0); a direction that is not given is unlimited",
         },
         cpuSlowdown: {
           type: "number",
-          description: "CPU 变慢的倍数（≥ 1，1 等于不限）",
+          description: "CPU slowdown factor (>= 1, 1 means unlimited)",
         },
         colorScheme: {
           type: "string",
           enum: [...COLOR_SCHEMES],
-          description: "浅色 / 深色模式；no-preference 撤销",
+          description: "light / dark mode; no-preference undoes it",
         },
         reducedMotion: {
           type: "string",
           enum: [...REDUCED_MOTIONS],
-          description: "减少动效；no-preference 撤销",
+          description: "reduced motion; no-preference undoes it",
         },
         userAgent: {
           type: "string",
           maxLength: UA_MAX,
-          description: "换 UA（最长 1000 字符）",
+          description: "the UA to switch to (at most 1000 characters)",
         },
         locale: {
           type: "string",
           maxLength: LOCALE_MAX,
           description:
-            "语言，BCP 47 如 ja-JP（最长 35 字符）；同时影响 navigator.language 与 Accept-Language",
+            "language, BCP 47 such as ja-JP (at most 35 characters); affects both navigator.language and Accept-Language",
         },
         timezone: {
           type: "string",
           maxLength: TIMEZONE_MAX,
-          description: "IANA 时区，如 Asia/Tokyo（最长 64 字符）",
+          description: "IANA timezone, e.g. Asia/Tokyo (at most 64 characters)",
         },
         cacheDisabled: {
           type: "boolean",
-          description: "true 关掉浏览器 HTTP 缓存",
+          description: "true turns off the browser HTTP cache",
         },
         reset: {
           type: "boolean",
-          description: "true：先撤销全部模拟，再应用同一次调用里的其它项",
+          description:
+            "true: undo all emulation first, then apply the other items of the same call",
         },
       },
       required: ["pageId"],
@@ -150,7 +159,7 @@ export function registerEmulateTools(
       const pageId = pageIdArg(p.pageId);
       if (p.reset !== undefined && p.reset !== true)
         throw new Error(
-          "reset 只能是 true：要撤销全部模拟就给 reset: true，不给就是不动",
+          "reset can only be true: give reset: true to undo all emulation, or leave it out to change nothing",
         );
       const offline = boolArg(p.offline, "offline");
       const cacheDisabled = boolArg(p.cacheDisabled, "cacheDisabled");
@@ -158,25 +167,25 @@ export function registerEmulateTools(
         p.latencyMs,
         "latencyMs",
         0,
-        "弱网的网络延迟（毫秒），不加延迟就不要给",
+        "network latency of the slow network (milliseconds); leave it out for no latency",
       );
       const downloadKbps = numberArg(
         p.downloadKbps,
         "downloadKbps",
         0,
-        "弱网的下载带宽（kbit/s），不限就不要给",
+        "download bandwidth of the slow network (kbit/s); leave it out for unlimited",
       );
       const uploadKbps = numberArg(
         p.uploadKbps,
         "uploadKbps",
         0,
-        "弱网的上传带宽（kbit/s），不限就不要给",
+        "upload bandwidth of the slow network (kbit/s); leave it out for unlimited",
       );
       const cpuSlowdown = numberArg(
         p.cpuSlowdown,
         "cpuSlowdown",
         1,
-        "CPU 变慢的倍数，如 4；不限就给 1",
+        "CPU slowdown factor, e.g. 4; give 1 for unlimited",
       );
       const colorScheme = enumArg(p.colorScheme, "colorScheme", COLOR_SCHEMES);
       const reducedMotion = enumArg(
@@ -188,19 +197,19 @@ export function registerEmulateTools(
         p.userAgent,
         "userAgent",
         UA_MAX,
-        "要换成的 UA 字符串",
+        "the UA string to switch to",
       );
       const locale = limitedArg(
         p.locale,
         "locale",
         LOCALE_MAX,
-        "BCP 47 语言标签，如 ja-JP",
+        "a BCP 47 language tag, e.g. ja-JP",
       );
       const timezone = limitedArg(
         p.timezone,
         "timezone",
         TIMEZONE_MAX,
-        "IANA 时区，如 Asia/Tokyo",
+        "an IANA timezone, e.g. Asia/Tokyo",
       );
 
       const throttle =
@@ -244,7 +253,7 @@ export function registerEmulateTools(
           const handle = await deps.registry.use(pageId, sessionId, "observe");
           return text(
             renderEmulation(handle.emulation(), {
-              title: (await handle.title()) || "（无标题）",
+              title: (await handle.title()) || "(untitled)",
               url: handle.url(),
             }),
           );
@@ -260,7 +269,7 @@ export function registerEmulateTools(
         await acted("browser_emulate", pageId, summary);
         return text(
           renderEmulation(state, {
-            title: (await handle.title()) || "（无标题）",
+            title: (await handle.title()) || "(untitled)",
             url: handle.url(),
           }),
         );

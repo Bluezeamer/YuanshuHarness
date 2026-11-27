@@ -160,44 +160,44 @@ describe("browser_emulate", () => {
     const { pageId, page } = await openViaTool(h);
     expect(
       await error(h.run("browser_emulate", { pageId, offline: "yes" })),
-    ).toBe("offline 必须是布尔值");
+    ).toBe("offline must be a boolean");
     expect(
       await error(h.run("browser_emulate", { pageId, cacheDisabled: 1 })),
-    ).toBe("cacheDisabled 必须是布尔值");
+    ).toBe("cacheDisabled must be a boolean");
     expect(
       await error(h.run("browser_emulate", { pageId, latencyMs: -1 })),
-    ).toContain("latencyMs 必须是 ≥ 0 的数");
+    ).toContain("latencyMs must be a number >= 0");
     expect(
       await error(h.run("browser_emulate", { pageId, downloadKbps: "500" })),
-    ).toContain("downloadKbps 必须是 ≥ 0 的数");
+    ).toContain("downloadKbps must be a number >= 0");
     expect(
       await error(h.run("browser_emulate", { pageId, uploadKbps: -5 })),
-    ).toContain("uploadKbps 必须是 ≥ 0 的数");
+    ).toContain("uploadKbps must be a number >= 0");
     expect(
       await error(h.run("browser_emulate", { pageId, cpuSlowdown: 0.5 })),
-    ).toContain("cpuSlowdown 必须是 ≥ 1 的数");
+    ).toContain("cpuSlowdown must be a number >= 1");
     expect(
       await error(h.run("browser_emulate", { pageId, colorScheme: "auto" })),
-    ).toBe("colorScheme 只能是 light、dark、no-preference");
+    ).toBe("colorScheme must be one of light, dark, no-preference");
     expect(
       await error(h.run("browser_emulate", { pageId, reducedMotion: "none" })),
-    ).toBe("reducedMotion 只能是 reduce、no-preference");
+    ).toBe("reducedMotion must be one of reduce, no-preference");
     expect(
       await error(h.run("browser_emulate", { pageId, userAgent: "" })),
-    ).toBe("userAgent 不能是空串：要换成的 UA 字符串");
+    ).toBe("userAgent must not be empty: the UA string to switch to");
     expect(
       await error(h.run("browser_emulate", { pageId, locale: "x".repeat(36) })),
-    ).toBe("locale 最长 35 个字符，现在 36 个");
+    ).toBe("locale allows at most 35 characters, now 36");
     expect(
       await error(
         h.run("browser_emulate", { pageId, timezone: "x".repeat(65) }),
       ),
-    ).toBe("timezone 最长 64 个字符，现在 65 个");
+    ).toBe("timezone allows at most 64 characters, now 65");
     expect(
       await error(h.run("browser_emulate", { pageId, reset: false })),
-    ).toContain("reset 只能是 true");
+    ).toContain("reset can only be true");
     expect(await error(h.run("browser_emulate", { pageId: "" }))).toContain(
-      "pageId 必须是",
+      "pageId must be",
     );
     // 校验失败时一条命令都没发
     expect(page.emulationPatches).toEqual([]);
@@ -216,7 +216,7 @@ describe("browser_emulate", () => {
     const msg = await error(
       h.run("browser_emulate", { pageId, offline: true }),
     );
-    expect(msg).toContain("用户没有批准");
+    expect(msg).toContain("did not approve");
     expect(confirms).toEqual([
       {
         tool: "browser_emulate",

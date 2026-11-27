@@ -815,9 +815,16 @@ async function main() {
       JSON.stringify(st),
     );
     check(
-      "块的顺序：目标 / 计划 / 团队 / 工作流 / 子代理（假会话没加载技能与 MCP，所以没有「已加载能力」）",
+      "块的顺序：目标 / 计划 / 团队 / 工作流 / 子代理 / 已加载能力（内置技能每个会话都加载）",
       JSON.stringify(st.titles) ===
-        JSON.stringify(["目标", "计划", "团队", "工作流", "子代理"]),
+        JSON.stringify([
+          "目标",
+          "计划",
+          "团队",
+          "工作流",
+          "子代理",
+          "已加载能力",
+        ]),
       JSON.stringify(st.titles),
     );
     const side = await page.evaluate(() => ({
@@ -932,7 +939,7 @@ async function main() {
         !narrow.status &&
         !narrow.pop &&
         narrow.w === 36 &&
-        narrow.tabs.length === 5 &&
+        narrow.tabs.length === 6 &&
         narrow.tabs.every((t) => t.vertical.startsWith("vertical")),
       JSON.stringify(narrow),
     );

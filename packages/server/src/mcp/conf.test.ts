@@ -1,7 +1,7 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 测试里要写 ${VAR} 与 ${secret:id} 这类字面量
 import { describe, expect, test } from "vitest";
 import { DEFAULT_OPTIONS, type McpServerMeta, nameKey } from "../store/mcp.js";
-import { parseMcpJson, toConf } from "./conf.js";
+import { parseMcpFile, parseMcpJson, toConf } from "./conf.js";
 
 const deps = (existing: string[] = [], secrets: string[] = []) => ({
   secretExists: (id: string) => secrets.includes(id),
@@ -286,5 +286,162 @@ describe("toConf 回显", () => {
       exposure: "direct",
       timeout: 20,
     });
+  });
+});
+
+// 通行写法的兼容性守卫：主流 README 与各家客户端里的 mcpServers 片段，原样当作 mcp.json 必须被接受。
+// 以后改校验规则若让其中某种写法不再通过，这里会失败，我们才不会悄悄偏离惯例。
+const README_SNIPPETS: Record<string, unknown> = {
+  npx: {
+    mcpServers: {
+      filesystem: {
+        command: "npx",
+        args: [
+          "-y",
+          "@modelcontextprotocol/server-filesystem",
+          "/home/me/docs",
+        ],
+      },
+    },
+  },
+  uvx: {
+    mcpServers: {
+      git: {
+        command: "uvx",
+        args: ["mcp-server-git", "--repository", "/home/me/repo"],
+      },
+    },
+  },
+  docker: {
+    mcpServers: {
+      github: {
+        command: "docker",
+        args: [
+          "run",
+          "-i",
+          "--rm",
+          "-e",
+          "GITHUB_PERSONAL_ACCESS_TOKEN",
+          "ghcr.io/github/github-mcp-server",
+        ],
+        env: { GITHUB_PERSONAL_ACCESS_TOKEN: "<your-token>" },
+      },
+    },
+  },
+  "stdio 带 type": {
+    mcpServers: {
+      fetch: { type: "stdio", command: "uvx", args: ["mcp-server-fetch"] },
+    },
+  },
+  http: {
+    mcpServers: {
+      context7: {
+        type: "http",
+        url: "https://mcp.context7.com/mcp",
+        headers: { CONTEXT7_API_KEY: "YOUR_API_KEY" },
+      },
+    },
+  },
+  "http 只有 url": {
+    mcpServers: { docs: { url: "https://docs.example.com/mcp" } },
+  },
+};
+
+describe("mcp.json 整个文件", () => {
+  const ok = () => true;
+
+  test.each(Object.entries(README_SNIPPETS))(
+    "README 片段原样可用：%s",
+    (_n, doc) => {
+      const r = parseMcpFile(JSON.stringify(doc), ok);
+      expect(r.broken).toBeNull();
+      expect(r.problems).toEqual([]);
+      expect(r.entries).toHaveLength(1);
+      expect(r.entries[0]?.warnings).toEqual([]);
+    },
+  );
+
+  test("多条一起：各自解析", () => {
+    const merged = {
+      mcpServers: Object.assign(
+        {},
+        ...Object.values(README_SNIPPETS).map(
+          (d) => (d as { mcpServers: object }).mcpServers,
+        ),
+      ),
+    };
+    const r = parseMcpFile(JSON.stringify(merged), ok);
+    expect(r.entries.map((e) => e.name).sort()).toEqual([
+      "context7",
+      "docs",
+      "fetch",
+      "filesystem",
+      "git",
+      "github",
+    ]);
+    expect(r.entries.find((e) => e.name === "docs")?.config).toMatchObject({
+      transport: "http",
+    });
+  });
+
+  test("空文件、JSON 不合法与顶层不对都是整个文件的问题；明写空的 mcpServers 才是没有服务", () => {
+    expect(parseMcpFile("  \n", ok).broken).toMatch(/empty/);
+    expect(parseMcpFile('{"mcpServers":{}}', ok)).toEqual({
+      broken: null,
+      entries: [],
+      problems: [],
+    });
+    expect(parseMcpFile("{", ok).broken).toMatch(/JSON/);
+    expect(parseMcpFile("[]", ok).broken).toMatch(/mcpServers/);
+    expect(parseMcpFile("{}", ok).broken).toMatch(/mcpServers/);
+  });
+
+  test("一条坏了只标这一条，其余照常；重名按 - 与 _ 相同算，后到的出错", () => {
+    const r = parseMcpFile(
+      JSON.stringify({
+        mcpServers: {
+          good: { command: "x" },
+          bad: { command: "a b" },
+          "my-srv": { command: "x" },
+          my_srv: { command: "y" },
+          "bad name": { command: "x" },
+          notobj: 3,
+        },
+      }),
+      ok,
+    );
+    expect(r.entries.map((e) => e.name)).toEqual(["good", "my-srv"]);
+    expect(r.problems.map((p) => p.name)).toEqual([
+      "bad",
+      "my_srv",
+      "bad name",
+      "notobj",
+    ]);
+    expect(r.problems[1]?.messages[0]).toMatch(/my-srv/);
+  });
+
+  test("引用的密码库条目不存在算这一条的错", () => {
+    const text = JSON.stringify({
+      mcpServers: { a: { command: "x", env: { T: "Bearer ${secret:s1}" } } },
+    });
+    expect(parseMcpFile(text, () => false).problems[0]?.messages[0]).toMatch(
+      /s1/,
+    );
+    expect(parseMcpFile(text, ok).entries).toHaveLength(1);
+  });
+
+  test("库里的选项写进文件：不采用，给提示", () => {
+    const r = parseMcpFile(
+      JSON.stringify({
+        mcpServers: {
+          a: { command: "x", exposure: "hidden", enabled: false, foo: 1 },
+        },
+      }),
+      ok,
+    );
+    expect(r.entries[0]?.warnings).toEqual([
+      expect.stringMatching(/foo/),
+      expect.stringMatching(/enabled \/ exposure/),
+    ]);
   });
 });

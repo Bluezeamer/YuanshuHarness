@@ -25,6 +25,7 @@ import { placeNotices } from "./notices";
 import { type Answer, PromptCard } from "./PromptCards";
 import { PromptPager } from "./PromptPager";
 import { Receipt } from "./Receipt";
+import { ScheduleNoticeCard } from "./ScheduleNotice";
 import { useStickyScroll } from "./scroll";
 import { ToolRuns } from "./ToolGroups";
 import { TurnChangesCard } from "./TurnChangesCard";
@@ -253,8 +254,14 @@ export function Stream({
               job={n.job}
               {...(onOpenJob ? { onOpen: onOpenJob } : {})}
             />
-          ) : (
+          ) : n.kind === "goal" ? (
             <GoalNoticeCard key={`g${noticeKey(n)}`} goal={n.goal} ts={n.ts} />
+          ) : (
+            <ScheduleNoticeCard
+              key={`s${noticeKey(n)}`}
+              schedule={n.schedule}
+              ts={n.ts}
+            />
           ),
       }),
     ),
