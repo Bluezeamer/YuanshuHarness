@@ -347,15 +347,42 @@ async function main() {
     );
     await sleep(400);
     await shot("5-status");
-    // 内置技能每个会话都加载：抽屉里至少有「已加载能力」，并且撑满抽屉宽度（不是桌面右栏的 232）
+    // 普通会话没有目标 / 计划 / 子代理，技能没被模型读过、MCP 也正常：抽屉里是一句空状态，不是一张空白
+    const emptyText = await page.locator(".u-sheet-body").textContent();
+    check(
+      "没有内容可显示时，抽屉写明「暂时没有要显示的内容」",
+      emptyText?.includes("暂时没有要显示的内容") === true,
+      emptyText ?? "",
+    );
+    await page.goBack();
+    await sleep(400);
+    // 设个目标让右栏有内容：抽屉里是桌面右栏同款，并且撑满抽屉宽度（不是桌面右栏的 232）
+    await ta.fill("/goal 手机端验收");
+    await page.getByRole("button", { name: "发送" }).click();
+    await page
+      .locator(".ch-goal, [data-goal]")
+      .first()
+      .waitFor({
+        timeout: 10000,
+      })
+      .catch(() => {});
+    await page.getByRole("button", { name: "状态" }).click();
+    await page.waitForSelector(".u-sheet");
+    await page
+      .locator('.u-sheet [data-block="goal"]')
+      .waitFor({
+        timeout: 10000,
+      })
+      .catch(() => {});
+    await sleep(400);
     const sheetBox = await page.locator(".u-sheet-body").evaluate((el) => ({
       body: el.getBoundingClientRect().width,
       panel: el.querySelector(".ch-status")?.getBoundingClientRect().width,
       text: el.textContent,
     }));
     check(
-      "状态抽屉里有「已加载能力」，宽度撑满",
-      sheetBox.text.includes("已加载能力") &&
+      "设了目标：状态抽屉里有「目标」块，宽度撑满",
+      sheetBox.text.includes("目标") &&
         sheetBox.panel !== undefined &&
         sheetBox.panel >= sheetBox.body - 16,
       JSON.stringify(sheetBox),

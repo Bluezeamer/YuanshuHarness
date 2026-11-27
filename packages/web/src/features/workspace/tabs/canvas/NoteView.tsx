@@ -20,12 +20,18 @@ import {
   Segmented,
   toast,
 } from "../../../../ui";
+import { ChatIcon } from "../../../../ui/icons";
 import { useFsWatch } from "../../../chat";
 import type { ImageBase } from "../../../markdown/imageRef";
 import { getFileDrag } from "../files/dndStore";
 import { joinPath } from "../files/paths";
 import { BarPortal } from "../preview/BarSlots";
 import { ConflictDialog } from "../preview/ConflictDialog";
+import {
+  dropFileDraft,
+  loadFileDraft,
+  stashFileDraft,
+} from "../preview/fileDraft";
 import { MarkdownView } from "../preview/MarkdownView";
 import { type EditorHandle, mountEditor } from "../preview/mountEditor";
 import { useAddToChat } from "../useAddToChat";
@@ -58,6 +64,10 @@ export interface NoteViewProps {
   onWikilink(target: string): void;
   /** 标签的 Ctrl+S 通过它存这篇笔记（在预览态也要能存） */
   saveRef: RefObject<(() => void) | null>;
+  /** 上次的预览 / 编辑模式（窗格被重挂载后还原）；没有就按内容定 */
+  initialMode?: Mode;
+  /** 模式变了 */
+  onMode?(mode: Mode): void;
 }
 
 export function NoteView({
@@ -69,9 +79,17 @@ export function NoteView({
   onDirtyChange,
   onWikilink,
   saveRef,
+  initialMode,
+  onMode,
 }: NoteViewProps) {
   const [loaded, setLoaded] = useState<Loaded>({ phase: "loading" });
   const [mode, setMode] = useState<Mode>("preview");
+  const changeMode = (m: Mode) => {
+    setMode(m);
+    onMode?.(m);
+  };
+  // 笔记文件的绝对路径：草稿按它存（与文件预览里编辑同一个文件共用一份）、变更按它监听
+  const file = joinPath(joinPath(dir, ".canvas"), path);
   // 正文里的相对图片地址相对这篇笔记所在文件夹，走画布接口（读 Server 本机副本，ssh 项目也不等镜像推完）
   const imageBase = useMemo<ImageBase>(
     () => ({ kind: "canvas", env, project: dir, note: path }),
@@ -94,6 +112,20 @@ export function NoteView({
   const addToChat = useAddToChat(sessionId);
   const text = loaded.phase === "ready" ? loaded.text : "";
   const dirty = draft !== null && draft !== text;
+  // 编辑器回调里要读最新的磁盘版本与基线
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
+  // 没保存的正文暂存在浏览器本地：切走、窗格被重挂载、刷新都不丢；基线是开始编辑时的那一版
+  const stash = (next: string) => {
+    const l = loadedRef.current;
+    if (l.phase !== "ready") return;
+    if (next === l.text) dropFileDraft(env, file);
+    else stashFileDraft(env, file, next, l.base);
+  };
+  const clearDraft = () => {
+    setDraft(null);
+    dropFileDraft(env, file);
+  };
 
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   // 离开这篇笔记（卸载）时不再算有未保存的改动
@@ -123,12 +155,26 @@ export function NoteView({
         });
         return;
       }
+      const base = { mtimeMs: r.data.mtimeMs, sha256: r.data.sha256 };
+      // 上次没保存的草稿：恢复它，基线用当时开始编辑的那一版，磁盘变过则保存时走冲突合并
+      const kept = loadFileDraft(env, file, r.data.text);
       setLoaded({
         phase: "ready",
         text: r.data.text,
-        base: { mtimeMs: r.data.mtimeMs, sha256: r.data.sha256 },
+        base: kept ? kept.base : base,
       });
-      setMode(r.data.text.trim() === "" ? "edit" : "preview");
+      if (kept) {
+        setDraft(kept.text);
+        setMoved(
+          kept.base.sha256 !== null &&
+            base.sha256 !== null &&
+            kept.base.sha256 !== base.sha256,
+        );
+        toast("已恢复上次没保存的改动", { tone: "ok" });
+      }
+      setMode(
+        initialMode ?? (kept || r.data.text.trim() === "" ? "edit" : "preview"),
+      );
       setEpoch((e) => e + 1);
     });
     return () => {
@@ -137,14 +183,22 @@ export function NoteView({
   }, []);
 
   // 磁盘上的变化：没有未保存的改动就直接换成新的，有就只提示
-  const watchRoot = joinPath(joinPath(dir, ".canvas"), path);
-  const rev = useFsWatch(sessionId ?? undefined, env, [watchRoot]);
+  const rev = useFsWatch(sessionId ?? undefined, env, [file]);
   const handled = useRef(rev);
   useEffect(() => {
     if (rev === handled.current) return;
     handled.current = rev;
     if (Date.now() - savedAt.current < OWN_SAVE_MS) return;
-    if (dirty) return setMoved(true);
+    if (dirty) {
+      // 有未保存的改动：不替换内容。变更事件按主机计数、不分文件，所以要核对磁盘相对开始编辑时的版本
+      // （基线）是不是真的变了；编辑中的正文不参与比较
+      void fetchDisk().then((disk) => {
+        const l = loadedRef.current;
+        if (disk && l.phase === "ready")
+          setMoved(disk.base.sha256 !== l.base.sha256);
+      });
+      return;
+    }
     void fetchDisk().then((disk) => {
       if (!disk) return;
       setLoaded((cur) =>
@@ -171,7 +225,10 @@ export function NoteView({
       doc: draftRef.current ?? loaded.text,
       path: "笔记.md",
       readOnly: false,
-      onChange: (_d, next) => setDraft(next),
+      onChange: (_d, next) => {
+        setDraft(next);
+        stash(next);
+      },
       onSave: () => saveNow.current(),
       // 把树里的笔记 / 画布、文件管理器里的文件拖进来：自动写成 [[链接]] / 标准链接
       onDropText: (e) =>
@@ -208,7 +265,7 @@ export function NoteView({
     setSaving(false);
     if (r.ok) {
       setLoaded({ phase: "ready", text: body, base: r.data });
-      setDraft(null);
+      clearDraft();
       setMoved(false);
       return true;
     }
@@ -255,14 +312,14 @@ export function NoteView({
   };
 
   const discard = () => {
-    setDraft(null);
+    clearDraft();
     setEpoch((e) => e + 1);
   };
   const loadDisk = () => {
     void fetchDisk().then((disk) => {
       if (!disk) return;
       setLoaded({ phase: "ready", ...disk });
-      setDraft(null);
+      clearDraft();
       setMoved(false);
       setEpoch((e) => e + 1);
     });
@@ -283,17 +340,20 @@ export function NoteView({
             { value: "edit", label: "编辑" },
           ]}
           value={mode}
-          onChange={setMode}
+          onChange={changeMode}
         />
         <Button
           size="sm"
           variant="ghost"
+          className="cv-quote"
+          icon={<ChatIcon />}
+          aria-label="添加到对话"
           title="把选中的内容（没有选中就是整篇）连同来源加进对话的输入框"
           // 点按钮不要让选区丢掉
           onMouseDown={(e) => e.preventDefault()}
           onClick={quote}
         >
-          添加到对话
+          <span className="cv-quotetxt">添加到对话</span>
         </Button>
         <span className="cv-gap" />
         {dirty && (
@@ -345,7 +405,7 @@ export function NoteView({
           onCancel={() => setConflict(null)}
           onKeepDisk={() => {
             setLoaded({ phase: "ready", ...conflict.disk });
-            setDraft(null);
+            clearDraft();
             setConflict(null);
             setMoved(false);
             setEpoch((e) => e + 1);

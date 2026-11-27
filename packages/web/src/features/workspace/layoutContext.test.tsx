@@ -8,6 +8,7 @@ import {
   type LayoutProviderProps,
   useAnchorSession,
   useHostName,
+  useHosts,
   useLayoutDirectories,
   useLayoutState,
   useLayoutStore,
@@ -225,6 +226,31 @@ test("useHostName：认识的主机给展示名，不认识的回落到 id；use
   );
   expect(screen.getByTestId("p").textContent).toBe("GPU 机/other");
   expect(got).toBe(store);
+});
+
+test("没连着的主机：hostName 照样认得它的名字（不退回 id），useHosts 只给能用的", () => {
+  const { store } = fakeStore();
+  const hosts = [
+    { id: "gpu", name: "GPU 机" },
+    { id: "cold", name: "冷机", inactive: true as const },
+  ];
+  function Probe() {
+    const name = useHostName();
+    return (
+      <span data-testid="p">
+        {name("cold")}|
+        {useHosts()
+          .map((h) => h.id)
+          .join(",")}
+      </span>
+    );
+  }
+  render(
+    <LayoutProvider store={store} {...props({ hosts })}>
+      <Probe />
+    </LayoutProvider>,
+  );
+  expect(screen.getByTestId("p").textContent).toBe("冷机|gpu");
 });
 
 test("useLayoutDirectories：给 Provider 传入的目录清单；没拿到时是空数组", () => {

@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { LibrarySession } from "../../api/sessionLibrary";
+import type { WorkspaceGroup } from "../../api/workspaceGroups";
 import type { Workspace } from "../../api/workspaces";
 import { buildListModel } from "./listModel";
 
@@ -75,7 +76,9 @@ test("已归档的工作区整个不出现，也不产生「需要你」", () =>
     [sess("x", { workspaceId: "b", status: "blocked" })],
     [ws("a"), ws("b", { archived: true })],
   );
-  expect(m.sections.flatMap((s) => s.list.map((w) => w.id))).toEqual(["a"]);
+  expect(
+    m.hosts.flatMap((h) => h.sections.flatMap((s) => s.list.map((w) => w.id))),
+  ).toEqual(["a"]);
   expect(m.needs).toEqual([]);
 });
 
@@ -86,6 +89,44 @@ test("工作区里的会话：置顶在前，已归档的不列", () => {
     sess("pin", { pinned: true, updatedAt: "2026-11-01T00:00:00Z" }),
     sess("arch", { lifecycle: "archived" }),
   ]);
-  const a = m.sections.flatMap((s) => s.list).find((w) => w.id === "a");
+  const a = m.hosts
+    .flatMap((h) => h.sections.flatMap((s) => s.list))
+    .find((w) => w.id === "a");
   expect(a?.sessions.map((s) => s.id)).toEqual(["pin", "new", "old"]);
+});
+
+test("主目录在不同主机上的工作区分成主机块：分组只在自己那台主机里", () => {
+  const onHost = (env: string) => ({
+    directories: [
+      {
+        id: `d-${env}`,
+        name: "p",
+        path: "/p",
+        environmentId: env,
+        role: "local",
+      },
+    ] as Workspace["directories"],
+  });
+  const group = (id: string, environmentId: string) =>
+    ({ id, name: "同名", tone: 0, environmentId }) as unknown as WorkspaceGroup;
+  const m = buildListModel(
+    [
+      ws("a", { ...onHost("dev1"), groupId: "g1" }),
+      ws("b", onHost("local")),
+      ws("c", onHost("local")),
+    ],
+    [group("g1", "dev1"), group("g2", "local")],
+    [],
+    NOW,
+    (id) => (id === "local" ? "Server" : id),
+  );
+  expect(
+    m.hosts.map((h) => [
+      h.name,
+      h.sections.map((s) => [s.group?.id ?? null, s.list.map((w) => w.id)]),
+    ]),
+  ).toEqual([
+    ["dev1", [["g1", ["a"]]]],
+    ["Server", [[null, ["b", "c"]]]],
+  ]);
 });

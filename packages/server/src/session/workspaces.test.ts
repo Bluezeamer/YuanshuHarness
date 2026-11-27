@@ -222,14 +222,25 @@ test("update：部分字段；任一非法整体不改；defaults 整份替换",
   expect(replaced.defaults).toEqual({ permissionTier: "rules" });
 });
 
-test("update：groupId 必须是存在的分组；归档有会话在跑时被拒", async () => {
+test("update：groupId 必须是存在的分组、且与主目录同一台主机；归档有会话在跑时被拒", async () => {
   const { service, dir, d, pool } = world();
   const a = dir("alpha");
   const { workspace } = await service.create({ directories: [a] });
   await expect(
     service.update(workspace.id, { groupId: "nope" }),
   ).rejects.toSatisfy((e) => code(e) === "unknown_group");
-  const group = d.workspaceGroups.create({ name: "组" });
+  const group = d.workspaceGroups.create({
+    name: "组",
+    environmentId: "local",
+  });
+  const other = d.workspaceGroups.create({
+    name: "别的主机",
+    environmentId: "dev1",
+  });
+  await expect(
+    service.update(workspace.id, { groupId: other.id }),
+  ).rejects.toSatisfy((e) => code(e) === "group_host_mismatch");
+  expect(service.get(workspace.id)?.groupId).toBeNull();
   expect(
     (await service.update(workspace.id, { groupId: group.id })).groupId,
   ).toBe(group.id);

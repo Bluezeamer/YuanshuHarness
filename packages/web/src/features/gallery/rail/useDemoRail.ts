@@ -12,11 +12,13 @@ import {
   filterWorkspaces,
   flatOrder,
   type Group,
+  hostsOf,
   type Sess,
-  sectionsOf,
   type Ws,
 } from "../../workspace/sidebar/model";
 import { GROUPS, previewOf, WORKSPACES } from "./data";
+
+const hostName = (host: string) => (host === "local" ? "Server" : host);
 
 export type Demo =
   | "normal"
@@ -77,7 +79,9 @@ export function useDemoRail(
   const [groupOf, setGroupOf] = useState<Record<string, string | null>>({});
   const [groups, setGroups] = useState<Group[]>(GROUPS);
   const [archivedOpen, setArchivedOpen] = useState<Set<string>>(new Set());
+  const [moreOpen, setMoreOpen] = useState<Set<string>>(new Set());
   const [groupClosed, setGroupClosed] = useState<Set<string>>(new Set());
+  const [hostClosed, setHostClosed] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -102,8 +106,10 @@ export function useDemoRail(
 
   const live = workspaces.filter((w) => !archivedWs.has(w.id));
   const { list, shown } = filterWorkspaces(live, query);
-  const sections = sectionsOf(list, groups);
-  const order = sections.flatMap((s) => s.list.map((w) => w.id));
+  const hosts = hostsOf(list, groups, hostName);
+  const order = hosts.flatMap((h) =>
+    h.sections.flatMap((s) => s.list.map((w) => w.id)),
+  );
 
   const wsOfSession = (id: string) =>
     workspaces.find((w) => w.sessions.some((s) => s.id === id));
@@ -198,7 +204,7 @@ export function useDemoRail(
 
   return {
     workspaces,
-    sections,
+    hosts,
     archivedWorkspaces: workspaces.filter((w) => archivedWs.has(w.id)),
     shown: (w) => shown.get(w.id) ?? w.sessions,
     aggOf: (w) => aggregate(w.sessions),
@@ -212,8 +218,12 @@ export function useDemoRail(
     toggleOpen: (id) => setOpen((o) => flip(o, id)),
     archivedOpen,
     toggleArchived: (id) => setArchivedOpen((o) => flip(o, id)),
+    moreOpen,
+    toggleMore: (id) => setMoreOpen((o) => flip(o, id)),
     groupClosed,
     toggleGroup: (id) => setGroupClosed((o) => flip(o, id)),
+    hostClosed,
+    toggleHost: (id) => setHostClosed((o) => flip(o, id)),
     selection,
     clearSelection: () => setSelection(null),
     menu,
@@ -231,7 +241,11 @@ export function useDemoRail(
       demo === "drag-session"
         ? { session: "s-biome" }
         : demo === "drag-ws"
-          ? { workspace: "w-gpu", over: { group: "g-main" } }
+          ? {
+              workspace: "w-27b",
+              host: "local",
+              over: { host: "local", group: "g-main" },
+            }
           : undefined,
     pickSession,
     pinSession: (id) => {
@@ -288,7 +302,11 @@ export function useDemoRail(
     },
     newGroup: (ids) => {
       const id = `g-${groups.length + 1}`;
-      setGroups((g) => [...g, { id, name: `分组 ${g.length + 1}`, tone: 2 }]);
+      const host = workspaces.find((w) => w.id === ids[0])?.host ?? "local";
+      setGroups((g) => [
+        ...g,
+        { id, name: `分组 ${g.length + 1}`, tone: 2, host },
+      ]);
       setGroupOf((m) => ({
         ...m,
         ...Object.fromEntries(ids.map((i) => [i, id])),

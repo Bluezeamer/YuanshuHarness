@@ -50,6 +50,7 @@ export async function mount(
   },
   titles?: ReadonlyMap<string, string>,
   runStates?: ReadonlyMap<string, RunState>,
+  keys?: boolean,
 ): Promise<Mounted> {
   const notes: [string, string][] = [];
   const store = createLayoutStore({
@@ -76,7 +77,7 @@ export async function mount(
       {...(runStates ? { runStates } : {})}
     >
       <TerminalGuardProvider>
-        <L2View />
+        <L2View {...(keys === undefined ? {} : { keys })} />
       </TerminalGuardProvider>
     </LayoutProvider>,
   );

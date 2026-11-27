@@ -104,6 +104,11 @@
     min-height: 0;
   }
 
+  /* 保活的标签切走后只藏起来（layout/PaneBodies.tsx）；上面的 display 会盖过浏览器自带的 hidden */
+  .ws-tabbody[hidden] {
+    display: none;
+  }
+
   /* Ctrl+滚轮缩放后的当前比例（tabs/tabZoom.tsx） */
   .ws-tab-zoom {
     position: absolute;

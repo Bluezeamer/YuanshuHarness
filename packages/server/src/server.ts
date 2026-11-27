@@ -1175,7 +1175,10 @@ export function createServer(
               sessionRoot: sessionDir,
             }),
           });
-          scope.register(workspaceGroupsApi, { groups: workspaceGroups });
+          scope.register(workspaceGroupsApi, {
+            groups: workspaceGroups,
+            hostExists: (id) => environments.get(id) !== null,
+          });
           scope.register(defaultsApi, { defaults, resolver });
           scope.register(reviewPromptApi, { defaults });
           scope.register(agentSettingsApi, { file: agentSettings });
@@ -1203,7 +1206,12 @@ export function createServer(
             pool,
             subagents: subagentStore,
           });
-          scope.register(jobsApi, { jobs, pool, audit });
+          scope.register(jobsApi, {
+            jobs,
+            pool,
+            audit,
+            subagents: subagentRuntime,
+          });
           scope.register(tasksApi, { tasks: taskService });
           scope.register(topologyApi, { pool, subagents: subagentStore });
           scope.register(flowsApi, {

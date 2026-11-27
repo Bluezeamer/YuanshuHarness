@@ -173,9 +173,10 @@
     white-space: nowrap;
   }
 
+  /* 笔记自己的控件槽位：宽度不低于内容（不被名字挤扁），放不下时让前面的名字去省略 */
   .cv-tail {
     display: flex;
-    flex: 1;
+    flex: 1 0 auto;
     align-items: center;
     gap: 4px;
     min-width: 0;
@@ -228,10 +229,11 @@
   }
 
   /* 主区变窄，先省文字再省控件：缩放百分比与「新建卡片」的字 → 「未保存」的字（只留琥珀点，悬停有提示）
-     → 缩小 / 放大按钮（滚轮照样能缩放）→「适应」与当前名字（树里已经标着） */
+     → 缩小 / 放大按钮（滚轮照样能缩放）→「适应」与当前名字（树里已经标着）；笔记视图里「添加到对话」先只留图标、再整个收起（保存要一直在） */
   @container cvmain (max-width: 640px) {
     .cv-newtxt,
     .cv-histtxt,
+    .cv-quotetxt,
     .cv-zoom {
       display: none;
     }
@@ -251,7 +253,8 @@
 
   @container cvmain (max-width: 360px) {
     .cv-fitbtn,
-    .cv-viewname {
+    .cv-viewname,
+    .cv-quote {
       display: none;
     }
   }

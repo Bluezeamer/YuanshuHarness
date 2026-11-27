@@ -10,8 +10,9 @@
 //  9) 页脚：输入卡下面一条分割线 + 居中一行 工作位置（只有主机色圆点）· tok/s · 读条 · 缓存，悬停出小卡；审计页里仍在
 // 10) 排队消息：运行中再发的话，是输入卡上方靠右的虚线气泡，不在对话流里
 // 11) 左缘导航：每条用户指令一格线，悬停整块展开（离开才收），线长按正态分布，悬停某条出完整内容卡，点击定位并高亮
-// 12) 右侧状态：宽时常驻一栏（目标 / 计划 / 团队 / 工作流 / 子代理 / 已加载能力，宽 232），窄时竖排文字标签、悬停向左展开；
-//     子代理树按「结束满 10 分钟折起来」的规则收「已结束 N 个」，可切「全部」、点开展开
+// 12) 右侧状态：宽时常驻一栏（目标 / 计划 / 团队 / 工作流 / 子代理，宽 232；技能没被读过、MCP 都正常时没有「技能与 MCP」块），
+//     窄时竖排文字标签、悬停向左展开；子代理树按「结束满 10 分钟折起来」的规则收「已结束 N 个」，可切「全部」、点开展开；
+//     子代理行悬停：在跑的出「停止」（二次确认）、失败的出「继续」，交付了的没有
 // 13) 窗格头：没有对话头（标题不重复）；标签条右端是「审计 N」，进审计后换成「← 对话」，页脚两个视图共用；
 //     审计页里：左栏是汇总 + 类型下拉 + 搜索 + 标准行（悬停出详情卡），右栏是组成条与五张卡片（全部展开 / 收起、JSON 视图）
 // 14) 全程没有控制台报错、没有失败的接口请求
@@ -182,6 +183,7 @@ async function main() {
     const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
     const sub = (id, parentId, over = {}) => ({
       id,
+      jobId: null,
       parentId,
       depth: parentId === "ROOT" ? 1 : 2,
       source: "task",
@@ -202,6 +204,18 @@ async function main() {
       ...over,
     });
     let fakeTree = false;
+    // 子代理行上的停止 / 继续：假树里的任务 id 服务端没有，拦下记一笔、回个成功
+    const jobCalls = [];
+    await page.route(
+      /\/api\/v1\/jobs\/[^/]+\/(stop|continue)$/,
+      async (route) => {
+        const u = new URL(route.request().url());
+        jobCalls.push(
+          `${route.request().method()} ${u.pathname.replace("/api/v1", "")}`,
+        );
+        await route.fulfill({ json: { job: null } });
+      },
+    );
     await page.route(/\/api\/v1\/sessions\/[^/]+\/flows$/, async (route) => {
       const real = await route.fetch();
       if (!fakeTree) return route.fulfill({ response: real });
@@ -215,6 +229,7 @@ async function main() {
         json: {
           executions: [
             sub("a1", "ROOT", {
+              jobId: "ja1",
               state: "run",
               outcome: null,
               ended: null,
@@ -222,8 +237,12 @@ async function main() {
             }),
             sub("a2", "a1", { ended: ago(40) }),
             sub("b1", "ROOT", { ended: ago(30) }),
-            sub("b2", "ROOT", { ended: ago(2) }),
-            sub("b3", "ROOT", { outcome: "failed", ended: ago(60) }),
+            sub("b2", "ROOT", { jobId: "jb2", ended: ago(2) }),
+            sub("b3", "ROOT", {
+              jobId: "jb3",
+              outcome: "failed",
+              ended: ago(60),
+            }),
             // 团队成员与工作流 agent：不进子代理树，各有自己的块
             sub("m1", "ROOT", {
               source: "team",
@@ -815,16 +834,9 @@ async function main() {
       JSON.stringify(st),
     );
     check(
-      "块的顺序：目标 / 计划 / 团队 / 工作流 / 子代理 / 已加载能力（内置技能每个会话都加载）",
+      "块的顺序：目标 / 计划 / 团队 / 工作流 / 子代理（内置技能没被读过、没有失败的 MCP，没有「技能与 MCP」块）",
       JSON.stringify(st.titles) ===
-        JSON.stringify([
-          "目标",
-          "计划",
-          "团队",
-          "工作流",
-          "子代理",
-          "已加载能力",
-        ]),
+        JSON.stringify(["目标", "计划", "团队", "工作流", "子代理"]),
       JSON.stringify(st.titles),
     );
     const side = await page.evaluate(() => ({
@@ -892,6 +904,48 @@ async function main() {
       JSON.stringify(all),
     );
     await page.getByRole("radio", { name: "现状" }).click();
+    // 子代理行悬停操作：在跑的 a1 出「停止」（二次确认后按任务 id 发请求）、失败的 b3 出「继续」、交付了的 b2 没有
+    // li 里还嵌着子代理的行，取这一行自己的 .u-lrow（第一个）
+    const rowOf = (id) =>
+      page.locator(`[data-subagent="${id}"]`).locator(".u-lrow").first();
+    const acts = (id) =>
+      rowOf(id).locator(".u-lrow-act button").allTextContents();
+    await rowOf("a1").hover();
+    await sleep(300);
+    await shot("11-sub-actions");
+    check(
+      "子代理行悬停：在跑的出「停止」，失败的出「继续」，交付了的、主代理都没有",
+      JSON.stringify([
+        await acts("a1"),
+        await acts("b3"),
+        await acts("b2"),
+        await acts("root"),
+      ]) === JSON.stringify([["停止"], ["继续"], [], []]),
+      JSON.stringify([await acts("a1"), await acts("b3"), await acts("b2")]),
+    );
+    await rowOf("a1").getByRole("button", { name: "停止" }).click();
+    check(
+      "点「停止」只是进入确认，没有发请求；要再点「确认停止」",
+      jobCalls.length === 0 &&
+        (await page.getByRole("button", { name: "确认停止" }).count()) === 1,
+      JSON.stringify(jobCalls),
+    );
+    await page.getByRole("button", { name: "确认停止" }).click();
+    await sleep(500);
+    check(
+      "确认停止：按任务 id 调 POST /jobs/ja1/stop",
+      JSON.stringify(jobCalls) === JSON.stringify(["POST /jobs/ja1/stop"]),
+      JSON.stringify(jobCalls),
+    );
+    await rowOf("b3").hover();
+    await rowOf("b3").getByRole("button", { name: "继续" }).click();
+    await sleep(500);
+    check(
+      "点「继续」：一次点击，按任务 id 调 POST /jobs/jb3/continue",
+      JSON.stringify(jobCalls) ===
+        JSON.stringify(["POST /jobs/ja1/stop", "POST /jobs/jb3/continue"]),
+      JSON.stringify(jobCalls),
+    );
     // 目标 / 计划块
     const gp = await page.evaluate(() => ({
       goal: document.querySelector('[data-block="goal"]')?.textContent ?? "",
@@ -939,7 +993,7 @@ async function main() {
         !narrow.status &&
         !narrow.pop &&
         narrow.w === 36 &&
-        narrow.tabs.length === 6 &&
+        narrow.tabs.length === 5 &&
         narrow.tabs.every((t) => t.vertical.startsWith("vertical")),
       JSON.stringify(narrow),
     );

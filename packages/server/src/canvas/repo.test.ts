@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { LocalEnv } from "../env/local.js";
 import type { ExecEnv, ExecOptions } from "../env/types.js";
 import { CanvasConflict, CanvasError, CanvasRepo } from "./repo.js";
@@ -53,6 +53,15 @@ const gitLog = (dir: string): string[] =>
 class NoGitEnv extends LocalEnv {
   override async exec(_command: string, _cwd: string, _o: ExecOptions) {
     return { exitCode: 127 };
+  }
+}
+
+/** git 可以中途装上的环境：装上之前所有 git 命令都失败。 */
+class FlakyGitEnv extends LocalEnv {
+  gitInstalled = false;
+  override async exec(command: string, cwd: string, o: ExecOptions) {
+    if (!this.gitInstalled && command.includes("git")) return { exitCode: 127 };
+    return super.exec(command, cwd, o);
   }
 }
 
@@ -1240,6 +1249,52 @@ describe("CanvasRepo：提交节奏", () => {
     await expect(repo.undoLastAgent()).rejects.toMatchObject({
       code: "git_missing",
     });
+  });
+});
+
+describe("CanvasRepo：先没有 git、后来装上", () => {
+  test("缓存期过后的下一次写入补建仓库，已有文件先记成一次 external 提交", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const dir = project();
+      const env = new FlakyGitEnv();
+      const repo = new CanvasRepo(env, dir, { commitDelayMs: 10 });
+      const git = path.join(dir, ".canvas", ".git");
+      await repo.createBoard("b");
+      await repo.settle();
+      expect(existsSync(git)).toBe(false);
+
+      // 装上了，但「没有 git」的结论还在缓存期内：照旧不建
+      env.gitInstalled = true;
+      await repo.createCard("b", { text: "第二张" });
+      await repo.settle();
+      expect(existsSync(git)).toBe(false);
+
+      vi.setSystemTime(Date.now() + 31_000);
+      await repo.createCard("b", { text: "第三张" });
+      await repo.settle();
+      expect(existsSync(git)).toBe(true);
+      const log = gitLog(dir);
+      expect(log).toHaveLength(2);
+      expect(log.at(-1)).toBe("external");
+      const first = execFileSync(
+        "git",
+        [
+          "-C",
+          path.join(dir, ".canvas"),
+          "show",
+          "--name-only",
+          "--format=",
+          "HEAD~1",
+        ],
+        { encoding: "utf8" },
+      );
+      expect(first).toContain("b.canvas");
+      expect(first).toContain("b.cards/");
+      expect(await repo.status()).toEqual({ ready: true, git: "ok" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

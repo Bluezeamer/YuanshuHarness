@@ -31,6 +31,9 @@ function onEscape(e: KeyboardEvent) {
   top.dismiss.current();
 }
 
+/** 此刻有没有浮层（弹窗、气泡菜单、抽屉）开着：开着时全局快捷键让位 */
+export const hasOpenLayer = (): boolean => stack.length > 0;
+
 // active 为真期间占用一层；dismiss 总是读取最新的回调，调用方不必 memo。
 // 返回本层的深度，调用方要用 <LayerDepth.Provider value={depth}> 包住自己的内容。
 export function useDismissLayer(active: boolean, dismiss: () => void): number {

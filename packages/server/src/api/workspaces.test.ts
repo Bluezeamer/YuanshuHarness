@@ -366,11 +366,22 @@ describe("分组", () => {
     );
     const made = await call("POST", "/api/v1/workspace-groups", {
       name: " 前端 ",
+      environmentId: "local",
     });
     expect(made.status).toBe(201);
     const group = await json<{ id: string; name: string; tone: number }>(made);
-    expect(group).toMatchObject({ name: "前端", tone: 0 });
-    for (const body of [{}, { name: "" }, { name: "x", tone: 9 }])
+    expect(group).toMatchObject({
+      name: "前端",
+      tone: 0,
+      environmentId: "local",
+    });
+    for (const body of [
+      {},
+      { name: "x" },
+      { name: "x", environmentId: "nope" },
+      { name: "", environmentId: "local" },
+      { name: "x", environmentId: "local", tone: 9 },
+    ])
       expect(
         (await call("POST", "/api/v1/workspace-groups", body)).status,
       ).toBe(400);

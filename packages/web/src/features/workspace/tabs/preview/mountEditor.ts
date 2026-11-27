@@ -78,8 +78,8 @@ export interface EditorHandle {
   setDoc(text: string): void;
   /** 选中的文字与它所在的行号区间（从 1 起）；没选中内容返回 null */
   selection(): { text: string; from: number; to: number } | null;
-  /** 聚焦并把光标放到末尾 */
-  focus(): void;
+  /** 聚焦并把光标放到末尾；reveal 时再把光标滚到可见 */
+  focus(reveal?: boolean): void;
   destroy(): void;
 }
 
@@ -293,9 +293,12 @@ export async function mountEditor(opts: {
         to: doc.lineAt(last).number,
       };
     },
-    focus: () => {
+    focus: (reveal = false) => {
       v.focus();
-      v.dispatch({ selection: { anchor: v.state.doc.length } });
+      v.dispatch({
+        selection: { anchor: v.state.doc.length },
+        ...(reveal ? { scrollIntoView: true } : {}),
+      });
     },
     destroy: () => v.destroy(),
   };

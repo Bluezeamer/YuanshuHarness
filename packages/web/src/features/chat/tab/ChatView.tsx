@@ -13,6 +13,7 @@ import { HistoryNodes } from "./HistoryNodes";
 import type { Answer } from "./PromptCards";
 import { StatusFoot } from "./StatusFoot";
 import { Stream } from "./Stream";
+import type { ScrollMemo } from "./scroll";
 import { useChatFileDrop } from "./useChatFileDrop";
 import { useDoubleEscape } from "./useDoubleEscape";
 import { useElementWidth } from "./useElementWidth";
@@ -35,6 +36,8 @@ export interface ChatViewProps {
   onOpenJob?: (job: JobSnapshot) => void;
   /** 对话流左缘的导航线；默认有，手机端不要 */
   nav?: boolean;
+  /** 对话流的滚动位置记忆（窗格被重挂载后回到离开时的位置）；不给就每次都从底部开始 */
+  scrollMemo?: Pick<ScrollMemo, "top" | "save">;
 }
 
 function ConnBar({ session }: { session: ChatSession }) {
@@ -70,6 +73,7 @@ export function ChatView({
   meta,
   onOpenJob,
   nav = true,
+  scrollMemo,
 }: ChatViewProps) {
   const view = tab.ctab === "audit" ? "audit" : "chat";
   const shell = useRef<HTMLDivElement>(null);
@@ -177,6 +181,7 @@ export function ChatView({
               sent={sent}
               nav={nav}
               {...(onOpenJob ? { onOpenJob } : {})}
+              {...(scrollMemo ? { scrollMemo } : {})}
             />
             <Dock
               sessionId={sessionId}

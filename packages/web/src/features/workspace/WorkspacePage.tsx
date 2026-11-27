@@ -8,7 +8,8 @@ import { TerminalGuardProvider } from "./tabs/terminal/wiring";
 import { useBrowserAutoTab } from "./useBrowserAutoTab";
 import { useBrowserShow } from "./useBrowserShow";
 
-export function WorkspacePage() {
+/** keys：布局快捷键是否响应；设置页、应用页盖在上面时壳传 false */
+export function WorkspacePage({ keys = true }: { keys?: boolean }) {
   useBrowserAutoTab();
   useBrowserShow();
   // 一个工作区都没有时布局永远载入不了，别让「正在准备窗口」转个不停
@@ -25,7 +26,7 @@ export function WorkspacePage() {
             />
           </div>
         ) : (
-          <L2View />
+          <L2View keys={keys} />
         )}
       </div>
     </TerminalGuardProvider>

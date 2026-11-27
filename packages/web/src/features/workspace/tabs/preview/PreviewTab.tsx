@@ -150,8 +150,8 @@ export function PreviewTab({ tab, pane, sessionId, patchTab }: TabRenderProps) {
       retry();
       return;
     }
-    // 有未保存改动：不能替换内容，只提示
-    setMoved(true);
+    // 有未保存改动：不能替换内容。磁盘是否真的变过（相对开始编辑时的版本）由编辑器按基线核对，
+    // 同一台主机上别的文件动了、或内容没变，都不该提示
   }, [fsRev, dirty, retry]);
   // 换文件时清掉过期提示
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在换文件时复位
@@ -273,6 +273,8 @@ export function PreviewTab({ tab, pane, sessionId, patchTab }: TabRenderProps) {
               text={state.text}
               base={{ mtimeMs: state.mtimeMs, sha256: state.sha256 }}
               editable={state.editable}
+              diskRev={fsRev}
+              onMoved={setMoved}
               onDirtyChange={(d) => {
                 setDirty(d);
                 // 开始编辑的文件不能再被下一次单击换掉：自动固定

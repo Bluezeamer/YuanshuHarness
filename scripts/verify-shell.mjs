@@ -243,7 +243,10 @@ async function main() {
     await shot("2-newchat");
 
     // 5) 工作区拖拽：先让乙入组（分组靠第一个成员长出来），再拖甲
-    const group = await api("POST", "/workspace-groups", { name: "主线" });
+    const group = await api("POST", "/workspace-groups", {
+      name: "主线",
+      environmentId: "local",
+    });
     await api("PATCH", `/workspaces/${wsB.id}`, { groupId: group.id });
     await page.reload();
     await page.waitForSelector(".sh-app");

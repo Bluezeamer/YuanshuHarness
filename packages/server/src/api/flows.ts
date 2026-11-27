@@ -22,6 +22,8 @@ export interface FlowLogItem {
 export interface ExecutionBody {
   // 子会话 id；点行即在窗格里开这个会话。
   id: string;
+  // 它对应的后台任务 id（停止、继续都按任务来）；没有任务记录为 null。
+  jobId: string | null;
   // 派发它的会话（可能是根，也可能是另一个子代理）与深度（根的直接子为 1）。
   parentId: string;
   depth: number;
@@ -86,7 +88,7 @@ type FlowsDeps = {
   subagents: SubagentStore;
   calls: CallStore;
   presets: Pick<PromptPresetStore, "get">;
-  jobs: Pick<JobManager, "get">;
+  jobs: Pick<JobManager, "get" | "byRef">;
   teams: Pick<TeamStore, "member">;
   // 一次运行里各阶段排队的 agent 个数（阶段缺省是空串）；运行已结束为 undefined。
   queued(runId: string): ReadonlyMap<string, number> | undefined;
@@ -188,7 +190,7 @@ function workflowRuns(
 }
 
 export function buildFlows(rootId: string, deps: FlowsDeps): Flows {
-  const { pool, subagents, calls, presets, teams } = deps;
+  const { pool, subagents, calls, presets, teams, jobs } = deps;
   const byParent = new Map<string, SubagentRow[]>();
   for (const r of subagents.list())
     byParent.set(r.parentId, [...(byParent.get(r.parentId) ?? []), r]);
@@ -208,6 +210,7 @@ export function buildFlows(rootId: string, deps: FlowsDeps): Flows {
     const member = teams.member(row.childId);
     return {
       id: row.childId,
+      jobId: jobs.byRef(row.childId)?.id ?? null,
       parentId: row.parentId,
       depth: row.depth,
       source: row.runId !== null ? "workflow" : member ? "team" : "task",

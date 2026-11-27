@@ -88,6 +88,12 @@ function Row({
           {!s.archived && (
             <>
               <IconButton
+                label={s.pinned ? "取消置顶" : "置顶"}
+                size="sm"
+                icon={<PinIcon />}
+                onClick={() => c.setSessionPinned(s.id, !s.pinned)}
+              />
+              <IconButton
                 label="刷新上下文"
                 size="sm"
                 icon={<RefreshIcon />}

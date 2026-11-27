@@ -3,9 +3,9 @@
 Author: bluezeamer
 Status: 现行
 Date: 2026-11-04
-Verified: 2026-11-19（对着代码核对：`features/markdown/{imageRef,mermaidRuntime,mermaidTheme,codeHighlight,CodeBlock,MermaidBlock,DiagramCanvas}`、`features/chat/tab/Markdown.tsx`、服务端 `prompt/baseline.ts`）
+Verified: 2026-11-24（对着代码核对：`features/markdown/{imageRef,mermaidRuntime,mermaidTheme,codeHighlight,CodeBlock,MermaidBlock,DiagramCanvas,math,useMath,katexPlugin,remark}`、`features/chat/tab/Markdown.tsx`、服务端 `prompt/baseline.ts`）
 
-对话流里**模型输出**的渲染层：围栏代码块卡片化、mermaid、内嵌图片。用户消息不参与块渲染：代码围栏保持原样 `<pre>`，图片只显示 `[图片：说明]` 占位。代码在 `packages/web/src/features/markdown/`（共用模块）与 `features/chat/tab/Markdown.tsx`；预览页复用同一个 mermaid 组件。
+对话流里**模型输出**的渲染层：围栏代码块卡片化、mermaid、内嵌图片、LaTeX 公式。用户消息不参与块渲染：代码围栏保持原样 `<pre>`，图片只显示 `[图片：说明]` 占位，`$` 保持原样不排公式。代码在 `packages/web/src/features/markdown/`（共用模块）与 `features/chat/tab/Markdown.tsx`；预览页复用同一个 mermaid 组件。
 
 ## 1. 稳定性规则
 
@@ -34,6 +34,17 @@ Verified: 2026-11-19（对着代码核对：`features/markdown/{imageRef,mermaid
 - **模型侧说明**：告诉模型怎么写 `file:` 引用（含「引用非图片文件写成链接」「不要用 base64 与外链」）。这段说明由基线卡 `k-showing`「向用户展示文件与图片」承载（`prompt/baseline.ts`），默认 Agent 的提示词带着它。
 - 预览页 markdown 的图片规则与对话里不同（相对地址相对于文件所在目录，外链不加载），见 [`files.md`](files.md) §1。
 
-## 5. 未实现与未决
+## 5. 公式（LaTeX）
+
+- **范围**：对话里模型的回复、文件预览 / 笔记里的 md；**不含**用户气泡（`plain`）与画布卡片（`light`，同 mermaid 的理由：同屏几十张）。这两处用 `REMARK_PLAIN`（不含 remark-math），`$` 保持原样；其余用 `REMARK_PLUGINS`（`markdown/remark.ts`）。
+- **写法**：`$..$`、`$$..$$`（remark-math 解析），以及模型常写的 `\(..\)`、`\[..\]`（remark-math 不认）。后两种由 `markdown/math.ts` 的 `texDelimiters` 在交给 react-markdown 之前改写成 `$ .. $` / `$$..$$`，**长度不变**（复制成 Markdown 靠原文偏移，见 `copySource.ts`，`sourceRef` 登记的仍是原文）；围栏与行内代码里的不动，没配对的、跨空行的、被转义的也不动。`hasMath` 先便宜地筛一遍，没有公式的文本不走这条路。```` ```math ```` 围栏 rehype-katex 也按块公式渲染。
+- **按需加载**：`useMath.ts` 的 `useMath(text, enabled, baseRehype, streaming)` 返回 remark / rehype 插件与改写后的原文；文本里有公式才动态 `import("./katexPlugin")`（KaTeX、rehype-katex 与样式，约 270KB 的懒加载块，不进入口包；字体由样式表引用，随构建产出 woff2 / woff / ttf 三份，浏览器只取 woff2），全进程只加载一次。加载好之前公式显示 TeX 原文（行内是行内代码，块是普通 `pre`——`Pre` 对 `language-math` 不套代码卡片）；加载失败（离线、被拦）就一直是原文，页面不受影响，下一次有公式的渲染会重试。
+- **流式期间只显示原文，定稿后排版一次**（同围栏代码块的规则）：半截公式不闪红字，也不用每个 token 重排所有公式；KaTeX 在流式期间就开始加载，定稿时已经就绪。
+- **出错的公式**不抛：不认识的命令用错误色排出来，`errorColor` 取 `var(--danger)`（令牌；`tokens.test.ts` 不许写死色值）；`strict: "ignore"`，中文字符不告警。
+- **复制成 Markdown 不能丢**：独占一块的公式原本是 `pre > code.math-display`，rehype-katex 会把整个 `pre` 换掉，`pre` 上的原文偏移标注就丢了，整条回复的复制会因此放弃接管；`katexPlugin.ts` 的 `rehypeMathBlock` 先把它改成 `div`（标注留着），rehype-katex 就只换里面的 `code`。
+- **样式**：`prose.css` 里独占一块的公式（`.katex-display`）只给外边距并让它自己横向滚动（`overflow: auto hidden`），很宽的公式不撑破版心；KaTeX 自己的样式不分层，别去改它的字号与对齐。构建产物守卫（`tokens.test.ts`）对 `.woff2` / `.woff` / `.ttf` 不做文本扫描。
+- **取舍**：带美元符号的普通文字（`$5 到 $6`）会被当成行内公式（remark-math 不按前后空白判断，与 GitHub 不同），要写货币符号让模型写成 `\$`；**没有**给提示词加「怎么写公式」的说明；验收 `scripts/verify-math.mjs`。
+
+## 6. 未实现与未决
 
 - 设想：同一个大画布组件给预览器复用（预览页的 mermaid 目前没有大画布）。

@@ -2,6 +2,7 @@
 // 图片：给了 imageBase 就按它解析相对路径并显示（点击放大）；外链 http(s) 不加载（会向第三方发请求），
 // 显示成可点开的「[图片：说明]」；没给 imageBase（画布卡片）一律是占位。
 // 给了 onWikilink 就把 `[[…]]` 渲染成可点击的链接（笔记在 .canvas/ 里时才给）。
+// LaTeX 公式（`$..$`、`$$..$$`、`\(..\)`、`\[..\]`）按需加载 KaTeX 渲染；light（画布卡片）同样不渲染，`$` 保持原样。
 import { Children, isValidElement, type ReactNode, useMemo } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import {
@@ -13,7 +14,7 @@ import { ImageBlock } from "../../../markdown/ImageBlock";
 import type { ImageBase } from "../../../markdown/imageRef";
 import { Mermaid } from "../../../markdown/Mermaid";
 import "../../../markdown/prose.css";
-import { REMARK_PLUGINS } from "../../../markdown/remark";
+import { useMath } from "../../../markdown/useMath";
 import { linkWikilinks, WIKI_SCHEME, wikiTargetOf } from "./wikilinks";
 
 const COMPONENTS = { pre: Pre, a: Link };
@@ -120,6 +121,7 @@ export function MarkdownView({
       },
     };
   }, [light, onWikilink, imageBase]);
+  const math = useMath(text, !light, REHYPE_PLUGINS);
   return (
     <div
       className={`${className} md-prose t-doc`}
@@ -127,12 +129,12 @@ export function MarkdownView({
       {...(onWikilink ? {} : { onCopy: (e) => copyAsMarkdown(e, text) })}
     >
       <ReactMarkdown
-        remarkPlugins={REMARK_PLUGINS}
-        rehypePlugins={REHYPE_PLUGINS}
+        remarkPlugins={math.remarkPlugins}
+        rehypePlugins={math.rehypePlugins}
         components={components}
         urlTransform={urlTransform}
       >
-        {onWikilink ? linkWikilinks(text) : text}
+        {onWikilink ? linkWikilinks(math.source) : math.source}
       </ReactMarkdown>
     </div>
   );

@@ -4,6 +4,9 @@ import type { Workspace } from "../../../api/workspaces";
 import {
   aggregate,
   EMPTY_AGG,
+  foldSessions,
+  type Group,
+  hostsOf,
   peekFacts,
   type Sess,
   sectionsOf,
@@ -107,6 +110,8 @@ test("会话的目录取自它所属的目录；远程目录带主机名，找�
     (id) => (id === "env-1" ? "build-box" : id),
   );
   expect(ws.path).toBe("/repo/api");
+  // 工作区属于主目录（第 0 个目录）所在的主机，不看附加目录
+  expect(ws.host).toBe("local");
   expect(ws.sessions.map((s) => s.dir)).toEqual([
     "/repo/api",
     "build-box:/srv/web",
@@ -120,6 +125,7 @@ const ws = (over: Partial<Ws> = {}): Ws => ({
   id: "w1",
   name: "元枢",
   path: "/repo/api",
+  host: "local",
   group: null,
   sessions: [],
   ...over,
@@ -209,11 +215,12 @@ test("置顶的会话与工作区排在同级之前，其余保持原顺序；fo
     id,
     name: id,
     path: "/",
+    host: "local",
     group,
     ...(pinned ? { pinned } : {}),
     sessions: [],
   });
-  const g = { id: "g1", name: "组", tone: 0 };
+  const g = { id: "g1", name: "组", tone: 0, host: "local" };
   const sections = sectionsOf(
     [w("w1", "g1"), w("w2", "g1", true), w("w3", null), w("w4", null, true)],
     [g],
@@ -222,4 +229,116 @@ test("置顶的会话与工作区排在同级之前，其余保持原顺序；fo
     ["w2", "w1"],
     ["w4", "w3"],
   ]);
+});
+
+test("按主机分块：主机按工作区先出现的顺序，分组只在自己那台主机里，别的主机的同名分组不串", () => {
+  const w = (id: string, host: string, group: string | null = null): Ws =>
+    ws({ id, host, group });
+  const g = (id: string, host: string): Group => ({
+    id,
+    name: "同名",
+    tone: 0,
+    host,
+  });
+  const blocks = hostsOf(
+    [
+      w("a", "dev1", "g2"),
+      w("b", "local", "g1"),
+      w("c", "dev1"),
+      w("d", "local"),
+    ],
+    [g("g1", "local"), g("g2", "dev1"), g("g3", "dev1")],
+    (h) => (h === "local" ? "Server" : h),
+  );
+  expect(blocks.map((b) => [b.host, b.name])).toEqual([
+    ["dev1", "dev1"],
+    ["local", "Server"],
+  ]);
+  // g3 在 dev1 上但没有工作区：空分组不出现
+  expect(
+    blocks.map((b) =>
+      b.sections.map((s) => [s.group?.id ?? null, s.list.map((x) => x.id)]),
+    ),
+  ).toEqual([
+    [
+      ["g2", ["a"]],
+      [null, ["c"]],
+    ],
+    [
+      ["g1", ["b"]],
+      [null, ["d"]],
+    ],
+  ]);
+  expect(hostsOf([], [], String)).toEqual([]);
+});
+
+const many = (n: number, over: (i: number) => Partial<Sess> = () => ({})) =>
+  Array.from({ length: n }, (_, i) => sess({ id: `s${i}`, ...over(i) }));
+const ids = (list: readonly Sess[]) => list.map((x) => x.id);
+
+test("折叠：不超过 5 个全露出；超过的折起来，hidden 是被折起的会话数", () => {
+  expect(foldSessions(many(5)).hidden).toBe(0);
+  const r = foldSessions(many(8));
+  expect(ids(r.shown)).toEqual(["s0", "s1", "s2", "s3", "s4"]);
+  expect(r.hidden).toBe(3);
+});
+
+test("折叠：置顶的不占名额，也不会被折进去", () => {
+  // s6、s7 置顶：它们排到最前，其余仍露出 5 个
+  const r = foldSessions(many(9, (i) => (i >= 6 ? { pinned: true } : {})));
+  expect(ids(r.shown)).toEqual([
+    "s6",
+    "s7",
+    "s8",
+    "s0",
+    "s1",
+    "s2",
+    "s3",
+    "s4",
+  ]);
+  expect(r.hidden).toBe(1);
+});
+
+test("折叠：置顶的比名额还多也不折，其余仍有自己的 5 个名额", () => {
+  const r = foldSessions(many(13, (i) => (i < 7 ? { pinned: true } : {})));
+  expect(r.shown).toHaveLength(12);
+  expect(r.hidden).toBe(1);
+  expect(ids(r.shown.slice(0, 7))).toEqual([
+    "s0",
+    "s1",
+    "s2",
+    "s3",
+    "s4",
+    "s5",
+    "s6",
+  ]);
+});
+
+test("折叠：名额之外正在看的会话也露出；fork 随父会话", () => {
+  const r = foldSessions(many(9), new Set(["s7"]));
+  expect(ids(r.shown)).toEqual(["s0", "s1", "s2", "s3", "s4", "s7"]);
+  expect(r.hidden).toBe(3);
+
+  // 正在看的是名额之外那个会话的 fork：父会话带着它露出来
+  const forked = [...many(7), sess({ id: "k", parent: "s6" })];
+  const f = foldSessions(forked, new Set(["k"]));
+  expect(ids(f.shown)).toEqual(["s0", "s1", "s2", "s3", "s4", "s6", "k"]);
+  expect(f.hidden).toBe(1);
+});
+
+test("折叠：正在看的会话就在前 5 个里时，列表不会因此变长", () => {
+  const r = foldSessions(many(8), new Set(["s2"]));
+  expect(ids(r.shown)).toEqual(["s0", "s1", "s2", "s3", "s4"]);
+  expect(r.hidden).toBe(3);
+});
+
+test("折叠：fork 不单独占名额，被折起的父会话带走它的 fork", () => {
+  const list = [
+    ...many(6),
+    sess({ id: "k1", parent: "s5" }),
+    sess({ id: "k2", parent: "s5" }),
+  ];
+  const r = foldSessions(list);
+  expect(ids(r.shown)).toEqual(["s0", "s1", "s2", "s3", "s4"]);
+  expect(r.hidden).toBe(3);
 });

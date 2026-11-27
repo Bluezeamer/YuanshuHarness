@@ -1,4 +1,4 @@
-// 手机会话列表的展示模型：「需要你」区加上与桌面左轨同样的「分组 → 工作区 → 会话」。
+// 手机会话列表的展示模型：「需要你」区加上与桌面左轨同样的「主机 → 分组 → 工作区 → 会话」。
 // 分区、排序、映射的纯函数直接复用左轨的（features/workspace/sidebar/model），这里只加「需要你」的筛选。
 
 import type { LibrarySession } from "../../api/sessionLibrary";
@@ -6,9 +6,9 @@ import type { WorkspaceGroup } from "../../api/workspaceGroups";
 import type { Workspace } from "../../api/workspaces";
 import {
   flatOrder,
-  type Section,
+  type HostBlock,
+  hostsOf,
   type Sess,
-  sectionsOf,
   toWorkspace,
   type Ws,
 } from "../../features/workspace/sidebar/model";
@@ -22,8 +22,8 @@ export interface Need {
 
 export interface ListModel {
   needs: Need[];
-  /** 分组 → 工作区；每个工作区的会话已按左轨的顺序排平（置顶在前，fork 跟在父会话后） */
-  sections: Section[];
+  /** 主机 → 分组 → 工作区；每个工作区的会话已按左轨的顺序排平（置顶在前，fork 跟在父会话后） */
+  hosts: HostBlock[];
 }
 
 /** 与服务端列表同一顺序：更新时间倒序，再按 id */
@@ -73,9 +73,15 @@ export function buildListModel(
     });
   return {
     needs: needsOf(live),
-    sections: sectionsOf(
+    hosts: hostsOf(
       live,
-      groups.map((g) => ({ id: g.id, name: g.name, tone: g.tone })),
+      groups.map((g) => ({
+        id: g.id,
+        name: g.name,
+        tone: g.tone,
+        host: g.environmentId,
+      })),
+      hostLabel,
     ),
   };
 }

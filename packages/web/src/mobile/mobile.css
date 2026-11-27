@@ -114,12 +114,19 @@
 
   /* 小标题与行里的文字同一个 x（行内左右各 8） */
   .m-sec-h,
-  .m-ws-h {
+  .m-ws-h,
+  .m-host-h {
     display: flex;
     align-items: baseline;
     gap: 8px;
     padding: 12px 8px 4px;
     color: var(--fg-3);
+  }
+
+  /* 主机小标题：比分组标题深一档，带个小图标 */
+  .m-host-h {
+    align-items: center;
+    color: var(--fg-2);
   }
 
   /* 工作区头：名字 + 右侧的工具入口（触控目标 48，所以头比小标题行高） */

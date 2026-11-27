@@ -34,6 +34,8 @@ export interface Ws {
   /** 主目录；远程主目录带主机名前缀 */
   path: string;
   extraDirs?: number;
+  /** 主目录所在主机的环境 id（local = Server 本机）：工作区只能在自己这台主机的分组里 */
+  host: string;
   group: string | null;
   /** 置顶：排在同一分组内其余工作区之前 */
   pinned?: boolean;
@@ -50,11 +52,21 @@ export interface Group {
   name: string;
   /** 分组色序号（服务端 tone 0..6） */
   tone: number;
+  /** 分组属于哪台主机（环境 id） */
+  host: string;
 }
 
 export interface Section {
   group: Group | null;
   list: Ws[];
+}
+
+/** 一台主机下的工作区，已按它的分组分好区 */
+export interface HostBlock {
+  host: string;
+  /** 界面上的主机名 */
+  name: string;
+  sections: Section[];
 }
 
 export interface Agg {
@@ -120,6 +132,35 @@ export function treeOf(list: readonly Sess[]): TreeNode[] {
   );
 }
 
+/** 每个工作区先露出几个会话（置顶的不占名额），其余折在「显示更多」里 */
+export const FOLD_LIMIT = 5;
+
+/**
+ * 折叠长列表：置顶的顶层会话（连同它的 fork）一律露出、不占名额；其余按顺序露出前 FOLD_LIMIT 个；
+ * 名额之外的，只有 keep 里的（正在看的、当前的，或它的 fork 在里面）才露出，免得正在用的会话被折进去——
+ * 它们不会挤掉前 5 个，名额内的 keep 也不会让列表变长。
+ * shown 仍按 treeOf 的顺序，可直接交给 SessionRows；hidden 是被折起来的会话数（含 fork）。
+ */
+export function foldSessions(
+  list: readonly Sess[],
+  keep: ReadonlySet<string> = new Set(),
+  limit = FOLD_LIMIT,
+): { shown: Sess[]; hidden: number } {
+  const shown: Sess[] = [];
+  let hidden = 0;
+  let used = 0;
+  for (const { s, kids } of treeOf(list)) {
+    const all = [s, ...kids];
+    if (s.pinned) shown.push(...all);
+    else if (used < limit) {
+      used += 1;
+      shown.push(...all);
+    } else if (all.some((x) => keep.has(x.id))) shown.push(...all);
+    else hidden += all.length;
+  }
+  return { shown, hidden };
+}
+
 /** 按树的显示顺序排平（顶层，紧跟它的 fork）：shift 区间选择用 */
 export const flatOrder = (list: readonly Sess[]): Sess[] =>
   treeOf(list).flatMap((n) => [n.s, ...n.kids]);
@@ -165,6 +206,22 @@ export function sectionsOf(
       list: pinnedFirst(workspaces.filter((w) => w.group === null)),
     },
   ].filter((s) => s.list.length > 0);
+}
+
+/** 按主目录所在的主机分块：主机的顺序是它的工作区在列表里先出现的先后；每台主机里再按它自己的分组分区 */
+export function hostsOf(
+  workspaces: readonly Ws[],
+  groups: readonly Group[],
+  hostName: (host: string) => string,
+): HostBlock[] {
+  return [...new Set(workspaces.map((w) => w.host))].map((host) => ({
+    host,
+    name: hostName(host),
+    sections: sectionsOf(
+      workspaces.filter((w) => w.host === host),
+      groups,
+    ),
+  }));
 }
 
 // ---- 从库数据映射 ----
@@ -294,6 +351,7 @@ export function toWorkspace(
     ...(w.directories.length > 1
       ? { extraDirs: w.directories.length - 1 }
       : {}),
+    host: main?.environmentId ?? "local",
     group: w.groupId,
     ...(w.pinned ? { pinned: true } : {}),
     ...(w.description ? { description: w.description } : {}),

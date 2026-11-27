@@ -11,14 +11,21 @@ vi.mock("../../api/directories", () => ({
         : [{ environmentId: "local", path: "/w/proj", role: "local" }],
   }),
 }));
+// 登记新连接之前清单里只有这两台；fleet.late 置位后多一台「晚到」（模拟页面打开之后才连上的主机）
+const fleet = vi.hoisted(() => ({ late: false, calls: 0, down: false }));
 vi.mock("../../api/environments", () => ({
-  listEnvironments: async () => ({
-    ok: true,
-    data: [
-      { id: "dev1", name: "开发机" },
-      { id: "gpu", name: "gpu-box" },
-    ],
-  }),
+  listEnvironments: async () => {
+    fleet.calls += 1;
+    if (fleet.down) throw new Error("down");
+    return {
+      ok: true,
+      data: [
+        { id: "dev1", name: "开发机" },
+        { id: "gpu", name: "gpu-box" },
+        ...(fleet.late ? [{ id: "new1", name: "新机" }] : []),
+      ],
+    };
+  },
 }));
 
 test("file:// 形式：主机 + 绝对路径", () => {
@@ -147,6 +154,33 @@ test("解析不了的引用抛出带原因的错误：没有主机、未知主�
   expect(await why("https://x.dev/a.png", "s-local")).toContain("外链");
   expect(await why("c.png")).toContain("没有会话目录");
   expect(await why("file:dev1:tmp/a.png", "s-local")).toContain("以 / 开头");
+});
+
+test("页面打开之后才登记的主机：第一次认不出就重取一次清单，之后命中不再重取", async () => {
+  await resolveImageTarget("file:开发机:/a.png", "s-local"); // 先把旧清单缓存下来
+  fleet.late = true;
+  fleet.calls = 0;
+  expect(await resolveImageTarget("file:新机:/a.png", "s-local")).toEqual({
+    env: "new1",
+    path: "/a.png",
+  });
+  expect(fleet.calls).toBe(1);
+  await resolveImageTarget("file:新机:/b.png", "s-local");
+  await resolveImageTarget("file:gpu-box:/b.png", "s-local");
+  expect(fleet.calls).toBe(1);
+});
+
+test("清单取失败不会被缓存成「没有这台主机」：恢复后再引用就认得", async () => {
+  await resolveImageTarget("file:gpu-box:/a.png", "s-local");
+  fleet.down = true;
+  await expect(
+    resolveImageTarget("file:另一台:/a.png", "s-local"),
+  ).rejects.toThrow("没有叫「另一台」的主机");
+  fleet.down = false;
+  expect(await resolveImageTarget("file:gpu-box:/a.png", "s-local")).toEqual({
+    env: "gpu",
+    path: "/a.png",
+  });
 });
 
 test("笔记里的相对图片地址换成相对 .canvas/ 的路径", () => {

@@ -1,4 +1,13 @@
-import { Dot, fmtDateTime, ListRow, PeekCard, Segmented } from "../../../ui";
+import type { ReactNode } from "react";
+import {
+  Button,
+  ConfirmButton,
+  Dot,
+  fmtDateTime,
+  ListRow,
+  PeekCard,
+  Segmented,
+} from "../../../ui";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -28,6 +37,9 @@ export interface SubUi {
   markSeen(id: string): void;
   now: number;
   onOpen(id: string): void;
+  /** 停止（在跑的）/ 继续（被停止或失败的）这个子代理，按它的任务 id */
+  onStop(jobId: string): void;
+  onContinue(jobId: string): void;
 }
 
 export const STATUS_LABEL: Record<SubStatus, string> = {
@@ -49,6 +61,30 @@ export function StatusMark({ status }: { status: SubStatus }) {
   );
 }
 
+// 悬停操作：在跑 / 空闲的能停止（二次确认），被停止或失败的能继续；交付了的不出，要追加要求去它的标签里说
+function rowActions(n: SubNode, ui: SubUi): ReactNode {
+  const jobId = n.exec.jobId;
+  if (jobId === null) return null;
+  if (n.status === "live" || n.status === "idle")
+    return (
+      <ConfirmButton
+        size="sm"
+        variant="ghost"
+        armedLabel="确认停止"
+        onConfirm={() => ui.onStop(jobId)}
+      >
+        停止
+      </ConfirmButton>
+    );
+  if (n.status === "error" || n.status === "stopped")
+    return (
+      <Button size="sm" variant="ghost" onClick={() => ui.onContinue(jobId)}>
+        继续
+      </Button>
+    );
+  return null;
+}
+
 // all：这一棵子树是用户点开「已结束 N 个」看的，要原样列全，不再二次折叠
 function Row({ n, ui, all }: { n: SubNode; ui: SubUi; all?: boolean }) {
   const x = n.exec;
@@ -66,6 +102,7 @@ function Row({ n, ui, all }: { n: SubNode; ui: SubUi; all?: boolean }) {
         className={ended ? "ch-dimrow" : undefined}
         lead={<StatusMark status={n.status} />}
         label={x.name}
+        actions={rowActions(n, ui)}
         trail={
           ended ? (
             <span className="t-aux">
@@ -196,6 +233,7 @@ export function SubTree({
     id: "root",
     exec: {
       id: "root",
+      jobId: null,
       parentId: "",
       depth: 0,
       source: "task",

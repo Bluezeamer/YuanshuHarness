@@ -44,6 +44,7 @@ const c = {
   pinSession: vi.fn(),
   archiveSessions: vi.fn(),
   refreshContext: vi.fn(),
+  setSessionPinned: vi.fn(),
 } as unknown as SidebarController;
 
 const rowOf = (name: RegExp) =>
@@ -92,4 +93,18 @@ test("悬停按钮：刷新上下文与归档，点归档只归这一个会话�
   render(<SessionRows list={[{ ...parent, archived: true }]} c={c} />);
   expect(screen.queryByRole("button", { name: "归档" })).toBeNull();
   expect(screen.queryByRole("button", { name: "刷新上下文" })).toBeNull();
+});
+
+test("悬停按钮：置顶 / 取消置顶，随当前状态切换，只改这一个会话", () => {
+  render(<SessionRows list={[parent]} c={c} />);
+  fireEvent.click(screen.getByRole("button", { name: "置顶" }));
+  expect(c.setSessionPinned).toHaveBeenCalledWith("p", true);
+  cleanup();
+  render(<SessionRows list={[{ ...parent, pinned: true }]} c={c} />);
+  fireEvent.click(screen.getByRole("button", { name: "取消置顶" }));
+  expect(c.setSessionPinned).toHaveBeenCalledWith("p", false);
+  cleanup();
+  // 已归档的行不给置顶按钮
+  render(<SessionRows list={[{ ...parent, archived: true }]} c={c} />);
+  expect(screen.queryByRole("button", { name: "置顶" })).toBeNull();
 });

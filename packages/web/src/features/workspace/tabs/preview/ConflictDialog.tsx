@@ -37,7 +37,7 @@ export function ConflictDialog({
       size={view === "merge" ? "full" : "md"}
       className="ws-pv-merge-modal"
       title="文件已被改动"
-      description={`磁盘上的内容与你打开时不一样（${changed} 处差异）。选择怎么处理，不会替你静默覆盖。`}
+      description={`磁盘上的文件在你编辑期间被改过，现在它与你的内容有 ${changed} 处差异。选择怎么处理，不会替你静默覆盖。`}
       dismissOnScrim={false}
       footer={
         view === "merge" ? undefined : (

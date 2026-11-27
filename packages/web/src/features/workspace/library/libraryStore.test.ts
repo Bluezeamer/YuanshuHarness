@@ -47,6 +47,7 @@ function group(over: Partial<WorkspaceGroup> = {}): WorkspaceGroup {
   return {
     id: `g${n}`,
     name: `分组${n}`,
+    environmentId: "local",
     tone: 0,
     collapsed: false,
     order: n,
@@ -396,7 +397,7 @@ const CASES: Case[] = [
   },
   {
     name: "createGroup",
-    call: (s) => s.createGroup({ name: "组" }),
+    call: (s) => s.createGroup({ name: "组", environmentId: "local" }),
     failed: null,
   },
   {

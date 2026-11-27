@@ -1,15 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { loadToken } from "../../api/http";
 import { createSessionWithConfig } from "../../api/sessionConfig";
 import { patchLibrarySession, sessionAction } from "../../api/sessionLibrary";
+import { hostLabelOf } from "../../app/shell/hosts";
 import { useTasksAttention } from "../../features/apps/tasks/attention";
 import { useNow } from "../../features/chat/status/useNow";
+import type { HostInfo } from "../../features/workspace/layoutContext";
 import {
   useCurrentWorkspace,
   useLibraryState,
 } from "../../features/workspace/library/LibraryProvider";
 import { errorText } from "../../features/workspace/library/libraryStore";
-import type { Sess } from "../../features/workspace/sidebar/model";
+import {
+  foldSessions,
+  type Sess,
+} from "../../features/workspace/sidebar/model";
 import {
   Dot,
   Empty,
@@ -25,6 +30,7 @@ import {
   ClockIcon,
   PinIcon,
   PlusIcon,
+  RemoteIcon,
   SlidersIcon,
   ToolsIcon,
 } from "../../ui/icons";
@@ -33,9 +39,6 @@ import { TopBar } from "../ui/TopBar";
 import { useLongPress } from "../ui/useLongPress";
 import { buildListModel, type Need } from "./listModel";
 import { ToolsSheet } from "./ToolsSheet";
-
-/** 每个工作区先露出几个会话，其余折在「显示全部」里 */
-const SHOWN = 5;
 
 const Ago = ({ ago }: { ago: Sess["ago"] }) => (
   <>
@@ -138,7 +141,7 @@ function RowSheet({ sid }: { sid: string }) {
   );
 }
 
-export function ListPage() {
+export function ListPage({ hosts }: { hosts: readonly HostInfo[] }) {
   const nav = useNav();
   const route = useRoute();
   const tasksAttention = useTasksAttention();
@@ -151,8 +154,11 @@ export function ListPage() {
   const current = useCurrentWorkspace();
 
   const model = useMemo(
-    () => buildListModel(workspaces, groups, sessions, now, (id) => id),
-    [workspaces, groups, sessions, now],
+    () =>
+      buildListModel(workspaces, groups, sessions, now, (id) =>
+        hostLabelOf(hosts, id),
+      ),
+    [workspaces, groups, sessions, now, hosts],
   );
   const open = (sid: string) => nav.push({ name: "chat", sid });
   const menu = (sid: string) =>
@@ -237,49 +243,64 @@ export function ListPage() {
         ) : (
           <>
             <NeedRows needs={model.needs} open={open} menu={menu} />
-            {model.sections.map((sec) => (
-              <section key={sec.group?.id ?? "none"} className="m-sec">
-                {sec.group && (
-                  <h2 className="m-sec-h t-group">{sec.group.name}</h2>
+            {model.hosts.map((h) => (
+              <Fragment key={h.host}>
+                {/* 工作区分在两台以上的主机上时才标主机 */}
+                {model.hosts.length > 1 && (
+                  <h2 className="m-host-h t-group">
+                    <RemoteIcon />
+                    {h.name}
+                  </h2>
                 )}
-                {sec.list.map((w) => {
-                  const full = all.has(w.id);
-                  const shown = full ? w.sessions : w.sessions.slice(0, SHOWN);
-                  return (
-                    <div key={w.id} className="m-ws">
-                      <div className="m-ws-head">
-                        <h3 className="m-ws-h t-entry">{w.name}</h3>
-                        <IconButton
-                          label={`${w.name} 的工具`}
-                          icon={<ToolsIcon />}
-                          onClick={() => openTools(w.id)}
-                        />
-                      </div>
-                      {shown.map((s) => (
-                        <SessionRow
-                          key={s.id}
-                          s={s}
-                          sub={<Ago ago={s.ago} />}
-                          onOpen={() => open(s.id)}
-                          onMenu={() => menu(s.id)}
-                        />
-                      ))}
-                      {w.sessions.length > SHOWN && !full && (
-                        <ListRow
-                          className="m-row"
-                          label={`显示全部 ${w.sessions.length} 个`}
-                          onClick={() => setAll((a) => new Set(a).add(w.id))}
-                        />
-                      )}
-                      {w.sessions.length === 0 && (
-                        <p className="m-ws-none t-aux">还没有会话</p>
-                      )}
-                    </div>
-                  );
-                })}
-              </section>
+                {h.sections.map((sec) => (
+                  <section key={sec.group?.id ?? "none"} className="m-sec">
+                    {sec.group && (
+                      <h2 className="m-sec-h t-group">{sec.group.name}</h2>
+                    )}
+                    {sec.list.map((w) => {
+                      // 与桌面左轨同一条规则：超过 5 个折起来，置顶的不占名额
+                      const full = all.has(w.id);
+                      const fold = foldSessions(w.sessions);
+                      const shown = full ? w.sessions : fold.shown;
+                      return (
+                        <div key={w.id} className="m-ws">
+                          <div className="m-ws-head">
+                            <h3 className="m-ws-h t-entry">{w.name}</h3>
+                            <IconButton
+                              label={`${w.name} 的工具`}
+                              icon={<ToolsIcon />}
+                              onClick={() => openTools(w.id)}
+                            />
+                          </div>
+                          {shown.map((s) => (
+                            <SessionRow
+                              key={s.id}
+                              s={s}
+                              sub={<Ago ago={s.ago} />}
+                              onOpen={() => open(s.id)}
+                              onMenu={() => menu(s.id)}
+                            />
+                          ))}
+                          {fold.hidden > 0 && !full && (
+                            <ListRow
+                              className="m-row"
+                              label={`显示更多 ${fold.hidden} 个`}
+                              onClick={() =>
+                                setAll((a) => new Set(a).add(w.id))
+                              }
+                            />
+                          )}
+                          {w.sessions.length === 0 && (
+                            <p className="m-ws-none t-aux">还没有会话</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </section>
+                ))}
+              </Fragment>
             ))}
-            {model.sections.length === 0 && (
+            {model.hosts.length === 0 && (
               <Empty
                 title="还没有工作区"
                 description="工作区要在电脑上创建，创建后会出现在这里。"

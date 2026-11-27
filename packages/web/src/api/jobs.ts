@@ -81,6 +81,16 @@ export const jobLog = (token: string | null, id: string, from?: number) =>
     },
   );
 
+/** 唤醒被停止或失败的子代理接着做；已经在跑或存活数到上限是 conflict */
+export const continueJob = (token: string | null, id: string) =>
+  call(
+    "POST",
+    `/api/v1/jobs/${enc(id)}/continue`,
+    token,
+    undefined,
+    (b: { job: JobInfo | null }) => b.job,
+  );
+
 export const stopJob = (token: string | null, id: string) =>
   call(
     "POST",

@@ -286,6 +286,13 @@ export class World {
 
 export const world = new World();
 
+/** 假 sha256：随内容变化的 64 位十六进制（FNV-1a 的结果重复 8 遍），够测「内容变没变」。 */
+export function fakeSha(bytes: Uint8Array): string {
+  let h = 0x811c9dc5;
+  for (const b of bytes) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, "0").repeat(8);
+}
+
 /** 版本视图的假 git 仓库：一台主机一份，测试按需摆成「在仓库里 / 有改动」 */
 export const gitWorld = {
   root: null as string | null,
@@ -474,7 +481,7 @@ export const fakeFilesApi = {
         total: f.bytes.length,
         truncated: false,
         mtimeMs: 1000,
-        sha256: "0".repeat(64),
+        sha256: fakeSha(f.bytes),
       },
     };
   },

@@ -1,10 +1,11 @@
 // 对话标签要的会话元信息（标题、状态、agent 现在工作的目录）与主机展示名：桌面壳与手机端共用这一份。
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import type { ChatTabEnv, SessionMeta } from "../../features/chat/tab";
 import { labelHosts } from "../../features/workspace/hostLabels";
 import type { HostInfo } from "../../features/workspace/layoutContext";
 import { useLibraryState } from "../../features/workspace/library/LibraryProvider";
-import { hostIdOf } from "./hosts";
+import { hostIdOf, hostLabelOf } from "./hosts";
+import { refreshHosts } from "./useShellHosts";
 
 export function useChatMeta(hosts: readonly HostInfo[]): {
   /** 提供给 ChatTabContext */
@@ -17,10 +18,18 @@ export function useChatMeta(hosts: readonly HostInfo[]): {
     () => new Map(sessions.map((s) => [s.id, s] as const)),
     [sessions],
   );
+  // 工作区引用了清单里没有的主机（别处刚登记的连接）：马上重取，不等下一轮轮询，免得这段时间里名字显示成 id
+  useEffect(() => {
+    const known = new Set(hosts.map((h) => h.id));
+    if (
+      workspaces.some((w) =>
+        w.directories.some((d) => !known.has(hostIdOf(d.environmentId))),
+      )
+    )
+      refreshHosts();
+  }, [workspaces, hosts]);
   const hostLabel = useCallback(
-    (environmentId: string) =>
-      hosts.find((h) => h.id === hostIdOf(environmentId))?.name ??
-      environmentId,
+    (environmentId: string) => hostLabelOf(hosts, environmentId),
     [hosts],
   );
   // 目录 → 它所在工作区的主目录所在的环境：对话页脚里的主机名按那个工作区的叫法（local / server / 连接名）

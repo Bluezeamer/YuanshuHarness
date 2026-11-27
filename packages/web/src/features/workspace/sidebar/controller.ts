@@ -3,7 +3,7 @@
 
 import type { DragEvent, MouseEvent } from "react";
 import type { RemovalPreview } from "../../../api/workspaces";
-import type { Agg, Group, Section, Sess, Ws } from "./model";
+import type { Agg, Group, HostBlock, Sess, Ws } from "./model";
 
 /** 「已归档工作区」栏在 archivedOpen 里用的键 */
 export const ARCHIVED_WORKSPACES = "@archived-workspaces";
@@ -26,13 +26,19 @@ export interface Selection {
   ids: readonly string[];
 }
 
-/** 工作区拖拽的落点：放进某个分组（null = 未分组）的最后，或插到另一个工作区前面 */
-export type WsDropTarget = { group: string | null } | { before: string };
+/**
+ * 工作区拖拽的落点：放进某个分组（null = 未分组）的最后，或插到另一个工作区前面。
+ * 落点都带主机：只有被拖工作区自己那台主机上的落点接受它。
+ */
+export type WsDropTarget =
+  | { host: string; group: string | null }
+  | { host: string; before: string };
 
-/** 展示用的拖拽态：被拖的会话 / 工作区、工作区正悬在哪个落点上 */
+/** 展示用的拖拽态：被拖的会话 / 工作区（及它所在的主机）、工作区正悬在哪个落点上 */
 export interface DragView {
   session?: string;
   workspace?: string;
+  host?: string;
   over?: WsDropTarget;
 }
 
@@ -70,8 +76,8 @@ export interface SidebarController {
   // ── 数据 ──
   /** 全部工作区（未按搜索过滤） */
   workspaces: readonly Ws[];
-  /** 按搜索过滤、按分组分好区的工作区 */
-  sections: readonly Section[];
+  /** 按搜索过滤、按主机分块、再按分组分好区的工作区 */
+  hosts: readonly HostBlock[];
   /** 已归档的工作区（只是不显示，收在列表底部） */
   archivedWorkspaces: readonly Ws[];
   /** 搜索后某个工作区里要显示的会话（含已归档，由块自己分开） */
@@ -92,8 +98,14 @@ export interface SidebarController {
   /** 某个工作区底部的「已归档会话」是否展开；键为 ARCHIVED_WORKSPACES 时指「已归档工作区」那一栏 */
   archivedOpen: ReadonlySet<string>;
   toggleArchived(id: string): void;
+  /** 某个工作区的会话列表是否展开了被折起来的那部分（超过 FOLD_LIMIT 个时折叠） */
+  moreOpen: ReadonlySet<string>;
+  toggleMore(id: string): void;
   groupClosed: ReadonlySet<string>;
   toggleGroup(id: string): void;
+  /** 折起来的主机（环境 id）；只存在这个浏览器里 */
+  hostClosed: ReadonlySet<string>;
+  toggleHost(id: string): void;
   selection: Selection | null;
   clearSelection(): void;
   menu: MenuAt | null;
@@ -154,7 +166,7 @@ export interface SidebarController {
   editGroup(id: string): void;
   /** 解散分组：先弹确认 */
   askRemoveGroup(id: string): void;
-  groups: readonly { id: string; name: string }[];
+  groups: readonly Group[];
 
   // ── 仅样张用 ──
   /** 收起态下强制展开某个工作区的浮层 */

@@ -86,8 +86,10 @@ export function joinPath(root: string, rel: string): string {
   return `/${out.join("/")}`;
 }
 
+// 主机名 → 环境 id 的索引。命中不了时由调用方重取一次（页面打开之后才登记的连接；上次取失败留下的空表也一并刷新）
 let envs: Promise<Map<string, string>> | null = null;
-function envIndex(): Promise<Map<string, string>> {
+function envIndex(fresh = false): Promise<Map<string, string>> {
+  if (fresh) envs = null;
   envs ??= listEnvironments(loadToken())
     .then((res) => {
       const map = new Map<string, string>();
@@ -132,8 +134,9 @@ async function envOfHost(
     const primary = sessionId ? await primaryOf(sessionId) : null;
     return primary?.env ?? LOCAL_ENV;
   }
-  const map = await envIndex();
-  const hit = [...map].find(([k]) => k.toLowerCase() === name);
+  const find = (map: Map<string, string>) =>
+    [...map].find(([k]) => k.toLowerCase() === name);
+  const hit = find(await envIndex()) ?? find(await envIndex(true));
   if (!hit) throw new RefError(`没有叫「${host}」的主机`);
   return hit[1];
 }

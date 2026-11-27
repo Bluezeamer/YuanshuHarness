@@ -10,7 +10,13 @@ import {
 import type { SidebarController } from "./controller";
 import { menuAt } from "./menuAt";
 import { workspaceItems } from "./menus";
-import { type Agg, shortPath, type Ws, workspaceFacts } from "./model";
+import {
+  type Agg,
+  foldSessions,
+  shortPath,
+  type Ws,
+  workspaceFacts,
+} from "./model";
 import { SessionRows } from "./SessionRows";
 import { overBefore, wsDropProps } from "./wsDrop";
 
@@ -59,9 +65,17 @@ export function WorkspaceBlock({
   const open = searching || c.open.has(ws.id);
   const shown = c.shown(ws);
   const agg = c.aggOf(ws);
-  const liveRows = shown.filter((s) => !s.archived);
+  const live = shown.filter((s) => !s.archived);
   const archivedRows = shown.filter((s) => s.archived);
   const archivedOpen = searching || c.archivedOpen.has(ws.id);
+  // 超过 5 个会话折起来；搜索时全露出，正在看的会话不折
+  const moreOpen = searching || c.moreOpen.has(ws.id);
+  const keep = new Set([
+    ...c.viewing,
+    ...(c.currentSession ? [c.currentSession] : []),
+  ]);
+  const fold = foldSessions(live, keep);
+  const liveRows = moreOpen ? live : fold.shown;
   return (
     <>
       {overBefore(c, ws.id) && (
@@ -80,7 +94,9 @@ export function WorkspaceBlock({
           draggable={!archived}
           onDragStart={(e) => c.dragWorkspace(e, ws.id)}
           onDragEnd={c.dragEnd}
-          {...(archived ? {} : wsDropProps(c, { before: ws.id }))}
+          {...(archived
+            ? {}
+            : wsDropProps(c, { host: ws.host, before: ws.id }))}
           data-selected={
             (c.selection?.kind === "workspace" &&
               c.selection.ids.includes(ws.id)) ||
@@ -146,6 +162,16 @@ export function WorkspaceBlock({
               <div className="rl-none t-aux">还没有对话</div>
             )}
             <SessionRows list={liveRows} c={c} />
+            {!searching && fold.hidden > 0 && (
+              <ListRow
+                className="rl-fold rl-more"
+                size="compact"
+                data-open={moreOpen || undefined}
+                label={moreOpen ? "收起" : `显示更多 ${fold.hidden} 个`}
+                lead={<ChevronRightIcon className="rl-fchev" />}
+                onClick={() => c.toggleMore(ws.id)}
+              />
+            )}
             {archivedRows.length > 0 && (
               <>
                 <ListRow

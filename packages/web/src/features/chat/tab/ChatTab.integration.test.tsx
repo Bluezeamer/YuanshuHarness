@@ -287,7 +287,7 @@ test("普通消息走 send_message；发送后草稿清空", () => {
   expect(ta().value).toBe("");
 });
 
-test("右侧状态挂在对话标签里：有计划 / 已加载能力就出现，宽时常驻在主栏旁，窄时是竖排标签", async () => {
+test("右侧状态挂在对话标签里：有计划 / 技能与 MCP就出现，宽时常驻在主栏旁，窄时是竖排标签", async () => {
   // jsdom 没有布局，元素宽度恒为 0 会落到窄形态；桩一个宽度让它走常驻
   const cw = Object.getOwnPropertyDescriptor(
     HTMLElement.prototype,
@@ -307,8 +307,8 @@ test("右侧状态挂在对话标签里：有计划 / 已加载能力就出现�
     ),
   );
   const shell = document.querySelector(".ch-shell") as HTMLElement;
-  // 内容来自会话快照（计划）与 /context（已加载能力）
-  expect(await screen.findByText("已加载能力")).toBeTruthy();
+  // 内容来自会话快照（计划）与 /context（技能与 MCP）
+  expect(await screen.findByText("技能与 MCP")).toBeTruthy();
   expect(
     [...shell.children].map((c) =>
       c.matches(".ch-main")

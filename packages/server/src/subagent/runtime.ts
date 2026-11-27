@@ -39,6 +39,7 @@ import {
   stoppedText,
   unchangedText,
   undeliveredText,
+  userContinueText,
 } from "./messages.js";
 import { subagentExtension } from "./tools.js";
 
@@ -838,15 +839,7 @@ export class SubagentRuntime {
 
   /** message_subagent：对运行中的子代理追加一句话；已结束的唤醒它开新一轮。 */
   async message(parentId: string, id: string, text: string): Promise<ToolText> {
-    const { store, jobs } = this.deps;
-    const job = jobs.own(parentId, id);
-    const childId = job.ref;
-    if (childId === null || !store.get(childId))
-      throw new SubagentError(`Job ${id} is not a subagent.`);
-    if (this.deps.members?.nameOf(childId))
-      throw new SubagentError(
-        `Job ${id} is a team member: talk to it with post { "to": name, "text": ... }.`,
-      );
+    const childId = this.subagentOf(this.deps.jobs.own(parentId, id));
     const how = await this.tell(parentId, childId, {
       steer: callerNote(text),
       wake: callerMessage(text),
@@ -857,6 +850,31 @@ export class SubagentRuntime {
           ? `Message queued for subagent ${id}; it sees it after its current step.`
           : `Subagent ${id} was woken up with your message. You will be notified when it delivers.`,
     };
+  }
+
+  // 任务对应的子会话 id；不是子代理、或是团队成员（要用 post 联系）就报错。
+  private subagentOf(job: { id: string; ref: string | null }): string {
+    const childId = job.ref;
+    if (childId === null || !this.deps.store.get(childId))
+      throw new SubagentError(`Job ${job.id} is not a subagent.`);
+    if (this.deps.members?.nameOf(childId))
+      throw new SubagentError(
+        `Job ${job.id} is a team member: talk to it with post { "to": name, "text": ... }.`,
+      );
+    return childId;
+  }
+
+  /** 用户在右栏点「继续」：唤醒被停止或失败的子代理接着做；已经在跑的不能继续。 */
+  async resume(jobId: string): Promise<void> {
+    const job = this.deps.jobs.get(jobId);
+    if (!job) throw new SubagentError(`There is no job ${jobId}.`);
+    const childId = this.subagentOf(job);
+    if (this.deps.store.get(childId)?.state === "running")
+      throw new SubagentError(`Subagent ${jobId} is already running.`);
+    await this.tell(job.sessionId, childId, {
+      steer: userContinueText,
+      wake: userContinueText,
+    });
   }
 
   /**

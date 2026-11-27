@@ -5,14 +5,9 @@
 import { type CSSProperties, type DragEvent, useRef, useState } from "react";
 import { Menu, type MenuItem } from "../../../ui";
 import { type DropZone, dropZoneAt, PaneFrame } from "../../../ui/tiling";
-import {
-  useAnchorSession,
-  useHostName,
-  useLayoutStore,
-} from "../layoutContext";
+import { useHostName, useLayoutStore } from "../layoutContext";
 import type { Directory } from "../model/l2";
 import { dropBlocked, tabDragHost } from "../model/l2move";
-import { hasHost } from "../model/tabKinds";
 import type { Pane } from "../model/types";
 import { NewTabMenu } from "../tabs/NewTabMenu";
 import { getTabDef, useTitleRev } from "../tabs/registry";
@@ -26,7 +21,7 @@ import {
   pointIn,
   useDrag,
 } from "./drag";
-import { TabBody } from "./TabBody";
+import { PaneBodies } from "./PaneBodies";
 
 const ZONE_LABEL: Record<DropZone, string> = {
   left: "左侧拆分",
@@ -64,9 +59,8 @@ export function PaneView({
 }: PaneViewProps) {
   useTitleRev();
   const store = useLayoutStore();
-  const { closePane, closeTab } = useCloseActions();
+  const { closePane } = useCloseActions();
   const hostName = useHostName();
-  const anchor = useAnchorSession();
   const drag = useDrag();
   const root = useRef<HTMLElement>(null);
   const [zone, setZone] = useState<DropZone | null>(null);
@@ -136,10 +130,6 @@ export function PaneView({
 
   const active = pane.tabs.find((t) => t.id === pane.active) ?? pane.tabs[0];
   const def = active ? getTabDef(active.type) : null;
-  // 带主机的标签没有自己的会话，借工作区的锚点会话
-  const sessionId = active
-    ? (active.sid ?? (hasHost(active.type) ? anchor : null))
-    : null;
 
   const menu: MenuItem[] = [];
   if (paneCount > 1) {
@@ -222,25 +212,7 @@ export function PaneView({
         </div>
       }
     >
-      {active && def && (
-        <TabBody
-          // 按标签 id 做 key：同类型的两个标签（两个终端、两个文件管理器）必须是两个独立实例，
-          // 否则切换标签只是换 props，第二个终端会复用第一个终端的连接与状态。
-          key={active.id}
-          tab={active}
-          label={def.title(active)}
-        >
-          {def.render({
-            tab: active,
-            pane,
-            sessionId,
-            active: true,
-            patchTab: (patch) => store.patchTab(active.id, patch),
-            patchAfx: (patch) => store.patchAfx(active.id, patch),
-            close: () => void closeTab(pane.pid, active.id),
-          })}
-        </TabBody>
-      )}
+      <PaneBodies pane={pane} />
     </PaneFrame>
   );
 }

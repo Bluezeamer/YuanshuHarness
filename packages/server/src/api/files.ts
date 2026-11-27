@@ -448,10 +448,12 @@ export async function filesApi(
         if (guarded && existing) {
           const curMtime = mtimeOf(existing);
           const curSha = await fileSha256(r.env, r.p, existing.size);
-          // 文件大到算不出 sha256 时只比 mtime（契约允许的降级），不因此判冲突。
+          // 内容为准：两边都有 sha256 就只比它（只是被 touch、同内容重写不算冲突）；
+          // 文件大到算不出 sha256、或没带 sha256 时才退回比 mtime（契约允许的降级）。
           const stale =
-            (expectSha !== null && curSha !== null && curSha !== expectSha) ||
-            (expectMtime !== null && curMtime !== expectMtime);
+            expectSha !== null && curSha !== null
+              ? curSha !== expectSha
+              : expectMtime !== null && curMtime !== expectMtime;
           if (stale)
             return reply.code(409).send({
               error: "conflict",

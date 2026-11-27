@@ -96,11 +96,12 @@ Verified: 2026-11-19（对着代码核对：`subagent/{limits,tools,collab}.ts`�
 
 ## 9. 界面
 
-右侧状态里的「子代理」块是一棵树（主代理 → 子代理，最多 3 层）：结束满 10 分钟折起来（`FOLD_MIN`）、「现状 / 全部」切换、没看过的失败不折；`/flows` 的执行体带 `ended`（落终态的时间）和来源 `source`（`task` 模型自己派发的 / `team` 团队成员 / `workflow` 工作流里的 agent，另带 `member`、`run`）。**子代理树只收 `task`**：团队成员与工作流 agent 各有自己的块，它们名下再派的子代理也跟着不进树。工作流的运行与阶段怎么记、`/flows` 怎么聚合见 [`workflow.md`](workflow.md) §9。
+右侧状态里的「子代理」块是一棵树（主代理 → 子代理，最多 3 层）：结束满 10 分钟折起来（`FOLD_MIN`）、「现状 / 全部」切换、没看过的失败不折；`/flows` 的执行体带 `jobId`（它对应的后台任务 id，没有任务记录为 null）、`ended`（落终态的时间）和来源 `source`（`task` 模型自己派发的 / `team` 团队成员 / `workflow` 工作流里的 agent，另带 `member`、`run`）。**子代理树只收 `task`**：团队成员与工作流 agent 各有自己的块，它们名下再派的子代理也跟着不进树。工作流的运行与阶段怎么记、`/flows` 怎么聚合见 [`workflow.md`](workflow.md) §9。
 
 - **回调卡片**：终态回调（完成 / 失败 / 被停止 / 因重启中断，含子代理与团队成员的交付）在对话流里是一行卡片，写明哪个任务、什么结果、用时，与子代理自己写的话分开显示（DeepSeek 同样把这两类消息分成不同来源）。**周期提醒不出卡片**，`workflow_agent` 不出卡片（整次运行由 `workflow_run` 那一行代为说明）。数据流：回调消息（`customType: "yuanshu.subagent"`，模型看到的文字不变）多带 `details.job`（`JobSnapshot`：id / kind / name / label / ref / state / exitCode / startedAt / endedAt，不含完整命令与输出）；实时由会话流的 `notice` 事件（`{kind: "job", job, ts}`）下发（SDK 注入这条消息的 `message_end` 那一刻，位置就是它进入对话序列的位置），历史由 `GET /sessions/:id/messages` 的 `notices: [{afterIndex, ts, kind: "job", job}]` 给出；目标卡片走同一条路（`kind: "goal"`，见 `goal.md` §5）；定时唤醒的卡片也是（`kind: "schedule"`，`customType: "yuanshu.schedule"`，`details.schedule` 带任务名、应触发时间、提示词，界面是一行系统回执，见 `schedule.md` §4）。**卡片不进消息下标**：对话消息仍只有 user / assistant，卡片按 `afterIndex`（该条目之前已投影的条数，与 `compactions` 同口径、`projectMessages` 与 `projectNotices` 共用「什么算对话」的判据）锚在消息之间；实时到达的卡片客户端按「此刻已有多少条消息」锚定，历史里同一张卡（key = `job:任务 id@结束时间`）到了以历史为准。
 - **点开去哪**：子代理 / 团队成员去它们的 `sub` 标签；命令、工具开新的 `job` 标签（标签类型见 [`layout.md`](layout.md) §3），内容是完整命令 / 工具参数（`jobs.input`，最多 20000 字符，登记时存）+ 实时输出。`GET /jobs/:id` 给详情，`GET /jobs/:id/log?from=<字节偏移>` 给日志：不带 `from` 取最后 256 KB（起点对齐到行首，`headCut` 标「已省略更早的输出」），带 `from` 往后读（一次最多 1 MB，不在多字节字符中间截断），`next` 是下次该传的偏移，`ended` = 任务已是终态且已读到末尾（前端据此停止轮询）。
 - **右栏「后台任务」块**：命令与工具（子代理有自己的树，工作流有自己的块，不列），**只列在跑的**，一结束就消失（结果去对话流里的回调卡里找）；行上状态点、简述、已用时，悬停出「停止」（二次确认，等同 `job_stop`），点开去任务标签。任务登记 / 结束 / 重开 / 改提醒时服务端发 `jobs.updated` 事件，右栏据此重取，不轮询；没有在跑的任务时整块不出现。
+- **右栏子代理行的悬停操作**（2026-11-24）：在跑 / 空闲的出「停止」（二次确认，`POST /jobs/:id/stop`，和任务块、`job_stop` 同一条链式停止路径），被停止或失败的出「继续」（`POST /jobs/:id/continue`）；交付了的不出，要追加要求去它的标签里说。「继续」是 `SubagentRuntime.resume(jobId)`：任务重新打开、给子代理一条「继续没做完的事、做完用 deliver 交付」的框架消息（`userContinueText`，口吻是用户而非派发者），之后的交付照常回调给派发它的 agent；已经在跑、不是子代理（或是团队成员）、存活数到上限回 409。两个操作都记审计（`job_stop` / `job_continue`）。
 - 输入框的停止按钮：停那个会话的 agent 的运行。根 agent 不级联；**子代理标签里的停止就是停止这个子代理，按 S5 链式**，并回调给派发它的 agent。
 - **子会话不进会话列表**（单列是污染）：不进左轨、不计入会话数，只能从右栏的执行体清单（子代理树、团队名册）进入 sub 标签。
 

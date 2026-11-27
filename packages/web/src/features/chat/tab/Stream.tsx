@@ -26,7 +26,7 @@ import { type Answer, PromptCard } from "./PromptCards";
 import { PromptPager } from "./PromptPager";
 import { Receipt } from "./Receipt";
 import { ScheduleNoticeCard } from "./ScheduleNotice";
-import { useStickyScroll } from "./scroll";
+import { type ScrollMemo, useStickyScroll } from "./scroll";
 import { ToolRuns } from "./ToolGroups";
 import { TurnChangesCard } from "./TurnChangesCard";
 import { TurnMessage } from "./TurnMessage";
@@ -43,6 +43,8 @@ export interface StreamProps {
   nav?: boolean;
   /** 点后台任务回调卡：开任务标签或执行体标签；不给就是只读的一行 */
   onOpenJob?(job: JobSnapshot): void;
+  /** 滚动位置的记忆（窗格被重挂载后回到离开时的位置）；不给就每次都从底部开始 */
+  scrollMemo?: Pick<ScrollMemo, "top" | "save">;
 }
 
 type Event = { at: number; seq: number; node: ReactNode };
@@ -90,6 +92,7 @@ export function Stream({
   sent = 0,
   nav = false,
   onOpenJob,
+  scrollMemo,
 }: StreamProps) {
   const { state, actions } = session;
   const older = state.loaded.older;
@@ -202,10 +205,15 @@ export function Stream({
     state.error,
     state.notice,
   ].join("|");
-  const { ref, onScroll, away, toBottom, hold } = useStickyScroll(
+  const { ref, onScroll, away, toBottom, hold, restoring } = useStickyScroll(
     signal,
     hasEarlier ? loadEarlier : undefined,
     sent,
+    scrollMemo && {
+      ...scrollMemo,
+      // 快照里的消息已经套用、历史（压缩边界、回调卡、更早的消息）也拉完了
+      settled: state.conn === "open" && !state.historyLoading,
+    },
   );
 
   // 用户上翻加载更早的历史后，补偿新增高度，视口停在原来的消息上。
@@ -355,6 +363,7 @@ export function Stream({
         aria-label="对话记录"
         className="ch-stream"
         data-chat-stream=""
+        data-restoring={restoring || undefined}
         onScroll={onScroll}
         onCopy={copyStreamAsMarkdown}
         onClickCapture={(e) => {

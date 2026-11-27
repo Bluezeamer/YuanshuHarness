@@ -26,6 +26,8 @@ import { watchLiveTabs } from "./tabs/tabView";
 export interface HostInfo {
   id: string;
   name: string;
+  /** 登记了但没连着：只用来认名字，不能在上面开标签 */
+  inactive?: true;
 }
 
 /** 接口错误 → 统一失败类型；不是 ApiError 的只会是响应体解析失败，算服务端问题 */
@@ -60,6 +62,7 @@ interface Env {
   runStates: ReadonlyMap<string, RunState>;
   directories: readonly Directory[];
   directoryChoices: readonly DirectoryChoice[];
+  /** 能用的主机（Server 本机与已激活的连接）；认名字用 hostName，它连没激活的也认 */
   hosts: readonly HostInfo[];
   hostName(id: string): string;
 }
@@ -125,6 +128,7 @@ export function LayoutProvider({
     () => (id: string) => hostsRef.current.find((h) => h.id === id)?.name ?? id,
     [],
   );
+  const usable = useMemo(() => hosts.filter((h) => !h.inactive), [hosts]);
   const store = useMemo(
     () =>
       injected ?? createLayoutStore({ api: createLayoutApi(token), hostName }),
@@ -162,10 +166,10 @@ export function LayoutProvider({
       runStates,
       directories: directories ?? NO_DIRECTORIES,
       directoryChoices,
-      hosts,
+      hosts: usable,
       hostName,
     }),
-    [store, titles, runStates, directories, directoryChoices, hosts, hostName],
+    [store, titles, runStates, directories, directoryChoices, usable, hostName],
   );
   return <LayoutCtx.Provider value={env}>{children}</LayoutCtx.Provider>;
 }

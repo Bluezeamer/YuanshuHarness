@@ -201,6 +201,20 @@ test("同窗格拖唯一标签到边缘：落点可高亮，松手被模型拒�
   expect(notes.at(-1)?.[0]).toBe("窗格只有这一个标签，无法拆出");
 });
 
+test("拖拽期间根元素带 data-dnd（iframe 借它让出指针事件），结束与 Esc 都会清掉", async () => {
+  await mount();
+  const root = document.documentElement;
+  expect(root.dataset.dnd).toBeUndefined();
+  dragStart(head(paneByHost("gpu")));
+  expect(root.dataset.dnd).toBe("pane");
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(root.dataset.dnd).toBeUndefined();
+  dragStart(tabsIn(paneByHost("gpu"))[0] as HTMLElement);
+  expect(root.dataset.dnd).toBe("tab");
+  act(() => endDrag());
+  expect(root.dataset.dnd).toBeUndefined();
+});
+
 test("窗格头拖到另一窗格边缘：窗格改位置；不能放到自己身上", async () => {
   await mount();
   const gpu = paneByHost("gpu");

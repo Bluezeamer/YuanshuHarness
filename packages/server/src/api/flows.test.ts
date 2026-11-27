@@ -129,6 +129,7 @@ describe("GET /api/v1/sessions/:id/flows", () => {
     const e = byId(f, r.childId);
     expect(e).toMatchObject({
       id: r.childId,
+      jobId: ctx.jobs.byRef(r.childId)?.id,
       parentId: root.id,
       depth: 1,
       source: "task",
@@ -305,6 +306,8 @@ describe("GET /api/v1/sessions/:id/flows", () => {
     for (const id of [ok, failed, stopped])
       expect(byId(f, id).ended).toBe(ctx.subagents.get(id)?.finishedAt);
     expect(byId(f, ok).ended).toEqual(expect.any(String));
+    expect(byId(f, idle).jobId).toBeNull();
+    expect(byId(f, live.childId).jobId).toBe(ctx.jobs.byRef(live.childId)?.id);
     expect(byId(f, idle)).toMatchObject({ state: "idle", outcome: null });
     expect(byId(f, ok)).toMatchObject({
       state: "done",

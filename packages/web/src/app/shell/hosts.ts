@@ -12,14 +12,27 @@ export const hostIdOf = (environmentId: string | null | undefined): string =>
 export const environmentIdOf = (hostId: string): string =>
   hostId === SERVER_HOST ? LOCAL_ENV : hostId;
 
-/** Server 本机永远在；其余只列已激活的连接（未激活的主机不能开文件/终端标签）。 */
+/** 环境 id 在界面上的主机名（连接名；Server 本机是它的标签）；不认识的原样给 */
+export const hostLabelOf = (
+  hosts: readonly HostInfo[],
+  environmentId: string,
+): string =>
+  hosts.find((h) => h.id === hostIdOf(environmentId))?.name ?? environmentId;
+
+/**
+ * 主机清单：Server 本机加上所有登记过的连接。没激活的带 inactive——它们不能开文件 / 终端标签，
+ * 但名字照样要认得：工作区、窗格、对话页脚引用着的主机断线、或还没等到清单刷新时，不能退回显示一串 id。
+ */
 export function hostsOf(list: ConnectionList | null): HostInfo[] {
   const server: HostInfo = {
     id: SERVER_HOST,
     name: list?.server.label || SERVER_HOST,
   };
-  const rest = (list?.connections ?? [])
-    .filter((c) => c.status === "active")
-    .map((c): HostInfo => ({ id: c.id, name: c.label }));
+  const rest = (list?.connections ?? []).map(
+    (c): HostInfo =>
+      c.status === "active"
+        ? { id: c.id, name: c.label }
+        : { id: c.id, name: c.label, inactive: true },
+  );
   return [server, ...rest];
 }

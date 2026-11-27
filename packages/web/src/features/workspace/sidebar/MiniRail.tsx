@@ -84,13 +84,18 @@ export function MiniRail({
         />
       </header>
       <nav className="rl-mini-list" aria-label="工作区">
-        {c.sections.map(({ group, list }) => (
-          <div key={group?.id ?? "none"} className="rl-mini-group">
-            {list.map((w) => (
-              <Mini key={w.id} ws={w} agg={c.aggOf(w)} c={c} />
-            ))}
-          </div>
-        ))}
+        {c.hosts.flatMap((h) =>
+          h.sections.map(({ group, list }) => (
+            <div
+              key={`${h.host}/${group?.id ?? "none"}`}
+              className="rl-mini-group"
+            >
+              {list.map((w) => (
+                <Mini key={w.id} ws={w} agg={c.aggOf(w)} c={c} />
+              ))}
+            </div>
+          )),
+        )}
       </nav>
       <footer className="rl-mini-foot">
         <IconButton

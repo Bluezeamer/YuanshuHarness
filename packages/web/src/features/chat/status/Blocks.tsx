@@ -1,5 +1,4 @@
 import type { Goal } from "../../../api";
-import type { SessionContext } from "../../../api/flows";
 import {
   Button,
   ConfirmButton,
@@ -15,6 +14,7 @@ import type { Todo } from "../model/conversation";
 import { GOAL_STATE_TEXT, reasonText, roundsText } from "../model/goal";
 import { MessageAttachments } from "../tab/MessageAttachments";
 import { MCP_STATE_TEXT, MCP_TONE } from "../tab/mcpModel";
+import type { shownCaps } from "./caps";
 import type { GoalActions, GoalEditor } from "./useGoalEditor";
 
 // 状态点：完成是勾，当前是脉动的点，其余是静止的点
@@ -198,11 +198,11 @@ export function PlanBody({ todos }: { todos: readonly Todo[] }) {
 }
 
 const SOURCE = { library: "库", directory: "目录" } as const;
-// 已加载能力：技能与 MCP 一行一个，悬停看来源（路径或失败原因）
-export function CapsBody({ ctx }: { ctx: SessionContext }) {
+// 技能与 MCP：一行一个，悬停看来源（路径或失败原因）；列哪些见 caps.ts
+export function CapsBody({ skills, mcp }: ReturnType<typeof shownCaps>) {
   return (
     <>
-      {ctx.skills.map((s) => (
+      {skills.map((s) => (
         <ListRow
           key={`skill:${s.source}:${s.name}`}
           size="compact"
@@ -220,7 +220,7 @@ export function CapsBody({ ctx }: { ctx: SessionContext }) {
           }
         />
       ))}
-      {ctx.mcp.map((m) => (
+      {mcp.map((m) => (
         <ListRow
           key={`mcp:${m.name}`}
           size="compact"

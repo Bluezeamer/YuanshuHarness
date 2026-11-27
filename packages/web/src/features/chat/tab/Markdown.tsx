@@ -27,13 +27,13 @@ import {
   sourceRef,
   srcAttrs,
 } from "../../markdown/copySource";
-import { REMARK_PLUGINS } from "../../markdown/remark";
 import { SessionIdContext } from "../../markdown/session";
+import { useMath } from "../../markdown/useMath";
 import { useLayoutStoreOptional } from "../../workspace/layoutContext";
 import { chatPaneOf } from "./chatPane";
 import { saveAttachment } from "./download";
 
-// 对话正文的 Markdown：GFM + 围栏块卡片 + 内嵌图片 + 可点的文件引用。
+// 对话正文的 Markdown：GFM + 围栏块卡片 + 内嵌图片 + 可点的文件引用 + LaTeX 公式（用户消息除外）。
 // 组件映射放在模块级：react-markdown 会把 components[tag] 直接当元素类型，
 // 组件内联创建会让每次父组件重渲染都卸载重建整棵子树（流式时就是闪烁）。
 const COMPONENTS = { pre: Pre, img: Img, a: Link };
@@ -57,8 +57,8 @@ function Pre({ children, ...rest }: { children?: ReactNode }) {
     ? (child.props as { className?: string; children?: ReactNode })
     : undefined;
   const lang = /language-([\w+#.-]+)/.exec(props?.className ?? "")?.[1];
-  // 没有显式语言的围栏保持轻量 pre，不套卡片。
-  if (!lang) return <pre {...src}>{children}</pre>;
+  // 没有显式语言的围栏保持轻量 pre，不套卡片；公式块在 KaTeX 加载好之前先显示 TeX 原文
+  if (!lang || lang === "math") return <pre {...src}>{children}</pre>;
   const code = String(props?.children ?? "").replace(/\n$/, "");
   return (
     <div className="md-src" {...src}>
@@ -144,17 +144,18 @@ export const Markdown = memo(function Markdown({
   /** 用户消息：不套块卡片、不渲染图片 */
   plain?: boolean;
 }) {
+  const math = useMath(text, !plain, REHYPE_PLUGINS, streaming);
   return (
     <SessionIdContext.Provider value={sessionId}>
       <StreamingContext.Provider value={streaming}>
         <div className="ch-md md-prose t-doc" ref={sourceRef(text)}>
           <ReactMarkdown
-            remarkPlugins={REMARK_PLUGINS}
-            rehypePlugins={REHYPE_PLUGINS}
+            remarkPlugins={math.remarkPlugins}
+            rehypePlugins={math.rehypePlugins}
             components={plain ? PLAIN_COMPONENTS : COMPONENTS}
             urlTransform={plain ? undefined : urlTransform}
           >
-            {text}
+            {math.source}
           </ReactMarkdown>
         </div>
       </StreamingContext.Provider>

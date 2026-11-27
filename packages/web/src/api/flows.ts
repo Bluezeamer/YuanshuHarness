@@ -12,6 +12,8 @@ export interface FlowLogItem {
 export interface ExecutionBody {
   /** 子会话 id；子代理就是会话池里的普通会话 */
   id: string;
+  /** 它对应的后台任务 id（停止、继续按任务来）；没有任务记录为 null */
+  jobId: string | null;
   parentId: string;
   depth: number;
   /** 模型自己派发的 / 团队成员 / 动态工作流里的 agent；子代理树只放 task */

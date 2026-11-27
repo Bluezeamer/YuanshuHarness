@@ -20,6 +20,7 @@ import type { SkillFile } from "../src/skills/spec.js";
 import { type Db, openDatabase } from "../src/store/db.js";
 import { McpStore } from "../src/store/mcp.js";
 import { SkillStore } from "../src/store/skills.js";
+import { WorkspaceGroupStore } from "../src/store/workspace-groups.js";
 import { WorkspaceStore } from "../src/store/workspaces.js";
 import { makeTmpDir } from "./support/tmp-registry.js";
 
@@ -58,7 +59,7 @@ const HTTP = {
 };
 const PLAIN = { transport: "stdio", command: "uvx", args: ["x"], env: [] };
 
-/** 首个部署版本形状的数据目录：新版建库，再把四处结构退回去。 */
+/** 首个部署版本形状的数据目录：新版建库，再把几处结构退回去。 */
 function oldDeployment() {
   const base = makeTmpDir("yuanshu-migrate-");
   const data = path.join(base, "data");
@@ -80,6 +81,7 @@ function oldDeployment() {
     DROP TABLE task_runs;
     DROP TABLE tasks;
     DROP TABLE apps;
+    ALTER TABLE workspace_groups DROP COLUMN environment_id;
   `);
   const addSkill = (
     name: string,
@@ -315,6 +317,71 @@ describe("migrate-ys-home", () => {
       expect(after.prepare("SELECT count(*) AS n FROM tasks").get()).toEqual({
         n: 0,
       });
+    } finally {
+      after.close();
+    }
+  });
+
+  test("分组按主机拆：跨主机的旧分组每台主机一个同名同色的分组，单主机的原地改列，空分组归 local", () => {
+    const d = oldDeployment();
+    const db = openDatabase(d.data);
+    const store = new WorkspaceStore(db);
+    // 主目录在 env 上的工作区
+    const mount = (env: string, name: string) => {
+      const id = store.create({ name }).id;
+      db.prepare(
+        "INSERT INTO directories (id, name, path, environment_id, created_at) VALUES (?, ?, ?, ?, ?)",
+      ).run(`d-${name}`, name, `/p/${name}`, env, NOW);
+      db.prepare(
+        "INSERT INTO workspace_directories (workspace_id, position, directory_id) VALUES (?, 0, ?)",
+      ).run(id, `d-${name}`);
+      return id;
+    };
+    const group = (id: string, name: string, members: string[]) => {
+      db.prepare(
+        "INSERT INTO workspace_groups (id, name, tone, collapsed, sort_order) VALUES (?, ?, 3, 1, 7)",
+      ).run(id, name);
+      for (const m of members)
+        db.prepare("UPDATE workspaces SET group_id = ? WHERE id = ?").run(
+          id,
+          m,
+        );
+    };
+    const a = mount("local", "a");
+    const b = mount("dev1", "b");
+    const c = mount("dev1", "c");
+    const e = mount("dev2", "e");
+    group("g-mixed", "混合", [a, b, c]);
+    group("g-solo", "单机", [e]);
+    group("g-empty", "空", []);
+    db.close();
+
+    const plan = run(d);
+    expect(plan).toContain("按主机拆成多个分组");
+    expect(plan).toContain("没有工作区，归 local");
+
+    run(d, "--yes");
+    const after = openDatabase(d.data);
+    try {
+      const groups = new WorkspaceGroupStore(after).list();
+      const workspaces = new WorkspaceStore(after);
+      const by = (name: string) =>
+        groups
+          .filter((g) => g.name === name)
+          .map((g) => [g.environmentId, g.id] as const)
+          .sort();
+      const groupOf = (id: string) =>
+        groups.find((g) => g.id === workspaces.get(id)?.groupId)?.environmentId;
+      // 跨主机：每台主机一个，色号、折叠、排序沿用，原行留给第一台主机
+      expect(by("混合").map(([env]) => env)).toEqual(["dev1", "local"]);
+      expect(by("混合")[0]?.[1]).toBe("g-mixed");
+      for (const g of groups.filter((x) => x.name === "混合"))
+        expect(g).toMatchObject({ tone: 3, collapsed: true, order: 7 });
+      expect([a, b, c].map(groupOf)).toEqual(["local", "dev1", "dev1"]);
+      // 单主机：原行改列，工作区不动；空分组归 local
+      expect(by("单机")).toEqual([["dev2", "g-solo"]]);
+      expect(workspaces.get(e)?.groupId).toBe("g-solo");
+      expect(by("空")).toEqual([["local", "g-empty"]]);
     } finally {
       after.close();
     }

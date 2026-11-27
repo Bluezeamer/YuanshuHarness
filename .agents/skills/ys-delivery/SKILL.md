@@ -30,7 +30,7 @@ description: 元枢 Harness 的收尾与验收：改完代码后跑哪些检查�
 ## 已踩的坑
 
 - **`store/baseline.ts` 改了表结构，已有的数据库不会跟着变**（建表只在全新库上执行）：接口会 500（`no such table`），而且「附属功能不能让动作失败」那类把异常吞掉的写法会让录制类功能悄悄一步都不存。处理就是删数据目录重建，不写迁移（原型期的约定，见 `AGENTS.md`）。验收脚本起的是全新数据目录，测不出这一点。
-- **内置技能让每个会话都有「已加载能力」**（`yuanshu`、`yuanshu-capabilities` 全局、缺省启用）：断言技能列表条数、状态面板的块数与顺序、状态抽屉为空的脚本都要把这两个算进去（`verify-tools`、`verify-chat`、`verify-mobile` 吃过亏）。
+- **内置技能每个会话都加载**（`yuanshu`、`yuanshu-capabilities` 全局、缺省启用）：断言技能列表条数的脚本要把这两个算进去（`verify-tools` 吃过亏）。右栏「技能与 MCP」块（2026-11-24 起）只列模型读过 SKILL.md 的技能与连接失败的 MCP，所以普通会话里没有这一块，状态抽屉在没有目标 / 计划 / 子代理时是一句空状态——断言块的数量与顺序、抽屉有内容的脚本不能再指望它（`verify-chat`、`verify-mobile` 已按这个改）。
 - **脚本里写死的计数与默认值会随功能过期**：工具总数、新装技能的默认作用域、斜杠命令清单这类写进断言的数字，改了对应功能之后要把受影响的 `verify-*.mjs` 跑一遍。每个 `verify-*.mjs` 都要归进 `check.sh` 的某个阶段（`verify_scripts`），自检会拦住漏接的；缺 Chromium 时真机验收直接失败并打印装法。
 - **测试里要建临时目录，一律走 `test/support/tmp-registry.ts` 的 `makeTmpDir`**（细节见 `ys-server`）。`/tmp` 的 inode 被残留占满时，`mkdtemp` 报 `ENOSPC`、全量测试随机失败：先 `df -i /tmp`，`check.sh` 开头在用到 85% 时会直接报错；清存量用 `scripts/clean-test-tmp.sh`（默认只列，`--yes` 才删；靠扫 `/proc`，只在 Linux 上可用）。别把 `TMPDIR` 指到仓库 `tmp/` 下绕过：要起真 Server 的用例会大面积超时，临时目录在仓库里还会让 git 类测试向上找到仓库的 `.git`。
 - 在仓库根目录跑 `npx vitest` 会扫进 `node_modules` 里的第三方测试；一律在对应包里跑，或用 `pnpm --filter`。

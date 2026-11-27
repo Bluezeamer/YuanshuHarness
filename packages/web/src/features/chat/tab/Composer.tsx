@@ -10,6 +10,7 @@ import { reloadSession } from "../../../api/flows";
 import { loadToken } from "../../../api/http";
 import { Button, Chip, IconButton, InlineNotice, toast } from "../../../ui";
 import { ArrowUpIcon, CloseIcon, StopIcon } from "../../../ui/icons";
+import { useTabFocus } from "../../workspace/tabs/tabFocus";
 import type { ChatSession } from "../hooks";
 import { AttachmentBar } from "../input/AttachmentBar";
 import { draftSink, pendingReason } from "../input/attachments";
@@ -19,6 +20,7 @@ import { parseInput } from "../model/commands";
 import { useEnterSends } from "./context";
 import { type InsertApi, SlashMenu } from "./InsertMenus";
 import { McpDialog } from "./McpDialog";
+import { pageScrollDelta } from "./pageKeys";
 import { Toolbar } from "./Toolbar";
 import { useChatConfig } from "./useChatConfig";
 import { useSlashMenu } from "./useSlashMenu";
@@ -54,6 +56,11 @@ export function Composer({
   const [sendError, setSendError] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
+  // 窗格被键盘聚焦：光标直接落在输入框里
+  useTabFocus(() => {
+    ta.current?.focus();
+    return ta.current !== null && document.activeElement === ta.current;
+  });
   const [mcpOpen, setMcpOpen] = useState(false);
   const compacting = state.compacting;
   const empty = draft.text.trim() === "" && draft.attachments.length === 0;
@@ -150,6 +157,22 @@ export function Composer({
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (slash.onKeyDown(e)) return;
+    // PageUp / PageDown 交给对话流（同在 .ch-main 里；找不到就保持原生行为，如审计视图）
+    const stream = form.current
+      ?.closest(".ch-main")
+      ?.querySelector<HTMLElement>("[data-chat-stream]");
+    const dy = stream
+      ? pageScrollDelta(
+          { ...e, isComposing: e.nativeEvent.isComposing },
+          e.currentTarget,
+          stream,
+        )
+      : null;
+    if (stream && dy !== null) {
+      e.preventDefault();
+      stream.scrollBy({ top: dy });
+      return;
+    }
     if (
       enterSends &&
       e.key === "Enter" &&

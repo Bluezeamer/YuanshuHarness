@@ -7,6 +7,8 @@ export const GROUP_TONES = 7;
 export interface WorkspaceGroup {
   id: string;
   name: string;
+  // 分组属于哪台主机：只能收主目录在这台主机上的工作区。
+  environmentId: string;
   // 色号 0..6，前端循环取色。
   tone: number;
   collapsed: boolean;
@@ -16,6 +18,7 @@ export interface WorkspaceGroup {
 type Row = {
   id: string;
   name: string;
+  environment_id: string;
   tone: number;
   collapsed: number;
   sort_order: number;
@@ -23,6 +26,7 @@ type Row = {
 const toGroup = (r: Row): WorkspaceGroup => ({
   id: r.id,
   name: r.name,
+  environmentId: r.environment_id,
   tone: r.tone,
   collapsed: r.collapsed === 1,
   order: r.sort_order,
@@ -47,7 +51,11 @@ export class WorkspaceGroupStore {
   }
 
   // 新分组排在最后；未指定色号时按已有数量循环取色。
-  create(input: { name: string; tone?: number }): WorkspaceGroup {
+  create(input: {
+    name: string;
+    environmentId: string;
+    tone?: number;
+  }): WorkspaceGroup {
     const id = uuidv7();
     const n = (
       this.db.prepare("SELECT count(*) AS n FROM workspace_groups").get() as {
@@ -63,15 +71,21 @@ export class WorkspaceGroupStore {
     ).o;
     this.db
       .prepare(
-        "INSERT INTO workspace_groups (id, name, tone, collapsed, sort_order) VALUES (?, ?, ?, 0, ?)",
+        "INSERT INTO workspace_groups (id, name, environment_id, tone, collapsed, sort_order) VALUES (?, ?, ?, ?, 0, ?)",
       )
-      .run(id, input.name, input.tone ?? n % GROUP_TONES, next);
+      .run(
+        id,
+        input.name,
+        input.environmentId,
+        input.tone ?? n % GROUP_TONES,
+        next,
+      );
     return this.get(id) as WorkspaceGroup;
   }
 
   update(
     id: string,
-    patch: Partial<Omit<WorkspaceGroup, "id">>,
+    patch: Partial<Omit<WorkspaceGroup, "id" | "environmentId">>,
   ): WorkspaceGroup | undefined {
     const cur = this.get(id);
     if (!cur) return undefined;

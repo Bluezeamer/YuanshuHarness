@@ -7,12 +7,17 @@ import { JobManager, LOG_CHUNK_MAX } from "../job/manager.js";
 import { AuditLog } from "../store/audit.js";
 import { type Db, openDatabase } from "../store/db.js";
 import { JobStore } from "../store/jobs.js";
+import { SubagentError } from "../subagent/runtime.js";
 import { jobsApi } from "./jobs.js";
 
 let dir: string;
 let db: Db;
 let app: FastifyInstance;
 let jobs: JobManager;
+let audit: AuditLog;
+// 继续：运行时的 resume 换成可控的替身，记下被叫到的任务 id。
+const resumed: string[] = [];
+let resumeError: Error | null = null;
 
 beforeEach(async () => {
   dir = makeTmpDir("yuanshu-api-jobs-");
@@ -23,13 +28,22 @@ beforeEach(async () => {
     notify: () => true,
     remindMs: () => 0,
   });
+  audit = new AuditLog(db);
+  resumed.length = 0;
+  resumeError = null;
   app = Fastify();
   // 列表路由只需要判断会话在不在；这里给个最小替身。
   const pool = { info: (id: string) => (id === "s1" ? { id } : null) };
   await app.register(jobsApi, {
     jobs,
     pool: pool as never,
-    audit: new AuditLog(db),
+    audit,
+    subagents: {
+      resume: async (id: string) => {
+        if (resumeError) throw resumeError;
+        resumed.push(id);
+      },
+    },
   });
   await app.ready();
 });
@@ -182,4 +196,39 @@ test("会话任务列表不变", async () => {
   expect(ok.statusCode).toBe(200);
   expect((ok.json() as { jobs: { id: string }[] }).jobs[0]?.id).toBe(h.id);
   expect((await get("/api/v1/sessions/s2/jobs")).statusCode).toBe(404);
+});
+
+test("继续：交给运行时并记审计；任务不存在 404，运行时拒绝（SubagentError）409 带原因", async () => {
+  const h = jobs.register("s1", {
+    kind: "subagent",
+    name: "spawn_subagent",
+    label: "T",
+  });
+  const post = (id: string) =>
+    app.inject({ method: "POST", url: `/api/v1/jobs/${id}/continue` });
+
+  const ok = await post(h.id);
+  expect(ok.statusCode).toBe(200);
+  expect(ok.json()).toMatchObject({ job: { id: h.id } });
+  expect(resumed).toEqual([h.id]);
+  expect(audit.list({ session: "s1" }).entries[0]).toMatchObject({
+    actor: "user",
+    summary: `continue job ${h.id}`,
+  });
+
+  expect((await post("nope")).statusCode).toBe(404);
+
+  resumeError = new SubagentError("Subagent x is already running.");
+  const busy = await post(h.id);
+  expect(busy.statusCode).toBe(409);
+  expect(busy.json()).toEqual({
+    error: "conflict",
+    message: "Subagent x is already running.",
+  });
+  // 被拒的这次不进审计
+  expect(audit.list({ session: "s1" }).entries).toHaveLength(1);
+
+  // 不是业务上的拒绝（程序错误）不装成 409
+  resumeError = new Error("boom");
+  expect((await post(h.id)).statusCode).toBe(500);
 });

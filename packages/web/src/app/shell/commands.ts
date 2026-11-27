@@ -108,7 +108,6 @@ export function buildCommands(src: CommandSources): PaletteCommand[] {
         id: "win-next",
         kind: "window",
         label: "依次切换窗口",
-        key: "Ctrl+1…6",
         run: act.nextWindow,
       },
     );

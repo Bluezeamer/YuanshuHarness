@@ -71,6 +71,8 @@ export function parseSubject(subject: string): {
 }
 
 const TIMEOUT_S = 15;
+/** 「git 不可用」的结论只信这么久：之后装了 git 要能自己恢复，又不能每次读写都多跑一次 `git --version`（远端上是一次往返）。 */
+const UNAVAILABLE_TTL_MS = 30_000;
 const SHA_RE = /^[0-9a-f]{7,40}$/;
 
 /** 不依赖机器上的 git 配置：提交者身份、路径引号、签名都固定。 */
@@ -78,7 +80,7 @@ const CONFIG =
   '-c user.name="Yuanshu Canvas" -c user.email=canvas@yuanshu.local -c core.quotepath=off -c commit.gpgsign=false';
 
 export class CanvasGit {
-  private availableCache: boolean | null = null;
+  private availableCache: { ok: boolean; at: number } | null = null;
 
   constructor(
     private readonly env: ExecEnv,
@@ -86,24 +88,30 @@ export class CanvasGit {
     private readonly root: string,
   ) {}
 
-  /** git 是否可用；成功与失败都缓存，但命令根本跑不起来（工作目录不存在、连不上）时不缓存。 */
+  /** git 是否可用；可用一直缓存，不可用只缓存一小会儿；命令根本跑不起来（工作目录不存在、连不上）时不缓存。 */
   async available(): Promise<boolean> {
-    if (this.availableCache !== null) return this.availableCache;
+    const c = this.availableCache;
+    if (c !== null && (c.ok || Date.now() - c.at < UNAVAILABLE_TTL_MS))
+      return c.ok;
     const r = await this.run("git --version");
     if (r.code === -1) return false;
-    this.availableCache = r.code === 0;
-    return this.availableCache;
+    this.availableCache = { ok: r.code === 0, at: Date.now() };
+    return this.availableCache.ok;
   }
 
-  /** `.canvas/` 不是仓库就 init；再把它从项目主仓库里排除（projectDir 为 null 时不排除）。git 不可用时什么都不做。 */
-  async ensure(projectDir: string | null): Promise<void> {
-    if (!(await this.available())) return;
+  /**
+   * `.canvas/` 不是仓库就 init；再把它从项目主仓库里排除（projectDir 为 null 时不排除）。
+   * 返回仓库是否就绪：git 不可用或 init 失败都是 false，调用方下次写入还会再试。
+   */
+  async ensure(projectDir: string | null): Promise<boolean> {
+    if (!(await this.available())) return false;
     if (!(await this.isRepo())) {
       const r = await this.run(`git -C ${quote(this.root)} init`);
-      if (r.code !== 0) return;
+      if (r.code !== 0) return false;
     }
     await this.excludeLarge();
     if (projectDir !== null) await this.excludeFromProject(projectDir);
+    return true;
   }
 
   async dirty(): Promise<boolean> {

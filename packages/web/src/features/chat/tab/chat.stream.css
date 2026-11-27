@@ -21,6 +21,11 @@
   overflow-anchor: none;
 }
 
+/* 重挂载后等内容载完、放回上次的位置：先藏起来，免得先闪一下顶部再跳过去（tab/scroll.ts） */
+.ch-stream[data-restoring] {
+  visibility: hidden;
+}
+
 .ch-note {
   color: var(--fg-3);
 }

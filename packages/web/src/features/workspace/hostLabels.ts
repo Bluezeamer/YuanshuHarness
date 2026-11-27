@@ -10,6 +10,6 @@ export const labelHosts = (
   primary: string | undefined,
 ): HostInfo[] =>
   hosts.map((h) => ({
-    id: h.id,
+    ...h,
     name: h.id === primary ? LOCAL_HOST_LABEL : h.name,
   }));

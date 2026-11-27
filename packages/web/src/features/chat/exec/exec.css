@@ -76,13 +76,4 @@
     padding: 0 16px 8px;
     color: var(--fg-3);
   }
-
-  /* 输入栏：输入卡本体是 RichInput（input/input.css） */
-  .ch-ex-composer {
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    gap: 8px;
-    margin: 0 12px 12px;
-  }
 }

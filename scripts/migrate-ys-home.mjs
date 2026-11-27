@@ -20,9 +20,10 @@
 //               第一次启动时这些服务按「配置变了」处理，工具清单与握手结果重新检测
 //   directories 删掉附件区的 attachment 目录行及其引用，重建 directories_name 唯一索引
 //   schedule    sessions 加 task_id 列与索引，新建 tasks、task_runs、apps 三张表（定时任务与内部应用）
+//   groups      workspace_groups 加 environment_id 列（分组按主机分）：旧分组按里面工作区的主目录所在主机拆开，空分组归 local
 //   ys-home     --old-ys-home 里的文件拷进 ysHome
 //   agents      删掉旧的全局副本 ~/.agents/skills/yuanshu
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -309,6 +310,31 @@ const SCHEDULE_DDL = `
   );
 `;
 
+// ---- groups ----
+
+// 分组按主机分：旧分组是全局的，里面的工作区可能在好几台主机上。每台主机留一个同名同色的分组，
+// 第一台沿用原行，其余新建；没有工作区的空分组归 local（列的默认值）。
+const oldGroupSchema = !columns("workspace_groups").includes("environment_id");
+const groupSplits = [];
+if (oldGroupSchema) {
+  const rows = db
+    .prepare(
+      `SELECT w.id AS wid, w.group_id AS gid, d.environment_id AS env
+       FROM workspaces w
+       JOIN workspace_directories wd ON wd.workspace_id = w.id
+         AND wd.position = (SELECT MIN(position) FROM workspace_directories WHERE workspace_id = w.id)
+       JOIN directories d ON d.id = wd.directory_id
+       WHERE w.group_id IS NOT NULL ORDER BY w.group_id, d.environment_id`,
+    )
+    .all();
+  for (const g of db.prepare("SELECT * FROM workspace_groups").all()) {
+    const envs = new Map();
+    for (const r of rows)
+      if (r.gid === g.id) envs.set(r.env, [...(envs.get(r.env) ?? []), r.wid]);
+    groupSplits.push({ group: g, envs: [...envs] });
+  }
+}
+
 // ---- 文件：旧 ysHome、旧的全局副本 ----
 
 const countFiles = (dir) =>
@@ -333,6 +359,7 @@ const nothing =
   !oldMcpSchema &&
   !oldIndex &&
   !oldScheduleSchema &&
+  !oldGroupSchema &&
   attachmentDirs.length === 0 &&
   !copyOld &&
   !existsSync(globalCopies);
@@ -392,6 +419,16 @@ console.log("schedule");
 if (oldScheduleSchema)
   say("sessions 加 task_id 列与索引，新建 tasks、task_runs、apps 三张表");
 
+console.log("groups");
+if (oldGroupSchema)
+  say("workspace_groups 加 environment_id 列（分组按主机分）");
+for (const { group, envs } of groupSplits)
+  say(
+    envs.length === 0
+      ? `分组「${group.name}」：没有工作区，归 local`
+      : `分组「${group.name}」：${envs.map(([env, ids]) => `${env} ${ids.length} 个`).join("、")}${envs.length > 1 ? "，按主机拆成多个分组" : ""}`,
+  );
+
 if (apply) {
   db.transaction(() => {
     if (oldSkillSchema) {
@@ -435,6 +472,30 @@ if (apply) {
                CREATE UNIQUE INDEX directories_name ON directories(environment_id, name)`);
     }
     if (oldScheduleSchema) db.exec(SCHEDULE_DDL);
+    if (oldGroupSchema) {
+      db.exec(
+        "ALTER TABLE workspace_groups ADD COLUMN environment_id TEXT NOT NULL DEFAULT 'local'",
+      );
+      const setEnv = db.prepare(
+        "UPDATE workspace_groups SET environment_id = ? WHERE id = ?",
+      );
+      const addGroup = db.prepare(
+        "INSERT INTO workspace_groups (id, name, environment_id, tone, collapsed, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
+      );
+      const move = db.prepare(
+        "UPDATE workspaces SET group_id = ? WHERE id = ?",
+      );
+      for (const { group: g, envs } of groupSplits)
+        for (const [i, [env, ids]] of envs.entries()) {
+          if (i === 0) {
+            setEnv.run(env, g.id);
+            continue;
+          }
+          const id = randomUUID();
+          addGroup.run(id, g.name, env, g.tone, g.collapsed, g.sort_order);
+          for (const wid of ids) move.run(id, wid);
+        }
+    }
   })();
 }
 

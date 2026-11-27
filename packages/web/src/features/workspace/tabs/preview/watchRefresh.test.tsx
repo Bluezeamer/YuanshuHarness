@@ -2,9 +2,17 @@
 // 回归点：`usePreview` 的 retry 曾经每次渲染都是新函数，而 PreviewTab 的刷新 effect 依赖它，
 // 于是「收到 fs.changed → retry → 重渲染 → retry 又是新函数 → 再 retry」无限循环，
 // 一保存就整页卡死、CPU 打满。这里断言：一次变更只重取有限次数，且 retry 身份稳定。
-import { act, cleanup, render } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { flushLocal } from "../../../../app/localState";
 import {
   FakeWS,
   frame,
@@ -18,6 +26,7 @@ import { LayoutProvider } from "../../layoutContext";
 import type { Pane, Tab } from "../../model/types";
 import { createLayoutStore } from "../../store/layoutStore";
 import { world } from "../files/testkit";
+import { dropFileDraft, stashFileDraft } from "./fileDraft";
 import { PreviewTab } from "./PreviewTab";
 import { usePreview } from "./usePreview";
 
@@ -48,6 +57,9 @@ beforeEach(() => {
   vi.stubGlobal("WebSocket", FakeWS);
   world.reset();
   world.put("local", PATH, "# 标题\n\n正文\n");
+  // 编辑草稿存在浏览器本地，会从上一条测试串到下一条
+  flushLocal();
+  dropFileDraft("local", PATH);
 });
 afterEach(() => {
   cleanup();
@@ -226,4 +238,119 @@ test("保存后 applySaved 让预览态立刻是新内容（不必重新拉）",
   expect(shown()).toContain("刚写下的内容");
   // 不额外拉一次接口
   expect(reads() - before).toBe(0);
+});
+
+// ---- 「磁盘上的文件已被改动」只在磁盘相对开始编辑时的版本真的变了才出现 ----
+
+/** 挂一个预览标签，把编辑器弄脏（敲一个字），返回 hub 与 ws */
+async function dirtyEditor() {
+  const { hub, ws } = probeApi();
+  const tab = { id: "t9", type: "preview", host: "server", path: PATH } as Tab;
+  const pane = {
+    pid: "p1",
+    tabs: [],
+    active: "",
+    host: "server",
+  } as unknown as Pane;
+  const { container } = render(
+    wrap(
+      hub,
+      <PreviewTab
+        tab={tab}
+        pane={pane}
+        sessionId="s1"
+        active
+        patchTab={() => {}}
+        patchAfx={() => {}}
+        close={() => {}}
+      />,
+    ),
+  );
+  await waitFor(() =>
+    expect(container.querySelector(".cm-content")).toBeTruthy(),
+  );
+  const { EditorView } = await import("@codemirror/view");
+  const view = EditorView.findFromDOM(
+    container.querySelector(".cm-editor") as HTMLElement,
+  );
+  await act(async () => {
+    view?.dispatch({ changes: { from: 0, insert: "改" } });
+  });
+  await waitFor(() => expect(screen.getByText("未保存")).toBeTruthy());
+  return { hub, ws, container };
+}
+const notice = () => screen.queryByText(/磁盘上的文件已被改动/);
+
+test("编辑中收到变更，但磁盘内容没变（别的文件动了）：不提示", async () => {
+  const { hub, ws } = await dirtyEditor();
+  const reads = () => world.calls.filter((c) => c === `text local ${PATH}`);
+  const before = reads().length;
+  await changed(ws, 2);
+  // 核对过磁盘（读了一次），结论是没变
+  await waitFor(() => expect(reads().length).toBeGreaterThan(before));
+  await act(async () => {});
+  expect(notice()).toBeNull();
+  hub.release("s1");
+});
+
+test("编辑中磁盘内容真的变了：提示；还原后提示消失，编辑器里是磁盘现在的内容", async () => {
+  const { hub, ws, container } = await dirtyEditor();
+  world.put("local", PATH, "# 标题\n\n别处改的正文\n");
+  await changed(ws, 2);
+  await waitFor(() => expect(notice()).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "还原" }));
+  await waitFor(() => expect(notice()).toBeNull());
+  // 不是回到开始编辑时的旧版，也不是留着我敲的那个字
+  await waitFor(() =>
+    expect(container.querySelector(".cm-content")?.textContent).toContain(
+      "别处改的正文",
+    ),
+  );
+  expect(container.querySelector(".cm-content")?.textContent).not.toContain(
+    "改# 标题",
+  );
+  hub.release("s1");
+});
+
+test("磁盘内容改过又改回原样：提示随之消失（以基线为准，不是以「改过」这件事为准）", async () => {
+  const { hub, ws } = await dirtyEditor();
+  const original = "# 标题\n\n正文\n";
+  world.put("local", PATH, "# 标题\n\n别处改的正文\n");
+  await changed(ws, 2);
+  await waitFor(() => expect(notice()).toBeTruthy());
+  world.put("local", PATH, original);
+  await changed(ws, 3);
+  await waitFor(() => expect(notice()).toBeNull());
+  hub.release("s1");
+});
+
+test("恢复上次的草稿时，磁盘自那以后变过：打开就提示", async () => {
+  stashFileDraft("local", PATH, "# 标题\n\n我没存的改动\n", {
+    mtimeMs: 500,
+    sha256: "e".repeat(64),
+  });
+  const { hub } = probeApi();
+  const tab = { id: "t10", type: "preview", host: "server", path: PATH } as Tab;
+  const pane = {
+    pid: "p1",
+    tabs: [],
+    active: "",
+    host: "server",
+  } as unknown as Pane;
+  render(
+    wrap(
+      hub,
+      <PreviewTab
+        tab={tab}
+        pane={pane}
+        sessionId="s1"
+        active
+        patchTab={() => {}}
+        patchAfx={() => {}}
+        close={() => {}}
+      />,
+    ),
+  );
+  await waitFor(() => expect(notice()).toBeTruthy());
+  hub.release("s1");
 });

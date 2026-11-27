@@ -233,3 +233,107 @@ test("输入框发送成功：对话流回到底部；发送失败不动", () =>
   expect(el.scrollTop).toBe(2000);
   expect(screen.queryByRole("button", { name: "回到底部" })).toBeNull();
 });
+
+// ---- 滚动位置记忆：窗格被重挂载后回到离开时的位置 ----
+
+function MemoProbe({
+  memo,
+  settled,
+}: {
+  memo: { top: number | null; save(top: number | null): void };
+  settled: boolean;
+}) {
+  const { ref, onScroll, away, restoring } = useStickyScroll(
+    "s",
+    undefined,
+    0,
+    { ...memo, settled },
+  );
+  return (
+    <>
+      <div
+        data-probe
+        ref={ref}
+        onScroll={onScroll}
+        data-restoring={restoring || undefined}
+      >
+        <div data-msg />
+      </div>
+      {away && <span>离开底部</span>}
+    </>
+  );
+}
+
+const restoring = () => probe().hasAttribute("data-restoring");
+
+test("有记录：载完之前不动、不贴底、藏着；载完后放回记下的位置", () => {
+  const saved: (number | null)[] = [];
+  const memo = { top: 300, save: (t: number | null) => saved.push(t) };
+  const { rerender } = render(<MemoProbe memo={memo} settled={false} />);
+  const el = probe();
+  const m = { scrollHeight: 1000, clientHeight: 400, scrollTop: 0 };
+  sizeScroll(el, m);
+  expect(restoring()).toBe(true);
+  expect(el.scrollTop).toBe(0);
+
+  rerender(<MemoProbe memo={memo} settled />);
+  expect(el.scrollTop).toBe(300);
+  expect(restoring()).toBe(false);
+  expect(screen.getByText("离开底部")).toBeTruthy();
+
+  // 之后的滚动照常记
+  fireEvent.scroll(el);
+  expect(saved).toEqual([300]);
+});
+
+test("还原之前的滚动事件（位置是 0）不覆盖上次记下的位置", () => {
+  const saved: (number | null)[] = [];
+  const memo = { top: 300, save: (t: number | null) => saved.push(t) };
+  render(<MemoProbe memo={memo} settled={false} />);
+  const el = probe();
+  sizeScroll(el, { scrollHeight: 1000, clientHeight: 400, scrollTop: 0 });
+  fireEvent.scroll(el);
+  expect(saved).toEqual([]);
+});
+
+test("内容比上次短、放不下记下的位置：回到底部，不再标「离开底部」", () => {
+  const memo = { top: 300, save: () => {} };
+  const { rerender } = render(<MemoProbe memo={memo} settled={false} />);
+  const el = probe();
+  sizeScroll(el, { scrollHeight: 500, clientHeight: 400, scrollTop: 0 });
+  rerender(<MemoProbe memo={memo} settled />);
+  expect(el.scrollTop).toBe(500);
+  expect(restoring()).toBe(false);
+  expect(screen.queryByText("离开底部")).toBeNull();
+});
+
+test("一直等不到载完（连接没起来）：3 秒后放弃，回到底部、不再藏着", () => {
+  vi.useFakeTimers();
+  try {
+    const memo = { top: 300, save: () => {} };
+    render(<MemoProbe memo={memo} settled={false} />);
+    const el = probe();
+    sizeScroll(el, { scrollHeight: 1000, clientHeight: 400, scrollTop: 0 });
+    expect(restoring()).toBe(true);
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(restoring()).toBe(false);
+    expect(el.scrollTop).toBe(1000);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("没有要还原的位置：离开底部时记下位置，回到底部记 null", () => {
+  const saved: (number | null)[] = [];
+  const memo = { top: null, save: (t: number | null) => saved.push(t) };
+  render(<MemoProbe memo={memo} settled />);
+  const el = probe();
+  const m = { scrollHeight: 1000, clientHeight: 400, scrollTop: 120 };
+  sizeScroll(el, m);
+  fireEvent.scroll(el);
+  el.scrollTop = 600;
+  fireEvent.scroll(el);
+  expect(saved).toEqual([120, null]);
+});

@@ -38,7 +38,11 @@ export interface LibraryApi {
   patchWorkspace(id: string, patch: WorkspacePatch): Promise<Workspace>;
   reorderWorkspaces(ids: string[]): Promise<void>;
   deleteWorkspace(id: string): Promise<void>;
-  createGroup(input: { name: string; tone?: number }): Promise<WorkspaceGroup>;
+  createGroup(input: {
+    name: string;
+    environmentId: string;
+    tone?: number;
+  }): Promise<WorkspaceGroup>;
   patchGroup(id: string, patch: GroupPatch): Promise<WorkspaceGroup>;
   deleteGroup(id: string): Promise<void>;
   /** 打开会话推送流；返回的句柄用于上报「我在看」与关闭 */
@@ -91,6 +95,7 @@ export interface LibraryStore {
   deleteWorkspace(id: string): Promise<boolean>;
   createGroup(input: {
     name: string;
+    environmentId: string;
     tone?: number;
   }): Promise<WorkspaceGroup | null>;
   patchGroup(id: string, patch: GroupPatch): Promise<WorkspaceGroup | null>;

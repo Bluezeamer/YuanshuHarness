@@ -1,11 +1,12 @@
-// 对话标签的右侧状态：目标 / 计划 / 团队 / 工作流 / 子代理 / 后台任务 / 已加载能力，有内容才出现，没有就不占位。
+// 对话标签的右侧状态：目标 / 计划 / 团队 / 工作流 / 子代理 / 后台任务 / 技能与 MCP，有内容才出现，没有就不占位。
 // 对话窗格够宽时常驻（各块依次排开）；窄时收成一列竖排的文字标签，鼠标移到标签上向左展开那一块，
 // 展开的整块区域（标签列 + 卡片）都算「在里面」，鼠标要完全离开才收起（X08）。
 // 只读执行面，不是配置入口。子代理树只放模型自己派发的；团队成员与工作流的 agent 各有自己的块。
 
 import { type ReactNode, useState } from "react";
-import type { JobSnapshot } from "../../../api";
-import { Dot, IconButton } from "../../../ui";
+import { continueJob, type JobSnapshot, stopJob } from "../../../api";
+import { loadToken } from "../../../api/http";
+import { Dot, IconButton, toast } from "../../../ui";
 import type { TabAfx } from "../../workspace/model/types";
 import {
   useFlows,
@@ -15,6 +16,7 @@ import {
 } from "../exec/useFlows";
 import type { ChatSession } from "../hooks";
 import { CapsBody, GoalBody, PlanBody } from "./Blocks";
+import { shownCaps } from "./caps";
 import { JobsBody } from "./JobsBody";
 import { visibleJobs } from "./jobs";
 import { SubToggle, SubTree, type SubUi } from "./SubTree";
@@ -65,6 +67,7 @@ export function StatusPanel({
   onOpenJob,
   onOpenFile,
   onOpenTeamDiff,
+  empty,
 }: {
   sessionId: string;
   session: ChatSession;
@@ -79,6 +82,8 @@ export function StatusPanel({
   onOpenFile(path: string): void;
   /** 打开团队建队以来某文件的对比标签 */
   onOpenTeamDiff(path: string): void;
+  /** 一块都没有时显示什么；不给就不占位（桌面右栏）。手机的状态抽屉要给，否则是一张空白 */
+  empty?: ReactNode;
 }) {
   const { state, actions } = session;
   const flows = useFlows(sessionId, state.flowsRev);
@@ -103,6 +108,16 @@ export function StatusPanel({
   // 后台任务：只列在跑的，每秒走一次表（已用时）；结束由 jobs.updated 触发重取后消失
   const shownJobs = visibleJobs(jobs.data ?? []);
   const jobNow = useNow(shownJobs.length > 0, 1000);
+  // 子代理行上的停止 / 继续；做完立即重取清单（状态变化服务端也会推 flows.updated）
+  const subAction = async (
+    call: typeof stopJob,
+    failure: string,
+    jobId: string,
+  ) => {
+    const r = await call(loadToken(), jobId);
+    if (!r.ok) toast(failure, { tone: "danger" });
+    flows.reload();
+  };
   const ui: SubUi = {
     all: afx?.subAll === true,
     setAll: (all) => patchAfx({ subAll: all ? true : undefined }),
@@ -112,6 +127,13 @@ export function StatusPanel({
     markSeen: (id) => patchAfx({ subSeen: toggled(afx?.subSeen, id) }),
     now,
     onOpen: onOpenExecution,
+    onStop: (jobId) => void subAction(stopJob, "停止没有成功，请重试", jobId),
+    onContinue: (jobId) =>
+      void subAction(
+        continueJob,
+        "继续没有成功：它可能已在运行，或同时运行的子代理已到上限",
+        jobId,
+      ),
   };
 
   const items: Item[] = [];
@@ -189,15 +211,15 @@ export function StatusPanel({
         />
       ),
     });
-  const ctx = context.data;
-  if (ctx && ctx.skills.length + ctx.mcp.length > 0)
+  const caps = context.data && shownCaps(context.data);
+  if (caps && caps.skills.length + caps.mcp.length > 0)
     items.push({
       key: "cap",
-      title: "已加载能力",
+      title: "技能与 MCP",
       live: false,
-      body: <CapsBody ctx={ctx} />,
+      body: <CapsBody {...caps} />,
     });
-  if (items.length === 0) return null;
+  if (items.length === 0) return empty ?? null;
 
   const label = "目标、计划、团队、工作流、子代理、后台任务与能力";
   if (width >= WIDE_AT)

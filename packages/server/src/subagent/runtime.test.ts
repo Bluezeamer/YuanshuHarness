@@ -639,6 +639,49 @@ describe("联系、后台与停止", () => {
     expect(w.subagents.get(childId)?.state).toBe("interrupted");
   });
 
+  test("用户在右栏点继续：被停止的子代理收到「继续」的话重新跑，交付后任务回到完成", async () => {
+    const w = setup();
+    stub.mode.delayMs = 3000;
+    const { e } = await root(w);
+    const { childId, done } = await spawnChild(w, e.id, { task: "T" });
+    await w.pool.get(childId)?.stop();
+    await done;
+    const job = w.jobs.byRef(childId);
+    expect(w.subagents.get(childId)?.state).toBe("interrupted");
+
+    stub.mode.delayMs = 0;
+    await w.rt.resume(job?.id as string);
+    expect(w.subagents.get(childId)?.state).toBe("running");
+    expect(w.jobs.get(job?.id as string)?.state).toBe("running");
+    await waitFor(
+      () => w.subagents.get(childId)?.state === "done",
+      "继续之后交付",
+      10_000,
+    );
+    expect(w.subagents.get(childId)?.result).toBe(SECRET);
+    expect(JSON.stringify(childRequests().at(-1)?.body)).toContain(
+      "Continue the task you were working on",
+    );
+  });
+
+  test("继续被拒：任务不存在、不是子代理、已经在跑", async () => {
+    const w = setup();
+    stub.mode.delayMs = 3000;
+    const { e } = await root(w);
+    await expect(w.rt.resume("nope")).rejects.toThrow(/There is no job/);
+    const cmd = w.jobs.register(e.id, {
+      kind: "command",
+      name: "bash",
+      label: "dev",
+    });
+    await expect(w.rt.resume(cmd.id)).rejects.toThrow(/not a subagent/);
+    const { childId } = await spawnChild(w, e.id, { task: "T" });
+    await expect(
+      w.rt.resume(w.jobs.byRef(childId)?.id as string),
+    ).rejects.toThrow(/already running/);
+    await w.pool.get(childId)?.stop();
+  });
+
   test("用户停止根 agent，不停它派发的任务", async () => {
     const w = setup();
     stub.mode.delayMs = 600;

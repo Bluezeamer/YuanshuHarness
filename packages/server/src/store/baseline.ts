@@ -313,6 +313,7 @@ CREATE TABLE workspace_variables (
 CREATE TABLE workspace_groups (
          id TEXT PRIMARY KEY,
          name TEXT NOT NULL,
+         environment_id TEXT NOT NULL DEFAULT 'local',
          tone INTEGER NOT NULL DEFAULT 0,
          collapsed INTEGER NOT NULL DEFAULT 0,
          sort_order INTEGER NOT NULL DEFAULT 0

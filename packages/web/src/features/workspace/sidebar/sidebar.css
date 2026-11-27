@@ -75,6 +75,35 @@
     margin: 8px 0;
   }
 
+  /* ---------- 主机（两台以上才有头） ---------- */
+  .rl-hblock + .rl-hblock {
+    margin-top: 24px;
+  }
+
+  /* 主机头是一行淡淡的小标题，下面一道细线，和分组头（深一档、带色块）分开层级 */
+  .rl-hhead {
+    position: relative;
+    margin-bottom: 4px;
+  }
+
+  .rl-hhead .t-group {
+    color: var(--fg-3);
+  }
+
+  .rl-hhead::after {
+    content: "";
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 0;
+    height: 1px;
+    background: var(--line);
+  }
+
+  .rl-hicon {
+    color: var(--icon);
+  }
+
   /* ---------- 分组 ---------- */
   .rl-group + .rl-group {
     margin-top: 12px;
@@ -150,7 +179,8 @@
     transition: transform var(--dur-fast) var(--ease);
   }
 
-  .rl-ghead[data-open] .rl-gchev {
+  .rl-ghead[data-open] .rl-gchev,
+  .rl-hhead[data-open] .rl-gchev {
     transform: rotate(90deg);
   }
 

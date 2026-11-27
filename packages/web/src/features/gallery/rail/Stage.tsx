@@ -83,7 +83,7 @@ export function Stage({
       )}
       {demo === "drag-ws" && (
         <div className="rl-ghost t-entry" data-ws aria-hidden="true">
-          gpu-box
+          local27b-test
         </div>
       )}
     </div>

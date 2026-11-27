@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { isMac, type KeyLike, matchShortcut } from "./shortcuts";
+import { isMac } from "../../ui/platform";
+import { type KeyLike, matchShortcut } from "./shortcuts";
 
 const MAC = "MacIntel";
 const LIN = "Linux x86_64";
@@ -26,7 +27,7 @@ test("平台判定：Mac 用 ⌘，其余用 Ctrl", () => {
   expect(matchShortcut(ev("k", { metaKey: true }), LIN, false)).toBeNull();
 });
 
-test("键位表：⌘K ⌘E ⌘⇧O ⌘N ⌘⇧N ⌘\\ ⌘1…6", () => {
+test("键位表：⌘K ⌘E ⌘⇧O ⌘N ⌘⇧N ⌘\\（数字键不再切窗口，那是布局的 Alt+1…6）", () => {
   const m = (key: string, shiftKey = false) =>
     matchShortcut(ev(key, { ctrlKey: true, shiftKey }), LIN, false);
   expect(m("k")).toEqual({ kind: "palette" });
@@ -35,17 +36,14 @@ test("键位表：⌘K ⌘E ⌘⇧O ⌘N ⌘⇧N ⌘\\ ⌘1…6", () => {
   expect(m("n")).toEqual({ kind: "newSession" });
   expect(m("N", true)).toEqual({ kind: "newWindow" });
   expect(m("\\")).toEqual({ kind: "toggleRail" });
-  expect(m("1")).toEqual({ kind: "window", index: 0 });
-  expect(m("6")).toEqual({ kind: "window", index: 5 });
+  expect(m("1")).toBeNull();
+  expect(m("6")).toBeNull();
 });
 
-test("不在表里的组合都不匹配：无修饰、7/0、Shift+数字、⌘Shift+K、Alt 参与、⌘Shift+\\", () => {
+test("不在表里的组合都不匹配：无修饰、⌘Shift+K、Alt 参与、⌘Shift+\\", () => {
   const c = (key: string, over: Partial<KeyLike> = {}) =>
     matchShortcut(ev(key, { ctrlKey: true, ...over }), LIN, false);
   expect(matchShortcut(ev("k"), LIN, false)).toBeNull();
-  expect(c("7")).toBeNull();
-  expect(c("0")).toBeNull();
-  expect(c("1", { shiftKey: true })).toBeNull();
   expect(c("k", { shiftKey: true })).toBeNull();
   expect(c("e", { shiftKey: true })).toBeNull();
   expect(c("k", { altKey: true })).toBeNull();

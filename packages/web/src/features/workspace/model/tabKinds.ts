@@ -22,6 +22,11 @@ export interface TabKind {
   creatable: boolean;
   /** Ctrl+滚轮能缩放内容（内容族字号、预览里的图片、终端字号）；别的类型自己有缩放，或没有可缩放的内容 */
   zoom?: true;
+  /**
+   * 切走只藏起来、不卸载（去过一次就一直挂着）：状态在组件里、存不出来的类型用它——画布（视口、没存的编辑）、
+   * 应用（iframe 里页面的状态）。别的类型切走就卸载，要保留的状态各自存（layout.md §3）。
+   */
+  keepAlive?: true;
 }
 
 export const TAB_KINDS = {
@@ -62,9 +67,21 @@ export const TAB_KINDS = {
     creatable: false,
     zoom: true,
   },
-  canvas: { label: "画布", host: "data", sid: false, creatable: true },
+  canvas: {
+    label: "画布",
+    host: "data",
+    sid: false,
+    creatable: true,
+    keepAlive: true,
+  },
   // 从「应用」页打开：没有哪个应用可选时，「+」里建出来的空标签没有意义
-  app: { label: "应用", host: "none", sid: false, creatable: false },
+  app: {
+    label: "应用",
+    host: "none",
+    sid: false,
+    creatable: false,
+    keepAlive: true,
+  },
 } as const satisfies Record<string, TabKind>;
 
 export type TabType = keyof typeof TAB_KINDS;
@@ -76,6 +93,9 @@ export const isTabType = (v: unknown): v is TabType =>
 
 /** Ctrl+滚轮能缩放内容字号的类型 */
 export const isZoomable = (t: TabType): boolean => "zoom" in TAB_KINDS[t];
+
+/** 切走不卸载的类型（见 TabKind.keepAlive） */
+export const isKeepAlive = (t: TabType): boolean => "keepAlive" in TAB_KINDS[t];
 
 /** 标签带 `host` 字段（data 与 pane 两档） */
 export const hasHost = (t: TabType): boolean => TAB_KINDS[t].host !== "none";

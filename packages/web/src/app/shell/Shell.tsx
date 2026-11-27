@@ -165,8 +165,7 @@ function ShellBody({ hosts }: { hosts: ReturnType<typeof useShellHosts> }) {
       else if (a.kind === "newWindow") sources.act.newWindow();
       else if (a.kind === "newSession") newSessionNow();
       else if (a.kind === "toggleRail") setRailPref(!railMin);
-      else if (a.kind === "settings") openSettings();
-      else layout.switchWindow(a.index);
+      else openSettings();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -180,7 +179,7 @@ function ShellBody({ hosts }: { hosts: ReturnType<typeof useShellHosts> }) {
           collapsed={railMin}
           onCollapsedChange={setRailPref}
         />
-        <WorkspacePage />
+        <WorkspacePage keys={!modal} />
         {inSettings && (
           <div className="sh-settings" role="presentation">
             <SettingsLayout

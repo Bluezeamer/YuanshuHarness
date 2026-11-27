@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { subscribeFontSize } from "../../../../app/fontSize";
 import { InlineNotice } from "../../../../ui";
 import { useHostName, useLayoutState } from "../../layoutContext";
+import { useTabFocus } from "../tabFocus";
 import { useTabZoomScale } from "../tabZoom";
 import { TerminalLink } from "./link";
 import { StatePanel } from "./StatePanel";
@@ -83,6 +84,12 @@ export function TerminalTab({
   const zoom = useTabZoomScale();
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
+
+  // 窗格被键盘聚焦：光标直接落在终端里
+  useTabFocus(() => {
+    termRef.current?.focus();
+    return termRef.current !== null;
+  });
 
   // 比例变了：同步字号并重新 fit（终端还没建好时，建的时候会读到当前比例）
   useEffect(() => {

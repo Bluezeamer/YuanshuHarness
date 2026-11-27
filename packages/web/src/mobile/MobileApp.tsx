@@ -109,7 +109,7 @@ function Pages({
       <div className="m-app">
         {/* 列表一直挂着：从对话返回时滚动位置还在 */}
         <div className="m-layer" hidden={route.name !== "list"}>
-          <ListPage />
+          <ListPage hosts={hosts} />
         </div>
         {route.name === "chat" && (
           <div className="m-layer" key={route.sid}>

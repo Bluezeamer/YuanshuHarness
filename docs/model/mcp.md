@@ -70,7 +70,7 @@ Verified: 2026-11-21（连接配置文件化 [`ys-home.md`](ys-home.md) §5 已�
 - 一个会话生效的服务 = **全局**（`global` 为真的）∪ 会话配置 `capabilities` 里的 `mcp:<名>` ∪ 所在工作区的勾选（`mcp/runtime.ts` 的 `resolveMcp`，顺序即此），去掉已禁用的，库里已不存在的跳过并记审计。**全局默认关**：详情页「对所有会话生效」开关改它（`PATCH /api/v1/mcp/:name {global}`，进草稿、点保存才落）；没标全局的，在工作区弹窗「技能与 MCP」里勾给工作区（`GET/PUT /api/v1/workspaces/:id/capabilities`）。全局与工作区是同一套逻辑上的两层，与传输方式无关：stdio 由我们在主机上起进程，http 由别人起好、我们只连。只按主目录（逻辑 local，即会话的第一个目录）装载；stdio 进程起在该目录所在的主机（本机，或经 SSH 在远程主机上），http 型由 Server 直连，见 [`plugin.md`](plugin.md) §6、[`workspace.md`](workspace.md) §3。
 - pi 在 `session_start` 读一次配置（含已解出的密码库值与 `${VAR}`）。登记内容**每次现取**（`McpSetup.servers` / `config` 是函数）。**会话开着时登记、勾选或变量变了**：右栏与 `/mcp` 显示「待加载」（pi 没读走过这一项）；下一条消息发出前（会话空闲时）`SessionPool.syncMcp` 比较 `config()` 与 pi 上次读走的指纹（`McpSetup.loaded`，`mcp/pi-config.ts` 的 `configSig`），不同就 `session.reload()` 重连——**不写重建标记，前缀不动**；MCP 扩展排在送达扩展之前，pi 第一次运行会等直连的服务连上，所以新增工具在**同一条消息**里就能被状态比较发现，用尾部通知（走 `call_tool`）告诉模型。指纹没变不重连，不会每条消息都重启进程。手动 `/reload` 仍是完整重建（缓存失效）。`runtime.forget` 只关我们自己的检测连接。
 - direct 暴露下 pi 不在系统提示里写 `mcp_servers` 段（那段只列 codemode / deferred 的服务），所以连不上、没注册成的服务模型感知不到，不需要提示；已注册后才断的，调用时的报错里带原因。
-- 右栏「已加载能力」与 `/mcp` 弹窗读同一份 `GET /api/v1/sessions/:id/context` 的 `mcp`：会话在内存里就以它**自己的连接状态**为准（`ready` / `connecting` / `pending` / `failed` / `disabled`，加原因、运行位置、全局与否、实际注册的工具数，见 §12），不在内存里就看 Server 最近一次检测。工具数排除 `hidden`。
+- 右栏「技能与 MCP」（只列连接失败的）与 `/mcp` 弹窗读同一份 `GET /api/v1/sessions/:id/context` 的 `mcp`：会话在内存里就以它**自己的连接状态**为准（`ready` / `connecting` / `pending` / `failed` / `disabled`，加原因、运行位置、全局与否、实际注册的工具数，见 §12），不在内存里就看 Server 最近一次检测。工具数排除 `hidden`。
 
 ## 10. 已知限制
 

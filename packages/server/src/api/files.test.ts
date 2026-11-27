@@ -520,6 +520,14 @@ describe.each([
       const stale = await put(w("e.txt"), "mine", { expect_mtime: "1" });
       expect(stale.statusCode).toBe(409);
       expect(stale.json().error).toBe("conflict");
+
+      // 内容没变、只有 mtime 不同（touch、同内容重写）：带着 sha256 就不算冲突。
+      const cur = await get("content", { path: w("e.txt") });
+      const same = await put(w("e.txt"), "mine", {
+        expect_sha256: String(cur.headers["x-file-sha256"]),
+        expect_mtime: "1",
+      });
+      expect(same.statusCode).toBe(200);
     });
 
     test("编辑保存：新建文件不需要基线；覆盖保留原权限位；超大文件只比 mtime", async () => {

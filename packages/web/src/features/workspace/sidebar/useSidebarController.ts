@@ -38,12 +38,13 @@ import type {
   WsDropTarget,
 } from "./controller";
 import { RUNNING_ERROR } from "./dialogs";
+import { readClosedHosts, writeClosedHosts } from "./hostPrefs";
 import {
   aggregate,
   filterWorkspaces,
   flatOrder,
+  hostsOf,
   type Sess,
-  sectionsOf,
   toWorkspace,
   type Ws,
 } from "./model";
@@ -99,6 +100,8 @@ export function useSidebarController(a: SidebarActions): SidebarController {
     () => new Set(current.id ? [current.id] : []),
   );
   const [archivedOpen, setArchivedOpen] = useState<Set<string>>(new Set());
+  const [moreOpen, setMoreOpen] = useState<Set<string>>(new Set());
+  const [hostClosed, setHostClosed] = useState(readClosedHosts);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -113,6 +116,7 @@ export function useSidebarController(a: SidebarActions): SidebarController {
   // 工作区拖拽只在左轨内部，不进全局拖拽单例（那是给窗格落点用的）
   const [wsDrag, setWsDrag] = useState<{
     id: string;
+    host: string;
     over: WsDropTarget | null;
   } | null>(null);
 
@@ -148,7 +152,13 @@ export function useSidebarController(a: SidebarActions): SidebarController {
   );
   const liveModels = wsModels.filter((w) => !archivedIds.has(w.id));
   const groupModels = useMemo(
-    () => groups.map((g) => ({ id: g.id, name: g.name, tone: g.tone })),
+    () =>
+      groups.map((g) => ({
+        id: g.id,
+        name: g.name,
+        tone: g.tone,
+        host: g.environmentId,
+      })),
     [groups],
   );
   const groupClosed = useMemo(
@@ -156,8 +166,10 @@ export function useSidebarController(a: SidebarActions): SidebarController {
     [groups],
   );
   const { list, shown } = filterWorkspaces(liveModels, query);
-  const sections = sectionsOf(list, groupModels);
-  const order = sections.flatMap((s) => s.list.map((w) => w.id));
+  const hosts = hostsOf(list, groupModels, a.hostLabel);
+  const order = hosts.flatMap((h) =>
+    h.sections.flatMap((s) => s.list.map((w) => w.id)),
+  );
 
   const viewing = useMemo(() => new Set(viewingSids(doc.windows)), [doc]);
   const currentSession = useMemo(() => focusedSid(doc.windows), [doc]);
@@ -411,7 +423,10 @@ export function useSidebarController(a: SidebarActions): SidebarController {
     void Promise.all(ids.map((id) => library.patchWorkspace(id, { groupId })));
   };
 
+  // 新分组属于这些工作区所在的主机（菜单只在它们同一台主机时给「新建分组」）
   const newGroup = (ids: readonly string[]) => {
+    const host = wsModels.find((w) => w.id === ids[0])?.host;
+    if (host === undefined) return;
     setNameDialog({
       title: "新建分组",
       label: "分组名称",
@@ -420,7 +435,7 @@ export function useSidebarController(a: SidebarActions): SidebarController {
       maxLength: 24,
       onSubmit: (name) => {
         setNameDialog(null);
-        void library.createGroup({ name }).then((g) => {
+        void library.createGroup({ name, environmentId: host }).then((g) => {
           if (g) joinGroup(ids, g.id);
         });
       },
@@ -454,9 +469,11 @@ export function useSidebarController(a: SidebarActions): SidebarController {
   };
 
   const dragWorkspace = (e: DragEvent, id: string) => {
+    const me = liveModels.find((w) => w.id === id);
+    if (!me) return;
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", "workspace");
-    setWsDrag({ id, over: null });
+    setWsDrag({ id, host: me.host, over: null });
   };
 
   const dragOver = (over: WsDropTarget | null) =>
@@ -466,14 +483,14 @@ export function useSidebarController(a: SidebarActions): SidebarController {
     });
 
   // 落在分组上（含组尾的落点）= 放进该组并排到最后；落在另一个工作区上 = 插到它前面（跨组时顺带改成它的分组）。
-  // 服务端的顺序是全局一份，所以重排时给出整份显示顺序
+  // 只能在自己那台主机里挪；服务端的顺序是全局一份，所以重排时给出整份显示顺序
   const dropWorkspace = (t: WsDropTarget) => {
     const id = wsDrag?.id;
     setWsDrag(null);
     const me = liveModels.find((w) => w.id === id);
-    if (!id || !me) return;
-    const shown = sectionsOf(liveModels, groupModels).flatMap((s) =>
-      s.list.map((w) => w.id),
+    if (!id || !me || me.host !== t.host) return;
+    const shown = hostsOf(liveModels, groupModels, a.hostLabel).flatMap((h) =>
+      h.sections.flatMap((s) => s.list.map((w) => w.id)),
     );
     const ids = shown.filter((x) => x !== id);
     if ("group" in t) {
@@ -500,7 +517,7 @@ export function useSidebarController(a: SidebarActions): SidebarController {
 
   return {
     workspaces: liveModels,
-    sections,
+    hosts,
     archivedWorkspaces: wsModels.filter((w) => archivedIds.has(w.id)),
     shown: (w) => shown.get(w.id) ?? w.sessions,
     aggOf: (w) => aggregate(w.sessions),
@@ -514,9 +531,17 @@ export function useSidebarController(a: SidebarActions): SidebarController {
     toggleOpen: (id) => setOpen((o) => flip(o, id)),
     archivedOpen,
     toggleArchived: (id) => setArchivedOpen((o) => flip(o, id)),
+    moreOpen,
+    toggleMore: (id) => setMoreOpen((o) => flip(o, id)),
     groupClosed,
     toggleGroup: (id) => {
       void library.patchGroup(id, { collapsed: !groupClosed.has(id) });
+    },
+    hostClosed,
+    toggleHost: (id) => {
+      const next = flip(hostClosed, id);
+      setHostClosed(next);
+      writeClosedHosts(next);
     },
     selection,
     clearSelection: () => setSelection(null),
@@ -537,7 +562,11 @@ export function useSidebarController(a: SidebarActions): SidebarController {
     doConfirm,
     closeConfirm,
     drag: wsDrag
-      ? { workspace: wsDrag.id, ...(wsDrag.over ? { over: wsDrag.over } : {}) }
+      ? {
+          workspace: wsDrag.id,
+          host: wsDrag.host,
+          ...(wsDrag.over ? { over: wsDrag.over } : {}),
+        }
       : dragging?.kind === "session"
         ? { session: dragging.sid }
         : undefined,

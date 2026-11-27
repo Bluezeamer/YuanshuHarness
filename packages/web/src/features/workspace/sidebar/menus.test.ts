@@ -5,8 +5,12 @@ import type { Sess, Ws } from "./model";
 
 const sess = (id: string, archived = false): Sess =>
   ({ id, title: id, archived }) as unknown as Sess;
-const ws = (id: string, sessions: Sess[], group: string | null = null): Ws =>
-  ({ id, name: id, path: `/w/${id}`, group, sessions }) as Ws;
+const ws = (
+  id: string,
+  sessions: Sess[],
+  group: string | null = null,
+  host = "local",
+): Ws => ({ id, name: id, path: `/w/${id}`, host, group, sessions }) as Ws;
 
 const s1 = sess("s1");
 const s2 = sess("s2");
@@ -15,6 +19,8 @@ const w1 = ws("w1", [s1, s2, s3]);
 const w2 = ws("w2", [], "g1");
 const w3 = ws("w3", []);
 const wArch = ws("wa", []);
+// 主目录在另一台主机上的工作区
+const wRemote = ws("wr", [], null, "dev1");
 
 function ctl(selection: SidebarController["selection"]) {
   const calls = {
@@ -30,11 +36,12 @@ function ctl(selection: SidebarController["selection"]) {
   };
   const c = {
     selection,
-    workspaces: [w1, w2, w3],
+    workspaces: [w1, w2, w3, wRemote],
     archivedWorkspaces: [wArch],
     groups: [
-      { id: "g1", name: "主线" },
-      { id: "g2", name: "杂项" },
+      { id: "g1", name: "主线", host: "local" },
+      { id: "g2", name: "杂项", host: "local" },
+      { id: "g3", name: "远端组", host: "dev1" },
     ],
     ...calls,
   } as unknown as SidebarController;
@@ -129,6 +136,27 @@ test("工作区：右键选中的行：批量菜单——分组（已全在那�
   expect(calls.archiveWorkspaces).toHaveBeenLastCalledWith(["wa"], false);
   find(items, "remove")?.onSelect?.();
   expect(calls.askRemoveWorkspaces).toHaveBeenCalledWith(["w2", "w3", "wa"]);
+});
+
+test("分组按主机分：菜单只列工作区自己那台主机上的分组；选中的跨主机时不给移入 / 新建，只留移出", () => {
+  const single = (w: Ws) => workspaceItems(w, ctl(null).c, false);
+  const ids = (items: ReturnType<typeof single>) =>
+    items.filter((i) => /^join-/.test(i.id)).map((i) => i.id);
+  expect(ids(single(w3))).toEqual(["join-g1", "join-g2"]);
+  expect(ids(single(wRemote))).toEqual(["join-g3"]);
+
+  const mixed = workspaceItems(
+    w2,
+    ctl({ kind: "workspace", ids: ["w2", "wr"] }).c,
+    false,
+  );
+  expect(mixed.map((i) => i.id)).toEqual(["ungroup", "archive", "remove"]);
+  const remote = workspaceItems(
+    wRemote,
+    ctl({ kind: "workspace", ids: ["wr", "wr"] }).c,
+    false,
+  );
+  expect(ids(remote)).toEqual(["join-g3"]);
 });
 
 test("工作区：选的都没有分组时没有「移出分组」；都在某个组里时那个组的「移入」禁用", () => {

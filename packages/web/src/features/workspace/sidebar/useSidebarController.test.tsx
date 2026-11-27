@@ -105,8 +105,22 @@ const sess = (
     ...over,
   }) as LibrarySession;
 
-const GROUP = { id: "g1", name: "主线", tone: 1, collapsed: false, order: 0 };
-const GROUP2 = { id: "g2", name: "实验", tone: 2, collapsed: true, order: 1 };
+const GROUP = {
+  id: "g1",
+  name: "主线",
+  environmentId: "local",
+  tone: 1,
+  collapsed: false,
+  order: 0,
+};
+const GROUP2 = {
+  id: "g2",
+  name: "实验",
+  environmentId: "local",
+  tone: 2,
+  collapsed: true,
+  order: 1,
+};
 
 function initialState(): LibraryState {
   return {
@@ -238,7 +252,9 @@ test("库数据映射成模型：分组分区、已归档工作区单列、会�
   await mount();
   expect(ctl.currentWorkspace).toBe("w1");
   expect(
-    ctl.sections.map((s) => [s.group?.id ?? null, s.list.map((w) => w.id)]),
+    ctl.hosts
+      .flatMap((h) => h.sections)
+      .map((s) => [s.group?.id ?? null, s.list.map((w) => w.id)]),
   ).toEqual([
     ["g1", ["w1"]],
     [null, ["w2"]],
@@ -294,9 +310,13 @@ test("搜索只留命中的工作区与会话；分组折叠来自服务端，to
   });
 
   act(() => ctl.setQuery("会话 s5"));
-  expect(ctl.sections.flatMap((s) => s.list.map((w) => w.id))).toEqual(["w2"]);
+  expect(
+    ctl.hosts.flatMap((h) =>
+      h.sections.flatMap((s) => s.list.map((w) => w.id)),
+    ),
+  ).toEqual(["w2"]);
   act(() => ctl.setQuery("没有这个"));
-  expect(ctl.sections).toEqual([]);
+  expect(ctl.hosts).toEqual([]);
 });
 
 test("单击当前工作区的会话：临时打开；双击：固定", async () => {
@@ -513,7 +533,10 @@ test("分组与归档：移入 / 移出分组、新建分组并加入、归档�
   act(() => ctl.newGroup(["w2"]));
   expect(ctl.nameDialog?.title).toBe("新建分组");
   await act(async () => ctl.nameDialog?.onSubmit("新组"));
-  expect(lib.raw.createGroup).toHaveBeenCalledWith({ name: "新组" });
+  expect(lib.raw.createGroup).toHaveBeenCalledWith({
+    name: "新组",
+    environmentId: "local",
+  });
   expect(lib.raw.patchWorkspace).toHaveBeenLastCalledWith("w2", {
     groupId: "g-new",
   });
@@ -602,32 +625,36 @@ const dragEvt = () => dt() as never;
 test("工作区拖进分组：改分组，已在该组不发请求；拖到「未分组」移出；dragEnd 取消后落下无效", async () => {
   const { lib } = await mount();
   act(() => ctl.dragWorkspace(dragEvt(), "w2"));
-  expect(ctl.drag).toEqual({ workspace: "w2" });
-  act(() => ctl.dragOver({ group: "g1" }));
-  expect(ctl.drag).toEqual({ workspace: "w2", over: { group: "g1" } });
-  act(() => ctl.dropWorkspace({ group: "g1" }));
+  expect(ctl.drag).toEqual({ workspace: "w2", host: "local" });
+  act(() => ctl.dragOver({ host: "local", group: "g1" }));
+  expect(ctl.drag).toEqual({
+    workspace: "w2",
+    host: "local",
+    over: { host: "local", group: "g1" },
+  });
+  act(() => ctl.dropWorkspace({ host: "local", group: "g1" }));
   expect(lib.raw.patchWorkspace).toHaveBeenCalledWith("w2", { groupId: "g1" });
   expect(ctl.drag).toBeUndefined();
 
   lib.raw.patchWorkspace.mockClear();
   act(() => ctl.dragWorkspace(dragEvt(), "w1"));
-  act(() => ctl.dropWorkspace({ group: "g1" }));
+  act(() => ctl.dropWorkspace({ host: "local", group: "g1" }));
   expect(lib.raw.patchWorkspace).not.toHaveBeenCalled();
   act(() => ctl.dragWorkspace(dragEvt(), "w1"));
-  act(() => ctl.dropWorkspace({ group: null }));
+  act(() => ctl.dropWorkspace({ host: "local", group: null }));
   expect(lib.raw.patchWorkspace).toHaveBeenCalledWith("w1", { groupId: null });
 
   lib.raw.patchWorkspace.mockClear();
   act(() => ctl.dragWorkspace(dragEvt(), "w2"));
   act(() => ctl.dragEnd());
-  act(() => ctl.dropWorkspace({ group: "g1" }));
+  act(() => ctl.dropWorkspace({ host: "local", group: "g1" }));
   expect(lib.raw.patchWorkspace).not.toHaveBeenCalled();
 });
 
 test("工作区拖到另一个工作区前面：按整份显示顺序重排；跨组时顺带改成它的分组，同组不改", async () => {
   const { lib } = await mount();
   act(() => ctl.dragWorkspace(dragEvt(), "w2"));
-  act(() => ctl.dropWorkspace({ before: "w1" }));
+  act(() => ctl.dropWorkspace({ host: "local", before: "w1" }));
   expect(lib.raw.patchWorkspace).toHaveBeenCalledWith("w2", { groupId: "g1" });
   expect(lib.raw.reorderWorkspaces).toHaveBeenCalledWith(["w2", "w1"]);
 
@@ -641,14 +668,14 @@ test("工作区拖到另一个工作区前面：按整份显示顺序重排；�
     }),
   );
   act(() => ctl.dragWorkspace(dragEvt(), "w1"));
-  act(() => ctl.dropWorkspace({ before: "w2" }));
+  act(() => ctl.dropWorkspace({ host: "local", before: "w2" }));
   expect(lib.raw.patchWorkspace).not.toHaveBeenCalled();
   expect(lib.raw.reorderWorkspaces).toHaveBeenCalledWith(["w1", "w2"]);
 
   // 落在自己身上：什么也不做
   lib.raw.reorderWorkspaces.mockClear();
   act(() => ctl.dragWorkspace(dragEvt(), "w1"));
-  act(() => ctl.dropWorkspace({ before: "w1" }));
+  act(() => ctl.dropWorkspace({ host: "local", before: "w1" }));
   expect(lib.raw.reorderWorkspaces).not.toHaveBeenCalled();
 });
 
@@ -671,10 +698,10 @@ test("工作区头的拖放接线：可拖，拖起后别的头接受落点并�
 
   fireEvent.dragStart(heads()[1] as HTMLElement, dt());
   view.rerender(both());
-  expect(ctl.drag).toEqual({ workspace: "w2" });
+  expect(ctl.drag).toEqual({ workspace: "w2", host: "local" });
   fireEvent.dragOver(heads()[0] as HTMLElement, dt());
   view.rerender(both());
-  expect(ctl.drag?.over).toEqual({ before: "w1" });
+  expect(ctl.drag?.over).toEqual({ host: "local", before: "w1" });
   expect(view.container.querySelectorAll(".rl-dropline")).toHaveLength(1);
   fireEvent.drop(heads()[0] as HTMLElement, dt());
   expect(lib.raw.reorderWorkspaces).toHaveBeenCalledWith(["w2", "w1"]);
@@ -690,12 +717,13 @@ test("工作区头的拖放接线：可拖，拖起后别的头接受落点并�
 test("dragover 每几十毫秒就来一次：悬停在同一个落点上不重复渲染，换了落点才渲染", async () => {
   await mount();
   act(() => ctl.dragWorkspace(dragEvt(), "w2"));
-  act(() => ctl.dragOver({ group: "g1" }));
-  act(() => ctl.dragOver({ group: "g1" })); // React 对同值更新会多渲染一次再放弃，先让它稳定
+  act(() => ctl.dragOver({ host: "local", group: "g1" }));
+  act(() => ctl.dragOver({ host: "local", group: "g1" })); // React 对同值更新会多渲染一次再放弃，先让它稳定
   const before = renders;
-  for (let i = 0; i < 5; i++) act(() => ctl.dragOver({ group: "g1" }));
+  for (let i = 0; i < 5; i++)
+    act(() => ctl.dragOver({ host: "local", group: "g1" }));
   expect(renders).toBe(before);
-  act(() => ctl.dragOver({ before: "w1" }));
+  act(() => ctl.dragOver({ host: "local", before: "w1" }));
   expect(renders).toBe(before + 1);
 });
 
@@ -766,7 +794,7 @@ test("拖到组尾的落点：排到该组最后（组内最后一个之后）�
 
   lib.raw.reorderWorkspaces.mockClear();
   act(() => ctl.dragWorkspace(dragEvt(), "w2"));
-  act(() => ctl.dropWorkspace({ group: "g1" }));
+  act(() => ctl.dropWorkspace({ host: "local", group: "g1" }));
   expect(lib.raw.reorderWorkspaces).not.toHaveBeenCalled();
 });
 
@@ -885,4 +913,159 @@ test("shift 点：没有点过别的（没有起点）时，从当前打开的�
   act(() => ctl.pickSession("s1", click()));
   act(() => ctl.pickSession("s3", click({ shiftKey: true })));
   expect(ctl.selection).toEqual({ kind: "session", ids: ["s1", "s2", "s3"] });
+});
+
+// ── 主机：工作区属于主目录所在的主机，分组只在自己那台主机里 ──
+
+/** w4 的主目录在 dev1 上；g3 是 dev1 上的分组 */
+const W4 = ws("w4", {
+  directories: [
+    {
+      id: "d-w4",
+      name: "w4",
+      path: "/w/w4",
+      environmentId: "dev1",
+      role: "local",
+    },
+  ],
+});
+const G3 = {
+  ...GROUP,
+  id: "g3",
+  name: "远端组",
+  environmentId: "dev1",
+  order: 2,
+};
+const addRemote = (lib: ReturnType<typeof fakeLibrary>) =>
+  lib.set({
+    workspaces: [...initialState().workspaces, W4],
+    groups: [GROUP, GROUP2, G3],
+  });
+
+test("工作区按主目录所在的主机分块：主机按先出现的顺序，分组只在自己那台里", async () => {
+  const { lib } = await mount();
+  await act(async () => addRemote(lib));
+  expect(
+    ctl.hosts.map((h) => [
+      h.host,
+      h.sections.map((s) => [s.group?.id ?? null, s.list.map((w) => w.id)]),
+    ]),
+  ).toEqual([
+    [
+      "local",
+      [
+        ["g1", ["w1"]],
+        [null, ["w2"]],
+      ],
+    ],
+    ["dev1", [[null, ["w4"]]]],
+  ]);
+});
+
+test("工作区只能在自己那台主机里挪：落到别的主机的分组或工作区上什么都不发", async () => {
+  const { lib } = await mount();
+  await act(async () => addRemote(lib));
+  act(() => ctl.dragWorkspace(dragEvt(), "w2"));
+  expect(ctl.drag?.host).toBe("local");
+  act(() => ctl.dropWorkspace({ host: "dev1", group: "g3" }));
+  act(() => ctl.dragWorkspace(dragEvt(), "w2"));
+  act(() => ctl.dropWorkspace({ host: "dev1", before: "w4" }));
+  expect(lib.raw.patchWorkspace).not.toHaveBeenCalled();
+  expect(lib.raw.reorderWorkspaces).not.toHaveBeenCalled();
+
+  act(() => ctl.dragWorkspace(dragEvt(), "w2"));
+  act(() => ctl.dropWorkspace({ host: "local", group: "g1" }));
+  expect(lib.raw.patchWorkspace).toHaveBeenCalledWith("w2", { groupId: "g1" });
+});
+
+test("新建分组属于工作区所在的主机", async () => {
+  const { lib } = await mount();
+  await act(async () => addRemote(lib));
+  act(() => ctl.newGroup(["w4"]));
+  await act(async () => ctl.nameDialog?.onSubmit("远端新组"));
+  expect(lib.raw.createGroup).toHaveBeenCalledWith({
+    name: "远端新组",
+    environmentId: "dev1",
+  });
+});
+
+test("折起的主机记在浏览器里：toggleHost 取反并落盘，重新挂载后还在", async () => {
+  await mount();
+  expect(ctl.hostClosed.size).toBe(0);
+  act(() => ctl.toggleHost("dev1"));
+  expect(ctl.hostClosed.has("dev1")).toBe(true);
+  expect(JSON.parse(localStorage.getItem("ys.rail.hosts") ?? "null")).toEqual([
+    "dev1",
+  ]);
+
+  cleanup();
+  await mount();
+  expect(ctl.hostClosed.has("dev1")).toBe(true);
+  act(() => ctl.toggleHost("dev1"));
+  expect(ctl.hostClosed.has("dev1")).toBe(false);
+  expect(JSON.parse(localStorage.getItem("ys.rail.hosts") ?? "null")).toEqual(
+    [],
+  );
+});
+
+test("主机头：只有两台以上主机才画；点它折起这台主机下的工作区；别的主机上的落点拖着时不接受", async () => {
+  const { lib } = await mount();
+  const show = () => (
+    <Sidebar c={ctl} collapsed={false} onCollapsedChange={() => {}} />
+  );
+  const view = render(show());
+  expect(view.container.querySelector(".rl-hhead")).toBeNull();
+
+  await act(async () => addRemote(lib));
+  view.rerender(show());
+  const heads = () =>
+    Array.from(view.container.querySelectorAll<HTMLElement>(".rl-hhead"));
+  expect(heads().map((h) => h.textContent)).toEqual([
+    expect.stringContaining("local"),
+    expect.stringContaining("dev1"),
+  ]);
+  const names = () =>
+    Array.from(view.container.querySelectorAll(".rl-wname")).map(
+      (e) => e.textContent,
+    );
+  expect(names()).toEqual(["工作区 w1", "工作区 w2", "工作区 w4"]);
+
+  fireEvent.click(
+    (heads()[1] as HTMLElement).querySelector("button") as HTMLElement,
+  );
+  view.rerender(show());
+  expect(names()).toEqual(["工作区 w1", "工作区 w2"]);
+
+  // 拖着 dev1 的工作区时：local 上的分组头与工作区头都不接受（fireEvent 返回 true = 没被 preventDefault），自己这台的接受
+  act(() => ctl.toggleHost("dev1"));
+  act(() => ctl.dragWorkspace(dragEvt(), "w4"));
+  view.rerender(show());
+  const groupHead = view.container.querySelector(".rl-ghead") as HTMLElement;
+  expect(fireEvent.dragOver(groupHead, dt())).toBe(true);
+  const headOf = (name: string) =>
+    Array.from(view.container.querySelectorAll<HTMLElement>(".rl-wh")).find(
+      (h) => h.textContent?.includes(name),
+    ) as HTMLElement;
+  expect(fireEvent.dragOver(headOf("w1"), dt())).toBe(true);
+  expect(fireEvent.dragOver(headOf("w4"), dt())).toBe(false);
+});
+
+test("两台主机都有「未分组」落点时，拖着工作区悬停在一台上，只有那一台高亮", async () => {
+  const { lib } = await mount();
+  await act(async () =>
+    lib.set({
+      workspaces: [...initialState().workspaces, { ...W4, groupId: "g3" }],
+      groups: [GROUP, GROUP2, G3],
+    }),
+  );
+  act(() => ctl.dragWorkspace(dragEvt(), "w2"));
+  act(() => ctl.dragOver({ host: "local", group: null }));
+  const view = render(
+    <Sidebar c={ctl} collapsed={false} onCollapsedChange={() => {}} />,
+  );
+  // local 有它的「未分组」（w2 在里面），dev1 因为拖着工作区补了一个空落点
+  expect(view.container.querySelectorAll(".rl-ungrouped")).toHaveLength(2);
+  expect(
+    view.container.querySelectorAll(".rl-ungrouped[data-drop]"),
+  ).toHaveLength(1);
 });

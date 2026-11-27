@@ -7,14 +7,21 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, expect, type Mock, test, vi } from "vitest";
 import type { Goal } from "../../../api";
-import type { ExecutionBody, WorkflowRun } from "../../../api/flows";
+import type {
+  ContextMcp,
+  ExecutionBody,
+  SessionContext,
+  WorkflowRun,
+} from "../../../api/flows";
 import type { JobInfo, JobSnapshot } from "../../../api/jobs";
 import type { TeamView } from "../../../api/team";
+import { clearToasts, ToastHost } from "../../../ui";
 import type { TabAfx } from "../../workspace/model/types";
 import {
+  CONTEXT,
   exec,
   FLOWS,
   installFlowsApi,
@@ -74,7 +81,17 @@ interface Out {
   openJob: Mock<(job: JobSnapshot) => void>;
 }
 
-function Host({ box, width, out }: { box: FakeBox; width: number; out: Out }) {
+function Host({
+  box,
+  width,
+  out,
+  empty,
+}: {
+  box: FakeBox;
+  width: number;
+  out: Out;
+  empty?: ReactNode;
+}) {
   const session = useSyncExternalStore(box.subscribe, () => box.session);
   const [afx, setAfx] = useState<TabAfx | undefined>(out.afx);
   out.afx = afx;
@@ -92,6 +109,7 @@ function Host({ box, width, out }: { box: FakeBox; width: number; out: Out }) {
       onOpenJob={out.openJob}
       onOpenFile={out.openFile}
       onOpenTeamDiff={out.openTeamDiff}
+      empty={empty}
     />
   );
 }
@@ -104,10 +122,13 @@ async function mount(
     workflow?: WorkflowRun[];
     team?: TeamView;
     jobs?: JobInfo[];
+    context?: SessionContext;
+    empty?: ReactNode;
     afx?: TabAfx;
   } = {},
 ) {
   const server = installFlowsApi({
+    ...(opts.context ? { context: opts.context } : {}),
     ...(opts.team ? { team: opts.team } : {}),
     ...(opts.jobs ? { jobs: opts.jobs } : {}),
     flows: {
@@ -125,7 +146,9 @@ async function mount(
     openTeamDiff: vi.fn<(path: string) => void>(),
     openJob: vi.fn<(job: JobSnapshot) => void>(),
   };
-  render(<Host box={box} width={opts.width ?? 1200} out={out} />);
+  render(
+    <Host box={box} width={opts.width ?? 1200} out={out} empty={opts.empty} />,
+  );
   await act(async () => {});
   return { box, out, server };
 }
@@ -150,11 +173,23 @@ const subIds = () =>
     e.getAttribute("data-subagent"),
   );
 
-test("宽时常驻：目标 / 计划 / 子代理 / 已加载能力依次排开；没有内容的块不出现", async () => {
+test("宽时常驻：目标 / 计划 / 子代理 / 技能与 MCP依次排开；没有内容的块不出现", async () => {
   await mount({ goal: goal(), todos: TODOS }, { flows: TREE });
-  await screen.findByText("已加载能力");
+  await screen.findByText("技能与 MCP");
   expect(panel()?.className).toBe("ch-status");
-  expect(titles()).toEqual(["目标", "计划", "子代理", "已加载能力"]);
+  expect(titles()).toEqual(["目标", "计划", "子代理", "技能与 MCP"]);
+});
+
+test("什么都没有但给了 empty：显示它（手机的状态抽屉不留空白）", async () => {
+  await mount(
+    {},
+    {
+      flows: [],
+      context: { ...CONTEXT, files: [], mcp: [] },
+      empty: <p>没有内容</p>,
+    },
+  );
+  expect(await screen.findByText("没有内容")).toBeTruthy();
 });
 
 test("什么都没有：整栏不占位", async () => {
@@ -167,11 +202,11 @@ test("什么都没有：整栏不占位", async () => {
 
 test("窄时收成竖排标签，只有标签没有内容；标签是文字不是图标", async () => {
   await mount({ goal: goal(), todos: TODOS }, { width: 800, flows: TREE });
-  await screen.findByRole("button", { name: "已加载能力" });
+  await screen.findByRole("button", { name: "技能与 MCP" });
   expect(panel()?.className).toBe("ch-rail");
   expect(
     [...document.querySelectorAll(".ch-rail-label")].map((e) => e.textContent),
-  ).toEqual(["目标", "计划", "子代理", "已加载能力"]);
+  ).toEqual(["目标", "计划", "子代理", "技能与 MCP"]);
   expect(document.querySelector(".ch-rail-pop")).toBeNull();
 });
 
@@ -464,6 +499,79 @@ test("点子代理行：打开它的执行视图", async () => {
   expect(out.open).toHaveBeenCalledWith("x3");
 });
 
+// 一棵带任务 id 的树：在跑、空闲、被停止、失败、已交付各一个，另有一个没有任务记录的
+const ACT_TREE: ExecutionBody[] = [
+  exec({ id: "a1", name: "在跑", jobId: "ja1" }),
+  exec({ id: "a2", name: "空闲", state: "idle", jobId: "ja2" }),
+  done("a3", "s1", 1, { name: "被停止", outcome: "interrupted", jobId: "ja3" }),
+  done("a4", "s1", 1, { name: "失败", outcome: "failed", jobId: "ja4" }),
+  done("a5", "s1", 1, { name: "已交付", jobId: "ja5" }),
+  exec({ id: "a6", name: "无任务记录", jobId: null }),
+];
+// 只看这一行自己的操作（li 里还嵌着子代理的行，所以取它自己的 .u-lrow）
+const actionsOf = (id: string) =>
+  [
+    ...(subRow(id)
+      ?.querySelector(".u-lrow")
+      ?.querySelectorAll(".u-lrow-act button") ?? []),
+  ].map((b) => b.textContent);
+
+test("子代理悬停操作：在跑 / 空闲出「停止」，被停止与失败的出「继续」；已交付、没有任务记录、主代理都没有", async () => {
+  await mount({}, { flows: ACT_TREE });
+  await screen.findByText("在跑");
+  expect(actionsOf("a1")).toEqual(["停止"]);
+  expect(actionsOf("a2")).toEqual(["停止"]);
+  expect(actionsOf("a3")).toEqual(["继续"]);
+  expect(actionsOf("a4")).toEqual(["继续"]);
+  expect(actionsOf("a5")).toEqual([]);
+  expect(actionsOf("a6")).toEqual([]);
+  expect(actionsOf("root")).toEqual([]);
+});
+
+test("子代理停止：两步确认，确认后按任务 id 发请求并让清单重取", async () => {
+  const { server } = await mount({}, { flows: ACT_TREE });
+  await screen.findByText("在跑");
+  const before = server.count("/flows");
+  fireEvent.click(
+    within(subRow("a1") as HTMLElement).getByRole("button", { name: "停止" }),
+  );
+  expect(server.count("/stop")).toBe(0);
+  fireEvent.click(screen.getByRole("button", { name: "确认停止" }));
+  await act(async () => {});
+  expect(server.hits.filter((h) => h.endsWith("/jobs/ja1/stop"))).toHaveLength(
+    1,
+  );
+  expect(server.count("/flows")).toBeGreaterThan(before);
+});
+
+test("子代理继续：一次点击就发请求（按任务 id），并让清单重取", async () => {
+  const { server } = await mount({}, { flows: ACT_TREE });
+  await screen.findByText("在跑");
+  const before = server.count("/flows");
+  fireEvent.click(
+    within(subRow("a3") as HTMLElement).getByRole("button", { name: "继续" }),
+  );
+  await act(async () => {});
+  expect(
+    server.hits.filter((h) => h.endsWith("/jobs/ja3/continue")),
+  ).toHaveLength(1);
+  expect(server.count("/flows")).toBeGreaterThan(before);
+});
+
+test("子代理继续被拒（409）：toast 写原因，清单照样重取", async () => {
+  const { server } = await mount({}, { flows: ACT_TREE });
+  render(<ToastHost />);
+  server.continueStatus = 409;
+  await screen.findByText("在跑");
+  const before = server.count("/flows");
+  fireEvent.click(
+    within(subRow("a4") as HTMLElement).getByRole("button", { name: "继续" }),
+  );
+  expect(await screen.findByText(/继续没有成功/)).toBeTruthy();
+  expect(server.count("/flows")).toBeGreaterThan(before);
+  clearToasts();
+});
+
 test("标签页里存的「全部」「已展开」「已看过」状态进来就生效", async () => {
   await mount({}, { flows: TREE, afx: { subAll: true } });
   await screen.findByText("任务 x1");
@@ -485,18 +593,29 @@ test("在跑的子代理永远不折，即使很久以前开始", async () => {
   expect(document.querySelector("[data-folded]")).toBeNull();
 });
 
-// ── 已加载能力 ──
+// ── 技能与 MCP ──
 
-test("已加载能力：技能与 MCP 一行一个，MCP 带状态点", async () => {
+test("技能与 MCP：只列模型读过的技能与连接失败的 MCP（正常的 MCP 静默），MCP 带状态点", async () => {
   await mount({});
-  const caps = await screen.findByText("已加载能力");
+  const caps = await screen.findByText("技能与 MCP");
   const body = caps.closest("section") as HTMLElement;
   const skills = [...body.querySelectorAll('[data-cap="skill"]')];
   const mcps = [...body.querySelectorAll('[data-cap="mcp"]')];
-  expect(skills.length).toBeGreaterThan(0);
-  expect(mcps.length).toBeGreaterThan(0);
-  expect(within(body).getAllByText("MCP").length).toBe(mcps.length);
-  expect(mcps.some((m) => m.getAttribute("data-state") !== "ready")).toBe(true);
+  // 夹具里 review 的 SKILL.md 读过、deploy 没读过；github 就绪（静默）、postgres 失败
+  expect(skills.map((e) => e.textContent)).toEqual([
+    expect.stringContaining("review"),
+  ]);
+  expect(mcps.map((e) => e.getAttribute("data-state"))).toEqual(["failed"]);
+  expect(within(body).getAllByText("MCP").length).toBe(1);
+});
+
+test("技能没读过、MCP 都正常：这一块整个不出现", async () => {
+  const { server } = await mount(
+    {},
+    { context: { ...CONTEXT, files: [], mcp: [CONTEXT.mcp[0] as ContextMcp] } },
+  );
+  await waitFor(() => expect(server.count("/context")).toBeGreaterThan(0));
+  expect(block("cap")).toBeNull();
 });
 
 test("展开「已结束 N 个」后，里面的子树原样列全，不再二次折叠", async () => {
@@ -548,14 +667,14 @@ test("团队与工作流各一块，排在计划与子代理之间；它们的 a
       workflow: [wfRun()],
     },
   );
-  await screen.findByText("已加载能力");
+  await screen.findByText("技能与 MCP");
   expect(titles()).toEqual([
     "目标",
     "计划",
     "团队",
     "工作流",
     "子代理",
-    "已加载能力",
+    "技能与 MCP",
   ]);
   expect(subIds()).toEqual(["root", "x1"]);
 });
@@ -827,7 +946,7 @@ test("后台任务：只列在跑的并显示已用时，结束的不在块里�
     },
   );
   await screen.findByText("npm run dev");
-  expect(titles()).toEqual(["子代理", "后台任务", "已加载能力"]);
+  expect(titles()).toEqual(["子代理", "后台任务", "技能与 MCP"]);
   const rows = [...document.querySelectorAll("[data-job]")];
   expect(rows.map((r) => r.getAttribute("data-job"))).toEqual(["j1"]);
   expect(rows[0]?.textContent).toContain("1 分 5 秒");

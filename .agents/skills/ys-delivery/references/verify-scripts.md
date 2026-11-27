@@ -16,11 +16,17 @@
 | 设计令牌、全站布局 | `visual`、`shell` |
 | 设置页框架或某一页 | `settings` 与对应页（`providers`、`variables`、`studio`、`remote`、`tools`、`defaults`、`review-prompt`），框架改动全跑 |
 | 工作区外壳、窗格、目录、标签状态 | `shell`、`workspace`、`directories`、`state`、`tab-zoom` |
-| 对话区 | `chat`、`chat-scroll`、`chat-copy`、`jobs`、`goal`、`schedule`（定时任务：REST、三类运行、唤醒卡片、删任务连带）、`input`、`md` |
+| 小项打磨（输入框聚焦时 PageUp / PageDown 滚对话流、子代理观测标签的输入栏版式、编辑文件时「磁盘上的文件已被改动」按基线判断、拖标签进含 iframe 的窗格仍出落点并带反向对照；子代理靠假模型调 `spawn_subagent`，窄窗格里要悬停右栏 `[data-rail="sub"]` 才展开树） | `polish` |
+| 切标签保状态（对话流滚动位置：切走 / 刷新后回到原处、贴底的仍贴底；画布保活：缩放与位置、选中、编辑到一半的卡片，藏着时按删除键不误删；刷新后画布视口与笔记未保存正文还在；应用标签保活：iframe 里输入框的字与页面不重载；应用是假模型 `app_register` 建的，要 `PUT /defaults {permissionTier:"full"}`，画布窗格窄时树栏悬浮、新建走 `[aria-label="画布快捷栏"]`） | `tab-keep` |
+| 左轨会话的置顶与折叠（超过 5 个折叠、展开 / 收起、悬停置顶按钮、置顶不占名额、正在看的露出、搜索不折叠；手机列表同一条规则；手机要配对设备令牌，抄 `verify-mobile` 的前几步） | `rail-fold` |
+| 左轨按主机分组（第二台主机用直接写库造：登记环境、几个主目录在它上面的工作区与分组；主机头只在两台以上时出现、点主机头折叠且刷新后还在、右键菜单只列本主机的分组、远端工作区「新建分组并移入」建出的分组属于那台主机、拖到别的主机的分组头上无效、服务端拒绝跨主机入组、手机列表有主机小标题且叫法与桌面一致；连接一直没激活也显示登记的名字而不是 id、别处改名后页面回到前台就跟上） | `rail-host` |
+| 公式渲染（对话回复里 `$..$` / `$$..$$` / `\(..\)` / `\[..\]` 排版、KaTeX 字体真的加载、代码里的不动、写错的公式用 `--danger` 色、很宽的公式在块内横向滚动不撑破页面、选中整条回复复制仍是 Markdown 原文、用户气泡不渲染、文件预览里渲染；拦掉 KaTeX 块时回退成 TeX 原文且页面不出错，放开后下一条回复能排版；**拦资源的上下文要 `serviceWorkers: "block"`**，站点自己的 service worker 发的请求 Playwright 的 `route` 管不到） | `math` |
+| 对话区 | `chat`、`chat-scroll`、`chat-copy`、`jobs`、`goal`、`schedule`（定时任务：REST、三类运行、唤醒卡片、删任务连带）、`input`、`md`、`math` |
 | 应用浮窗（定时任务页：左轨小点、浮窗不占满整屏与 Esc / 点遮罩 / 刷新、对齐与滚动、保存与离开保护、新建、运行与日志、打开运行会话、用会话调整、暂停与删除；`useAppsHost` 的接线只有它测得出） | `apps`（手机的任务页在 `mobile-layout` 里有两个场景） |
 | 内部应用（缺 `.gitignore` 的登记被拒、登记与 `.gitignore` 过滤、经 `ys` 改页面与历史、任务挂靠与 `APP_DATA`、应用页与 `app` 标签、dynamic 的构建 / 健康 / `app_restart` / 构建失败不停旧进程 / 状态文件、依赖由构建装而不是随登记带过去、`app_create`、换类型、删除的 409 与取消挂靠、agent 的 `app_delete`；**刷新 `/apps/*` 后样式层顺序**也在这里查；起 Server 要带 `--forward-ports` 随机段，免得撞上 7431 预览的转发段） | `app-lifecycle` |
 | 虚拟主机 `ys`（读写授权、真实路径保护、附件寻址）、全局配置面（技能 / MCP 经 ys 写入、内置技能、`skill_install`） | `ys-host`（改了附件标记行还要跑 `browser-downloads`、`browser-assets`） |
 | 画布与版本历史 | `canvas`、`versions` |
+| 画布笔记工具条在窄窗格里（名字很长、有未保存改动是最挤的情况：「预览 / 编辑」各一行、控件都在条里、条不溢出；再窄时「添加到对话」收起；量法：Range 的 `getClientRects` 数行、`scrollWidth` 比 `clientWidth`；右侧画布窗格本来就只有三百多像素宽） | `note-bar` |
 | 终端、预览、插件 | `terminal`、`html-preview`、`plugins` |
 | agent 浏览器与服务转发 | `browser*`、`forward` |
 | 手机端、设备令牌、推送 | `mobile`、`mobile-browser`、`mobile-layout`、`devices`、`mobile-push`、`foreground`（写法见 `ys-mobile`） |
@@ -42,6 +48,7 @@
 - **弹窗 / 浮层的 Esc 监听与「打开时清空输入」都在渲染后的 effect 里**：元素一出现就按 Esc、或马上打字，会落空，或把新字接在旧内容后面；先等一小会，或等输入框清空再操作。
 - **画面里的键盘输入**要落在可编辑元素上（浏览器标签用一个看不见的 `textarea`）；验收用 CDP 的 `Input.imeSetComposition` + `Input.insertText` 模拟组词与上屏。
 - **进程内脚本**（`verify-browser.mjs`、`verify-browser-tools.mjs` 这类不起 Server 的）手工装配 `BrowserService` 与 `browserTools`：`BrowserToolsDeps` 加了新字段要同步补进这些脚本。
+| 布局快捷键（Alt+方向键换窗格、Alt+W 关标签、Alt+1…6 切窗口；焦点在对话输入框 / 终端 / CodeMirror 里的表现：终端收不到按键、CodeMirror 里也能用 Alt+方向键离开；换到的窗格里光标直接落在输入上（对话输入框、终端、编辑器正文末尾；没有输入的标签落在页签按钮上）；设置页盖着、菜单开着时不响应；真 PTY，终端里用 `cat -v` 看有没有收到 `^[[1;3C`，Alt+Q 当对照） | `keys` |
 - **镜像相关**（`verify-browser-mirror.mjs`）：故意不给浏览器、镜像指向没人监听的端口，靠引擎的下载失败原因核对「下载源」；**别触发到官方源的下载**（连得上就是下 200MB），清空镜像后不再 `ensure`。
 - **接线类缺陷**（把依赖传下去、`listen` 之后才知道的值）单测与突变都测不出，只有这类真 Server 脚本测得出：委派他人实施服务端改动后，验收时要问「哪一步是接线、什么测它」。
 - 新页面照 `verify-variables` / `verify-studio` / `verify-remote` 加一份，并归进 `scripts/check.sh` 的某个阶段（`verify_scripts` 里按领域选一个；漏接自检会失败）。

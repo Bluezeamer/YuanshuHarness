@@ -8,6 +8,7 @@ import { useOpenJob } from "../job/useOpenJob";
 import { StatusPanel } from "../status";
 import { ChatView } from "./ChatView";
 import { useSessionMeta } from "./context";
+import { useScrollMemo } from "./scrollView";
 
 // chat 标签的渲染器：订阅会话数据，元信息由壳经 ChatTabContext 提供。
 // 空对话标签还没有绑定会话：不给数据层发请求，只提示去左侧选一个。
@@ -35,10 +36,12 @@ function ChatTabBody({
   const openExec = useOpenExecution(sessionId, pane.pid);
   const openJob = useOpenJob(sessionId, pane.pid);
   const store = useLayoutStore();
+  const scrollMemo = useScrollMemo(tab.id, sessionId);
   return (
     <ChatView
       sessionId={sessionId}
       tab={tab}
+      scrollMemo={scrollMemo}
       patchAfx={patchAfx}
       session={session}
       meta={meta}

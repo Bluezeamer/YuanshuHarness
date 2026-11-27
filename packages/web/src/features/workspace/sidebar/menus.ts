@@ -62,20 +62,29 @@ function workspaceBatchItems(
   const pickedIds = picked.map((w) => w.id);
   const live = picked.filter((w) => !archivedIds.has(w.id));
   const archived = picked.filter((w) => archivedIds.has(w.id));
-  const groups: MenuItem[] = c.groups.map((g, i) => ({
-    id: `join-${g.id}`,
-    label: `移入分组「${g.name}」`,
-    disabled: picked.every((w) => w.group === g.id),
-    separatorBefore: i === 0,
-    onSelect: () => c.joinGroup(pickedIds, g.id),
-  }));
+  // 分组按主机分：选中的工作区在同一台主机上才给「移入 / 新建分组」
+  const host = picked[0]?.host;
+  const sameHost = picked.every((w) => w.host === host);
+  const groups: MenuItem[] = c.groups
+    .filter((g) => sameHost && g.host === host)
+    .map((g, i) => ({
+      id: `join-${g.id}`,
+      label: `移入分组「${g.name}」`,
+      disabled: picked.every((w) => w.group === g.id),
+      separatorBefore: i === 0,
+      onSelect: () => c.joinGroup(pickedIds, g.id),
+    }));
   const items: MenuItem[] = [
     ...groups,
-    {
-      id: "newgroup",
-      label: "新建分组并移入…",
-      onSelect: () => c.newGroup(pickedIds),
-    },
+    ...(sameHost
+      ? [
+          {
+            id: "newgroup",
+            label: "新建分组并移入…",
+            onSelect: () => c.newGroup(pickedIds),
+          },
+        ]
+      : []),
   ];
   if (picked.some((w) => w.group !== null))
     items.push({
@@ -191,13 +200,15 @@ export function workspaceItems(
 ): MenuItem[] {
   const batch = batchIds(c, "workspace", ws.id);
   if (batch) return workspaceBatchItems(batch, c);
-  const groups: MenuItem[] = c.groups.map((g, i) => ({
-    id: `join-${g.id}`,
-    label: `移入分组「${g.name}」`,
-    disabled: ws.group === g.id,
-    separatorBefore: i === 0,
-    onSelect: () => c.joinGroup([ws.id], g.id),
-  }));
+  const groups: MenuItem[] = c.groups
+    .filter((g) => g.host === ws.host)
+    .map((g, i) => ({
+      id: `join-${g.id}`,
+      label: `移入分组「${g.name}」`,
+      disabled: ws.group === g.id,
+      separatorBefore: i === 0,
+      onSelect: () => c.joinGroup([ws.id], g.id),
+    }));
   return [
     {
       id: "new",

@@ -7,7 +7,7 @@ afterEach(cleanup);
 
 test("收起的左轨也能新建工作区、进设置、展开（窄屏上没有别的入口）", () => {
   const c = {
-    sections: [],
+    hosts: [],
     newWorkspace: vi.fn(),
     openSettings: vi.fn(),
   } as unknown as SidebarController;

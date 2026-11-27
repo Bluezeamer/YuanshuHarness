@@ -70,6 +70,7 @@ const STAGGER = 24;
 const CONNECT_RADIUS_PX = 16;
 // 只有鼠标中键拖动平移（右键留给菜单）；左键拖空白是框选，按住空格再拖也平移，触控板双指滑动见 useWheelPan
 const PAN_BUTTONS = [1];
+const DELETE_KEYS = ["Backspace", "Delete"];
 
 const openLink = (url: string | undefined) => {
   if (url && isHttpUrl(url)) window.open(url, "_blank", "noopener,noreferrer");
@@ -89,6 +90,12 @@ export interface CanvasFlowProps {
   hostLabel: string;
   /** 环境 id → 主机展示名（别的主机上的引用标注用） */
   hostNameOf(envId: string): string;
+  /** 是不是窗格里的当前标签：保活的标签藏起来时，库挂在 document 上的删除键与空格平移要关掉，免得误删卡片 */
+  active: boolean;
+  /** 窗格被重挂载前的视口：有就从它开始，不再把全部内容放进视野 */
+  savedView: Viewport | null;
+  /** 视口动完了（平移、缩放、适应画面都算） */
+  onView(vp: Viewport): void;
   /** 正在原地编辑的卡片的节点 id */
   editing: string | null;
   onEdit(id: string): void;
@@ -123,7 +130,8 @@ export function selectAll(rf: ReactFlowInstance<FlowNode, Edge>): void {
 }
 
 export function CanvasFlow(props: CanvasFlowProps) {
-  const { store, state, env, dir, hostLabel, editing } = props;
+  const { store, state, env, dir, hostLabel, editing, active, savedView } =
+    props;
   const cb = useRef(props);
   cb.current = props;
   const rf = useReactFlow<FlowNode, Edge>();
@@ -818,7 +826,10 @@ export function CanvasFlow(props: CanvasFlowProps) {
           defaultEdgeOptions={EDGE_OPTIONS}
           onInit={(inst) => applyZoom(inst.getViewport())}
           onViewportChange={applyZoom}
-          onMoveEnd={(_, vp) => setConnectRadius(CONNECT_RADIUS_PX / vp.zoom)}
+          onMoveEnd={(_, vp) => {
+            setConnectRadius(CONNECT_RADIUS_PX / vp.zoom);
+            cb.current.onView(vp);
+          }}
           onNodesChange={onNodesChangeSnap}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
@@ -841,12 +852,13 @@ export function CanvasFlow(props: CanvasFlowProps) {
           selectionOnDrag
           selectionMode={SelectionMode.Partial}
           panOnDrag={PAN_BUTTONS}
-          panActivationKeyCode="Space"
+          panActivationKeyCode={active ? "Space" : null}
           minZoom={0.2}
           maxZoom={5}
-          fitView={first.nodes.length > 0}
+          {...(savedView ? { defaultViewport: savedView } : {})}
+          fitView={!savedView && first.nodes.length > 0}
           fitViewOptions={FIT}
-          deleteKeyCode={["Backspace", "Delete"]}
+          deleteKeyCode={active ? DELETE_KEYS : null}
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} size={1.5} color="var(--line-strong)" />

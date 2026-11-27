@@ -290,4 +290,9 @@
     color: var(--fg-3);
     white-space: nowrap;
   }
+
+  /* 拖拽期间 iframe 不接指针事件：否则 dragover / drop 派发给 iframe 自己的文档，外层窗格收不到落点（标记见 features/workspace/layout/drag.ts） */
+  :root[data-dnd] iframe {
+    pointer-events: none;
+  }
 }

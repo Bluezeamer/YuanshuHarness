@@ -21,14 +21,16 @@ afterEach(async () => {
 
 describe("分组", () => {
   test("增删改查：新组排在最后，色号默认循环，字段可改", () => {
-    const a = groups.create({ name: "A" });
-    const b = groups.create({ name: "B", tone: 5 });
+    const a = groups.create({ name: "A", environmentId: "local" });
+    const b = groups.create({ name: "B", environmentId: "dev1", tone: 5 });
     expect([a.tone, b.tone]).toEqual([0, 5]);
+    expect([a.environmentId, b.environmentId]).toEqual(["local", "dev1"]);
     expect(a.order).toBeLessThan(b.order);
     expect(groups.update(a.id, { name: "A2", collapsed: true })).toMatchObject({
       name: "A2",
       collapsed: true,
       tone: 0,
+      environmentId: "local",
     });
     expect(groups.list().map((g) => g.name)).toEqual(["A2", "B"]);
     expect(groups.update("nope", { name: "x" })).toBeUndefined();
@@ -38,7 +40,7 @@ describe("分组", () => {
     const workspaces = new WorkspaceStore(db);
     const a = workspaces.create({ name: "A" });
     const b = workspaces.create({ name: "B" });
-    const g = groups.create({ name: "G" });
+    const g = groups.create({ name: "G", environmentId: "local" });
     workspaces.setGroup(a.id, g.id);
     expect(workspaces.get(a.id)?.groupId).toBe(g.id);
     expect(groups.remove(g.id)).toBe(true);
@@ -49,7 +51,8 @@ describe("分组", () => {
 });
 
 test("色号按已有数量循环", () => {
-  for (let i = 0; i < 8; i++) groups.create({ name: `G${i}` });
+  for (let i = 0; i < 8; i++)
+    groups.create({ name: `G${i}`, environmentId: "local" });
   expect(
     groups
       .list()

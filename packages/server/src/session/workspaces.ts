@@ -31,6 +31,7 @@ type WorkspaceErrorCode =
   | "too_many_directories"
   | "duplicate_directory"
   | "unknown_group"
+  | "group_host_mismatch"
   | "revision_conflict";
 
 const STATUS: Record<WorkspaceErrorCode, number> = {
@@ -40,6 +41,7 @@ const STATUS: Record<WorkspaceErrorCode, number> = {
   too_many_directories: 400,
   duplicate_directory: 400,
   unknown_group: 400,
+  group_host_mismatch: 400,
   revision_conflict: 409,
 };
 
@@ -364,12 +366,21 @@ export class WorkspaceService {
     if (defaults !== undefined) this.checkDefaults(defaults);
     if (reviewPolicy !== undefined && cleanReviewPolicy(reviewPolicy) === null)
       throw new WorkspaceError("bad_request", "审核设置不合法");
-    if (
-      groupId !== undefined &&
-      groupId !== null &&
-      (typeof groupId !== "string" || !this.deps.groups.get(groupId))
-    )
-      throw new WorkspaceError("unknown_group", "分组不存在");
+    if (groupId !== undefined && groupId !== null) {
+      const group =
+        typeof groupId === "string" ? this.deps.groups.get(groupId) : undefined;
+      if (!group) throw new WorkspaceError("unknown_group", "分组不存在");
+      // 分组按主机分：只收主目录在同一台主机上的工作区
+      const [primary] = this.deps.mounts.get(id);
+      if (
+        group.environmentId !==
+        (primary && this.deps.directories.get(primary)?.environmentId)
+      )
+        throw new WorkspaceError(
+          "group_host_mismatch",
+          "分组与工作区的主目录不在同一台主机",
+        );
+    }
     if (archived !== undefined && typeof archived !== "boolean")
       throw new WorkspaceError("bad_request", "archived 必须是布尔");
     if (pinned !== undefined && typeof pinned !== "boolean")

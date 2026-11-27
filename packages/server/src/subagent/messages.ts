@@ -53,6 +53,10 @@ export const NUDGE_TEXT =
 export const callerMessage = (text: string): string =>
   `[Message from the session that dispatched you]\n${text}\nIf this changes your delivery, call deliver again; otherwise reply with exactly "work done".`;
 
+/** 用户在界面上点「继续」：被停止或失败的子代理接着做，不带新要求 */
+export const userContinueText =
+  "[Message from the user]\nContinue the task you were working on: your previous run ended before you delivered. When you are done, deliver your result with the deliver tool.";
+
 /** 子代理运行中收到的追加消息（不要求重新交付） */
 export const callerNote = (text: string): string =>
   `[Message from the session that dispatched you]\n${text}`;

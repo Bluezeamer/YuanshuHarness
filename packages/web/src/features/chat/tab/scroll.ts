@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 // 距底不足这么多像素就算「在底部」
 export const STICK_GAP = 24;
@@ -12,6 +12,22 @@ const gapOf = (el: HTMLElement) =>
 interface Box<T> {
   current: T;
 }
+
+/**
+ * 滚动位置的记忆：窗格被重挂载（切走再回来、拆分窗格、刷新）后对话流是新的一份，靠它回到离开时的位置。
+ * 只记「离开了底部」的位置，贴底的回来仍是贴底（top 为 null）。
+ */
+export interface ScrollMemo {
+  /** 上次离开时的 scrollTop；null = 当时贴在底部（或没有记录） */
+  top: number | null;
+  /** 记下现在的位置（null = 贴底） */
+  save(top: number | null): void;
+  /** 内容载完了：载入过程中内容还在长高，放早了会落空，要等它 */
+  settled: boolean;
+}
+
+// 等内容载完再放回去；一直等不到（连接没起来）就放弃，回到底部，别让对话流一直藏着
+const RESTORE_GIVE_UP_MS = 3000;
 
 // 钉到底，并记下钉到的位置（下面判断「这次滚动是不是我们自己造的」要用）。
 const pin = (el: HTMLElement, at: Box<number | null>) => {
@@ -36,13 +52,24 @@ const pinIfStuck = (
 //   后者的顺序是「先钉住、内容再长高」，浏览器随后才派发 scroll 事件，此时算出来的 gap 已经很大；
 //   若只看 gap 就会误判成「用户上滑」，一次之后再也不跟了——长内容流式不跟底就是这么来的。
 // 所以记下自己钉到的位置：位置一动没动，就算我们自己的滚动。
-export function useStickyScroll(signal: unknown, onTop?: () => void, sent = 0) {
+export function useStickyScroll(
+  signal: unknown,
+  onTop?: () => void,
+  sent = 0,
+  memo?: ScrollMemo,
+) {
   const ref = useRef<HTMLDivElement>(null);
-  const stuck = useRef(true);
+  const restoreTo = memo?.top ?? null;
+  // 有位置要还原：起步就不跟随（不然内容一来就被钉到底），内容载完前先藏起来，免得闪一下顶部
+  const wanted = useRef(restoreTo);
+  const [restoring, setRestoring] = useState(restoreTo !== null);
+  const stuck = useRef(restoreTo === null);
   const pinnedTop = useRef<number | null>(null);
-  const [away, setAway] = useState(false);
+  const [away, setAway] = useState(restoreTo !== null);
   const topCb = useRef(onTop);
   topCb.current = onTop;
+  const memoRef = useRef(memo);
+  memoRef.current = memo;
 
   const onScroll = () => {
     const el = ref.current;
@@ -62,6 +89,9 @@ export function useStickyScroll(signal: unknown, onTop?: () => void, sent = 0) {
       pin(el, pinnedTop);
     }
     if (el.scrollTop < TOP_GAP) topCb.current?.();
+    // 还原之前内容是空的、位置是 0，别把上次记下的位置盖掉
+    if (wanted.current === null)
+      memoRef.current?.save(gap < STICK_GAP ? null : el.scrollTop);
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: signal 只是「内容变了」的触发信号
@@ -69,6 +99,33 @@ export function useStickyScroll(signal: unknown, onTop?: () => void, sent = 0) {
     const el = ref.current;
     if (el && stuck.current) pin(el, pinnedTop);
   }, [signal]);
+
+  // 还原上次的位置：内容载完、够高了才放回去；放不下（内容比上次短了）就回到底部
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const want = wanted.current;
+    if (!el || want === null || !memo?.settled) return;
+    wanted.current = null;
+    if (el.scrollHeight - el.clientHeight >= want) el.scrollTop = want;
+    else {
+      stuck.current = true;
+      setAway(false);
+      pin(el, pinnedTop);
+    }
+    setRestoring(false);
+  });
+  useEffect(() => {
+    if (!restoring) return;
+    const t = window.setTimeout(() => {
+      const el = ref.current;
+      wanted.current = null;
+      stuck.current = true;
+      setAway(false);
+      if (el) pin(el, pinnedTop);
+      setRestoring(false);
+    }, RESTORE_GIVE_UP_MS);
+    return () => window.clearTimeout(t);
+  }, [restoring]);
 
   // 内容长高不一定伴随新 signal（图片载入、代码块展开、高亮落地），逐个子元素观察盒高补滚。
   useLayoutEffect(() => {
@@ -106,6 +163,8 @@ export function useStickyScroll(signal: unknown, onTop?: () => void, sent = 0) {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
+      // 等着还原上次的位置时内容还是空的，「放得下」是假象，别翻回贴底
+      if (wanted.current !== null) return;
       const gap = gapOf(el);
       if (stuck.current) {
         if (gap > 1) pin(el, pinnedTop);
@@ -146,5 +205,5 @@ export function useStickyScroll(signal: unknown, onTop?: () => void, sent = 0) {
     if (sent > 0) toBottom();
   }, [sent]);
 
-  return { ref, onScroll, away, toBottom, hold };
+  return { ref, onScroll, away, toBottom, hold, restoring };
 }

@@ -97,9 +97,9 @@ ALL_STAGES=(core "${VERIFY_STAGES[@]}" image)
 verify_scripts() {
   case "$1" in
     ui-settings) echo "visual settings providers variables studio remote tools defaults review-prompt plugins" ;;
-    ui-chat) echo "chat chat-scroll chat-copy foreground input jobs goal schedule apps app-lifecycle md ys-host" ;;
-    ui-workspace) echo "shell workspace directories terminal state tab-zoom html-preview versions" ;;
-    ui-canvas) echo "canvas" ;;
+    ui-chat) echo "chat chat-scroll chat-copy foreground input jobs goal schedule apps app-lifecycle md math ys-host" ;;
+    ui-workspace) echo "shell workspace directories terminal state tab-zoom html-preview versions polish tab-keep rail-fold rail-host keys" ;;
+    ui-canvas) echo "canvas note-bar" ;;
     ui-mobile) echo "mobile mobile-layout devices mobile-push" ;;
     # agent 浏览器、服务转发；浏览器本体取 YUANSHU_BROWSER，没设就用 playwright 装的那个。
     browser) echo "browser browser-tools browser-content browser-ui mobile-browser browser-show browser-replay browser-assets browser-downloads browser-uploads browser-dialog browser-user-downloads browser-user-uploads browser-file-reload browser-login browser-mirror browser-ports forward" ;;

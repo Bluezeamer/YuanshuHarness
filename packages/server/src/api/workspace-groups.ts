@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { isObject } from "../lib/validate.js";
+import { isObject, str } from "../lib/validate.js";
 import {
   GROUP_NAME_MAX,
   GROUP_TONES,
@@ -20,23 +20,27 @@ function groupName(v: unknown): string | null {
 
 export function workspaceGroupsApi(
   app: FastifyInstance,
-  opts: { groups: WorkspaceGroupStore },
+  opts: { groups: WorkspaceGroupStore; hostExists(id: string): boolean },
 ): void {
-  const { groups } = opts;
+  const { groups, hostExists } = opts;
 
   app.get("/api/v1/workspace-groups", async () => ({ groups: groups.list() }));
 
   app.post("/api/v1/workspace-groups", async (req, reply) => {
     const body = isObject(req.body) ? req.body : {};
     const name = groupName(body.name);
+    const host = str(body.environmentId, 64);
     if (
       name === null ||
+      host === null ||
+      !hostExists(host) ||
       (body.tone !== undefined && !isInt(body.tone, 0, GROUP_TONES - 1))
     )
       return bad(reply);
     return reply.code(201).send(
       groups.create({
         name,
+        environmentId: host,
         ...(body.tone === undefined ? {} : { tone: body.tone as number }),
       }),
     );
@@ -46,7 +50,7 @@ export function workspaceGroupsApi(
     "/api/v1/workspace-groups/:id",
     async (req, reply) => {
       const body = isObject(req.body) ? req.body : {};
-      const patch: Partial<Omit<WorkspaceGroup, "id">> = {};
+      const patch: Partial<Omit<WorkspaceGroup, "id" | "environmentId">> = {};
       if (body.name !== undefined) {
         const name = groupName(body.name);
         if (name === null) return bad(reply);

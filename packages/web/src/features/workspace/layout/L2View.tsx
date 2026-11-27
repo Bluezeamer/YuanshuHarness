@@ -1,6 +1,7 @@
 // 当前工作区布局的 L2：窗口条 + 当前窗口的窗格树（ui/tiling 的通用件，这里接上工作区的数据与规则）。
 // 窗口条：切换/新增/关闭；拖一个窗格到窗口标签上 = 移到该窗口。
-// 键盘：窗口条 ←/→ 切窗口；窗格区 F6 / Shift+F6 在窗格间循环焦点。
+// 键盘：窗口条 ←/→ 切窗口；窗格区 F6 / Shift+F6 在窗格间循环焦点；
+// Alt+W 关标签、Alt+方向键聚焦邻窗格、Alt+1…6 切窗口（useLayoutKeys，焦点在哪都生效）。
 
 import { type KeyboardEvent, useRef } from "react";
 import { Empty, Loading } from "../../../ui";
@@ -15,8 +16,10 @@ import type { Window } from "../model/types";
 import { useCloseActions } from "../tabs/terminal/wiring";
 import { endDrag, getDrag, useDrag } from "./drag";
 import { PaneView } from "./PaneView";
+import { focusPaneDom, useLayoutKeys } from "./useLayoutKeys";
 
-export function L2View() {
+/** keys：布局快捷键是否响应（设置页、应用页盖在上面时由壳关掉） */
+export function L2View({ keys = true }: { keys?: boolean }) {
   const store = useLayoutStore();
   const { closeWindow } = useCloseActions();
   const status = useLayoutState((s) => s.status);
@@ -24,6 +27,7 @@ export function L2View() {
   const directories = useLayoutDirectories();
   const drag = useDrag();
   const wrap = useRef<HTMLDivElement>(null);
+  useLayoutKeys(wrap, keys);
 
   if (status === "blocked") {
     return (
@@ -61,15 +65,6 @@ export function L2View() {
   const tones = hostTones(win);
   const movable = drag?.kind === "pane";
 
-  const focusDom = (pid: string) =>
-    requestAnimationFrame(() =>
-      wrap.current
-        ?.querySelector<HTMLElement>(
-          `[data-pid="${pid}"] [role="tab"][aria-selected="true"]`,
-        )
-        ?.focus(),
-    );
-
   const onPanesKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "F6" || panes.length < 2) return;
     e.preventDefault();
@@ -78,7 +73,7 @@ export function L2View() {
       panes[(at + (e.shiftKey ? -1 : 1) + panes.length) % panes.length];
     if (!next) return;
     store.focusPane(next.pid);
-    focusDom(next.pid);
+    focusPaneDom(wrap, next.pid, next.active);
   };
 
   return (

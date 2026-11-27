@@ -154,6 +154,24 @@ test("量高度时锁住输入卡高度，量完立刻放开（不能留着死�
   expect(form.style.height).toBe("");
 });
 
+test("PageUp / PageDown 滚对话流而不是移动输入框里的光标；输入法选词中不拦", () => {
+  installWorld();
+  mount({}, { meta });
+  const stream = document.querySelector("[data-chat-stream]") as HTMLElement;
+  Object.defineProperty(stream, "clientHeight", { value: 800 });
+  const scrollBy = vi.fn();
+  stream.scrollBy = scrollBy as never;
+  expect(fireEvent.keyDown(ta(), { key: "PageUp" })).toBe(false);
+  expect(scrollBy).toHaveBeenLastCalledWith({ top: -720 });
+  expect(fireEvent.keyDown(ta(), { key: "PageDown" })).toBe(false);
+  expect(scrollBy).toHaveBeenLastCalledWith({ top: 720 });
+  scrollBy.mockClear();
+  expect(fireEvent.keyDown(ta(), { key: "PageDown", isComposing: true })).toBe(
+    true,
+  );
+  expect(scrollBy).not.toHaveBeenCalled();
+});
+
 test("草稿为空时发送按钮禁用，输入后可用", () => {
   installWorld();
   mount({}, { meta });

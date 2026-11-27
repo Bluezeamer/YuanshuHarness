@@ -2,6 +2,8 @@
 // 所以被拖的东西放在这个模块级单例里，落点组件订阅它来决定是否接受、怎么高亮。
 // Esc：浏览器原生会取消拖拽并触发 dragend；这里额外监听 keydown 立刻清掉高亮，
 // 并让之后的 drop 变成空操作（getDrag() 为 null）。
+// 拖拽期间根元素带 data-dnd：iframe（应用标签、HTML 预览）会吞掉 dragover / drop，
+// 窗格几乎整块是 iframe 时就接不到落点，样式（tiling.css）借这个标记让 iframe 暂时不接指针事件。
 
 import { useSyncExternalStore } from "react";
 import type { PointInBox } from "../../../ui/tiling";
@@ -27,6 +29,7 @@ export const getDrag = (): DragItem | null => current;
 
 export function startDrag(item: DragItem): void {
   current = item;
+  document.documentElement.dataset.dnd = item.kind;
   window.addEventListener("keydown", onKey, true);
   emit();
 }
@@ -34,6 +37,7 @@ export function startDrag(item: DragItem): void {
 export function endDrag(): void {
   if (!current) return;
   current = null;
+  delete document.documentElement.dataset.dnd;
   window.removeEventListener("keydown", onKey, true);
   emit();
 }

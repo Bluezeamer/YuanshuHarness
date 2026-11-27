@@ -20,6 +20,10 @@ export interface TextViewProps {
   editable: boolean;
   /** 未保存改动变化：外层据此决定文件被外部改动时要不要自动重载（有改动就不能顶掉用户内容） */
   onDirtyChange?: (dirty: boolean) => void;
+  /** 磁盘文件的变更计数；有未保存改动时编辑器据此核对磁盘相对基线是否真的变了 */
+  diskRev?: number;
+  /** 磁盘相对编辑基线变没变（外层据此显示「已被改动」提示） */
+  onMoved?: (moved: boolean) => void;
   /** 保存成功（外层据此分辨「这次改动是我自己写的」，并把内容灌回预览） */
   onSaved?: (next: { text: string; base: SaveBase }) => void;
   /** 上次的预览 / 编辑模式与编辑器光标、滚动位置（窗格切走会卸载，靠外层存浏览器本地后还原） */
@@ -41,6 +45,8 @@ export function TextView({
   previewLabel = "预览",
   editable,
   onDirtyChange,
+  diskRev,
+  onMoved,
   onSaved,
   restore,
   onViewState,
@@ -89,6 +95,8 @@ export function TextView({
             base={base}
             readOnly={!editable}
             onDirtyChange={onDirtyChange}
+            {...(diskRev !== undefined ? { diskRev } : {})}
+            {...(onMoved ? { onMoved } : {})}
             onSaved={(next) => onSaved?.(next)}
             {...(restore ? { initialView: restore.view } : {})}
             {...(onFiles && editable ? { onFiles } : {})}

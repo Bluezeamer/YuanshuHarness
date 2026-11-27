@@ -6,6 +6,8 @@ import { enc, request } from "./http";
 export interface WorkspaceGroup {
   id: string;
   name: string;
+  /** 分组属于哪台主机（环境 id）：只收主目录在这台主机上的工作区 */
+  environmentId: string;
   /** 0..6 循环色号 */
   tone: number;
   collapsed: boolean;
@@ -23,7 +25,7 @@ export const listWorkspaceGroups = async (token: string | null) =>
 
 export const createWorkspaceGroup = (
   token: string | null,
-  input: { name: string; tone?: number },
+  input: { name: string; environmentId: string; tone?: number },
 ) => request<WorkspaceGroup>("POST", "/api/v1/workspace-groups", token, input);
 
 export const patchWorkspaceGroup = (

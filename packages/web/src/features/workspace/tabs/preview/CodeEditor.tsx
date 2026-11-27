@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type SaveBase, saveTextFile } from "../../../../api/files";
 import { loadToken } from "../../../../api/http";
 import { Button, Dot, toast } from "../../../../ui";
+import { useTabFocus } from "../tabFocus";
 import { BarPortal } from "./BarSlots";
 import { ConflictDialog } from "./ConflictDialog";
 import { dropFileDraft, loadFileDraft, stashFileDraft } from "./fileDraft";
@@ -22,6 +23,10 @@ export interface CodeEditorProps {
   readOnly?: boolean;
   /** 未保存改动变化（外层据此决定外部改动时能否自动重载） */
   onDirtyChange?: (dirty: boolean) => void;
+  /** 磁盘文件的变更计数（每次变）：有未保存改动时，据此去核对磁盘相对基线是否真的变了 */
+  diskRev?: number;
+  /** 磁盘相对编辑基线变没变（有未保存改动时才会报 true；保存、还原后恢复 false） */
+  onMoved?: (moved: boolean) => void;
   /** 上次的光标与滚动位置（只用于首次建好编辑器） */
   initialView?: EditorPos;
   /** 光标或滚动位置变了 */
@@ -39,12 +44,20 @@ export function CodeEditor({
   onSaved,
   readOnly = false,
   onDirtyChange,
+  diskRev,
+  onMoved,
   initialView,
   onViewChange,
   onFiles,
 }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorHandle | null>(null);
+  // 窗格被键盘聚焦：光标落到正文末尾（只读的不抢焦点，免得把一个大文件的视图跳到末尾）
+  useTabFocus(() => {
+    if (readOnly || !editor.current) return false;
+    editor.current.focus(true);
+    return true;
+  });
   const [dirty, setDirty] = useState(false);
   // 与 dirty 同步的 ref：基线同步的 effect 要在 dirty 还没渲染出来时就判断「有没有草稿在身上」
   const dirtyRef = useRef(false);
@@ -67,9 +80,16 @@ export function CodeEditor({
   reportView.current = onViewChange;
   const filesRef = useRef(onFiles);
   filesRef.current = onFiles;
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
   const takesFiles = onFiles !== undefined;
   // 基线随保存推进；用 ref 免得回调闭包拿到旧值
   const baseline = useRef(base);
+  const latestBase = useRef(base);
+  latestBase.current = base;
+  const movedRef = useRef(onMoved);
+  movedRef.current = onMoved;
+  const savingRef = useRef(false);
   // 保存动作要在 CodeMirror 的按键回调里调用，用 ref 取最新实现
   const saveNow = useRef<() => void>(() => {});
 
@@ -84,6 +104,14 @@ export function CodeEditor({
     if (draft) {
       baseline.current = draft.base;
       toast("已恢复上次没保存的改动", { tone: "ok" });
+      // 草稿开始时的磁盘版本与现在的磁盘版本不一样：磁盘在这期间被改过
+      const now = latestBase.current.sha256;
+      if (
+        now !== null &&
+        draft.base.sha256 !== null &&
+        now !== draft.base.sha256
+      )
+        movedRef.current?.(true);
     }
     markDirty(draft !== null);
     void mountEditor({
@@ -134,6 +162,7 @@ export function CodeEditor({
     (diskText: string) => {
       disk.current = diskText;
       markDirty(false);
+      movedRef.current?.(false);
       dropFileDraft(env, path);
     },
     [env, path, markDirty],
@@ -143,8 +172,8 @@ export function CodeEditor({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
-  // 取磁盘当前内容（冲突时用）
-  const fetchDisk = useCallback(async () => {
+  // 读磁盘当前的内容与版本；读不到返回 null
+  const readDisk = useCallback(async () => {
     const { readTextFile } = await import("../../../../api/files");
     const r = await readTextFile(loadToken(), env, path);
     return r.ok
@@ -152,8 +181,62 @@ export function CodeEditor({
           text: r.data.text,
           base: { mtimeMs: r.data.mtimeMs, sha256: r.data.sha256 },
         }
-      : { text: "", base: { mtimeMs: null, sha256: null } };
+      : null;
   }, [env, path]);
+  // 取磁盘当前内容（冲突时用）；读不到当空文件
+  const fetchDisk = useCallback(
+    async () =>
+      (await readDisk()) ?? {
+        text: "",
+        base: { mtimeMs: null, sha256: null },
+      },
+    [readDisk],
+  );
+
+  // 还原：丢掉未保存的改动，回到磁盘「现在」的内容（磁盘在编辑期间被别处改过也一样），
+  // 并把它交给上层当新的基线；读不到磁盘就退回开始编辑时的那一版
+  const revert = useCallback(async () => {
+    const d = (await readDisk()) ?? {
+      text: disk.current,
+      base: baseline.current,
+    };
+    baseline.current = d.base;
+    editor.current?.setDoc(d.text);
+    clean(d.text);
+    onSavedRef.current(d);
+  }, [clean, readDisk]);
+
+  // 磁盘相对「开始编辑时的那一版（基线）」变没变：只比基线与磁盘现在的 sha，编辑中的文本不参与。
+  // 变更事件很多（同主机上任何文件动一下都会来），所以同一时刻只核对一次，核对期间又来的合并成再核对一次。
+  const checking = useRef(false);
+  const recheck = useRef(false);
+  const checkMoved = useCallback(async () => {
+    if (checking.current) {
+      recheck.current = true;
+      return;
+    }
+    checking.current = true;
+    try {
+      do {
+        recheck.current = false;
+        // 没有未保存改动不用管；正在保存时磁盘变化是自己造成的
+        if (!dirtyRef.current || savingRef.current) continue;
+        const now = (await fetchDisk()).base.sha256;
+        const was = baseline.current.sha256;
+        if (now === null || was === null) continue;
+        if (dirtyRef.current && !savingRef.current)
+          movedRef.current?.(now !== was);
+      } while (recheck.current);
+    } finally {
+      checking.current = false;
+    }
+  }, [fetchDisk]);
+  const seenRev = useRef(diskRev);
+  useEffect(() => {
+    if (diskRev === seenRev.current) return;
+    seenRev.current = diskRev;
+    void checkMoved();
+  }, [diskRev, checkMoved]);
 
   const save = useCallback(async () => {
     const ed = editor.current;
@@ -161,6 +244,7 @@ export function CodeEditor({
     const mine = ed.doc();
     if (mine === text && !dirty) return;
     setSaving(true);
+    savingRef.current = true;
     const r = await saveTextFile(
       loadToken(),
       env,
@@ -169,6 +253,7 @@ export function CodeEditor({
       baseline.current,
       sessionId,
     );
+    savingRef.current = false;
     setSaving(false);
     if (r.ok) {
       const next = {
@@ -215,14 +300,7 @@ export function CodeEditor({
             </span>
           )}
           {dirty && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                editor.current?.setDoc(disk.current);
-                clean(disk.current);
-              }}
-            >
+            <Button size="sm" variant="ghost" onClick={() => void revert()}>
               还原
             </Button>
           )}

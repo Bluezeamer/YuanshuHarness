@@ -1139,8 +1139,10 @@ export class CanvasRepo {
     if (this.ensured) return;
     if ((await this.statOf(this.root))?.isDirectory !== true)
       await this.env.mkdirp(this.root);
-    await this.git.ensure(this.mirrored ? null : this.projectDir);
-    this.ensured = true;
+    const ready = await this.git.ensure(this.mirrored ? null : this.projectDir);
+    // 仓库是这时才建起来的（先前没有 git）：已有的文件先记成一次 external 提交，别混进触发它的这次写入
+    if (ready && !(await this.isClean())) await this.flushInner();
+    this.ensured = ready;
   }
 
   private clearTimer(): void {

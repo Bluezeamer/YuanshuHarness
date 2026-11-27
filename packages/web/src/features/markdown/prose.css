@@ -167,6 +167,16 @@
     border-top: 1px solid var(--line-strong);
   }
 
+  /* LaTeX 公式（KaTeX，按需加载）：独占一行的公式居中、过宽时自己横向滚动，不撑破版心；颜色随正文 */
+  .md-prose .katex-display {
+    margin: 0 0 0.75em;
+    overflow: auto hidden;
+  }
+
+  .md-prose .katex-display > .katex {
+    max-width: 100%;
+  }
+
   .md-prose img {
     max-width: 100%;
     border-radius: var(--r-ctl);

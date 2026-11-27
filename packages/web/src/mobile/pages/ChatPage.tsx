@@ -9,7 +9,7 @@ import { useBrowser } from "../../features/workspace/browser";
 import { useLayoutStore } from "../../features/workspace/layoutContext";
 import { useCurrentWorkspace } from "../../features/workspace/library/LibraryProvider";
 import type { TabAfx } from "../../features/workspace/model/types";
-import { Dot, IconButton, Sheet } from "../../ui";
+import { Dot, Empty, IconButton, Sheet } from "../../ui";
 import { GlobeIcon, SidebarIcon, ToolsIcon } from "../../ui/icons";
 import { mobileTab } from "../layout/mobileLayout";
 import { useNav, useRoute } from "../nav/NavProvider";
@@ -128,6 +128,12 @@ export function ChatPage({ sid, audit }: { sid: string; audit: boolean }) {
             }
             onOpenTeamDiff={(path) =>
               store.openTeamDiff(PANE, tab.id, path, sid)
+            }
+            empty={
+              <Empty
+                title="暂时没有要显示的内容"
+                description="目标、计划、子代理、后台任务会在有的时候出现在这里。"
+              />
             }
           />
         </Sheet>

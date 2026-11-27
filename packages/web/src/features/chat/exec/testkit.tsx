@@ -29,6 +29,7 @@ export const jobInfo = (over: Partial<JobInfo> = {}): JobInfo => ({
 
 export const exec = (over: Partial<ExecutionBody> = {}): ExecutionBody => ({
   id: "x1",
+  jobId: null,
   parentId: "s1",
   depth: 1,
   source: "task",
@@ -95,7 +96,17 @@ export const FLOWS: Flows = {
 };
 
 export const CONTEXT: SessionContext = {
-  files: [],
+  // 模型读过 review 的 SKILL.md；deploy 没读过（也没有来源路径）
+  files: [
+    {
+      path: "/skills/review/SKILL.md",
+      hostId: "local",
+      tokens: 300,
+      reads: 1,
+      modified: false,
+      lastAt: "t",
+    },
+  ],
   skills: [
     {
       name: "review",
@@ -128,6 +139,8 @@ export interface Server {
   team: TeamView | number;
   flows: Flows | number;
   context: SessionContext | number;
+  /** 继续子代理的响应状态：409 = 已在跑或存活数到上限 */
+  continueStatus: number;
   jobs: JobInfo[];
   hits: string[];
   count(suffix: string): number;
@@ -141,6 +154,7 @@ export function installFlowsApi(over: Partial<Server> = {}): Server {
     flows: FLOWS,
     team: { board: { file: "/c/b.md", count: 0, recent: [] }, changes: null },
     context: CONTEXT,
+    continueStatus: 200,
     jobs: [],
     hits: [],
     count: (s) => server.hits.filter((h) => h.endsWith(s)).length,
@@ -170,6 +184,12 @@ export function installFlowsApi(over: Partial<Server> = {}): Server {
     if (input.endsWith("/stop") && init?.method === "POST") {
       server.hits.push(input);
       return reply({ job: null, stopped: [] });
+    }
+    if (input.endsWith("/continue") && init?.method === "POST") {
+      server.hits.push(input);
+      return server.continueStatus === 200
+        ? reply({ job: null })
+        : reply(server.continueStatus);
     }
     return base(input, init);
   });

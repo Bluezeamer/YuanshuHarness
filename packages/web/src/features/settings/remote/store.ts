@@ -20,6 +20,7 @@ import {
 import { type DirectoryInfo, listDirectories } from "../../../api/directories";
 import { loadToken } from "../../../api/http";
 import { listSessions, type SessionInfo } from "../../../api/sessions";
+import { refreshHosts } from "../../../app/shell/useShellHosts";
 import { type ActionError, describeError } from "./errors";
 import { activatingOf, type NewForm } from "./model";
 
@@ -92,8 +93,13 @@ export function createRemoteStore(deps: StoreDeps = {}) {
   const following = new Set<string>();
 
   const set = (next: RemoteState) => {
+    const changed =
+      next.phase === "ready" &&
+      (state.phase !== "ready" || next.conns !== state.conns);
     state = next;
     for (const f of subs) f();
+    // 左轨、窗格头、对话页脚里的主机名与可用主机都来自壳里的清单：连接变了就让它马上重取
+    if (changed) refreshHosts();
   };
   const patch = (p: Partial<RemoteData> & { starting?: string | null }) => {
     if (state.phase === "ready") set({ ...state, ...p });

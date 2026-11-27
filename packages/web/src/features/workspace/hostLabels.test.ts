@@ -23,3 +23,15 @@ test("没有主目录（工作区还没载入）时都不叫 local", () => {
     "dev1",
   ]);
 });
+
+test("没连着的主机（inactive）改名规则照旧，标记保留给后面的过滤", () => {
+  const withCold = [
+    ...hosts,
+    { id: "c2", name: "冷机", inactive: true as const },
+  ];
+  expect(labelHosts(withCold, "server")).toEqual([
+    { id: "server", name: "local" },
+    { id: "c1", name: "dev1" },
+    { id: "c2", name: "冷机", inactive: true },
+  ]);
+});

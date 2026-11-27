@@ -35,6 +35,7 @@ import { BarSlotsProvider } from "../preview/BarSlots";
 import { ConflictDialog } from "../preview/ConflictDialog";
 import type { TabRenderProps } from "../registry";
 import { useAddToChat } from "../useAddToChat";
+import { useTabView } from "../useTabView";
 import { CanvasFlow, selectAll } from "./CanvasFlow";
 import { CanvasRail } from "./CanvasRail";
 import { CanvasTree } from "./CanvasTree";
@@ -102,6 +103,7 @@ import { inEditable, useCanvasClipboard } from "./useClipboard";
 import { useFloatPanel } from "./useFloatPanel";
 import { useTreeView } from "./useTreeView";
 import { VersionsPanel } from "./VersionsPanel";
+import { type CanvasView, parseCanvasView } from "./viewState";
 
 interface Conflict {
   file: string;
@@ -155,6 +157,7 @@ function CanvasInner({
   tab,
   pane,
   sessionId,
+  active,
   patchTab,
   patchAfx,
 }: TabRenderProps) {
@@ -174,6 +177,14 @@ function CanvasInner({
   // 初始值从标签记录里读（切走再回来、刷新页面都靠它）；读不到就等画布载入后从当前画布开始
   const [nav, setNav] = useState<Nav | null>(() => loadNav(tab.afx?.cv));
   const view = nav === null ? null : currentOf(nav);
+  // 视口与笔记模式存浏览器本地：窗格被重挂载（拆分窗格、切窗口、刷新）后回到原处；
+  // 画布 / 笔记每次挂上去都读最近一次记下的（对得上画布名 / 笔记路径才用）
+  const saved = useTabView(tab.id, parseCanvasView);
+  const memo = useRef<CanvasView>(saved.initial ?? { board: null, note: null });
+  const remember = (patch: Partial<CanvasView>) => {
+    memo.current = { ...memo.current, ...patch };
+    saved.save(memo.current);
+  };
   const [noteDirty, setNoteDirty] = useState(false);
   const noteSave = useRef<(() => void) | null>(null);
   // 版本历史面板（看当前画布 / 笔记自己的提交，恢复旧版本、撤销 agent）；恢复后笔记要整个重新载入，靠 noteRev 换 key
@@ -195,7 +206,8 @@ function CanvasInner({
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
-    const measure = () => setTabWidth(el.clientWidth);
+    // 保活的标签藏起来时宽度是 0：不当真，免得树栏被强制成悬浮、切回来闪一下
+    const measure = () => el.clientWidth > 0 && setTabWidth(el.clientWidth);
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -922,6 +934,10 @@ function CanvasInner({
                 hostLabel={hostName(host)}
                 path={view.path}
                 sessionId={sessionId}
+                {...(memo.current.note?.note === view.path
+                  ? { initialMode: memo.current.note.mode }
+                  : {})}
+                onMode={(mode) => remember({ note: { note: view.path, mode } })}
                 onDirtyChange={setNoteDirty}
                 onWikilink={onWikilink}
                 saveRef={noteSave}
@@ -937,6 +953,16 @@ function CanvasInner({
               dir={dir}
               hostLabel={hostName(host)}
               hostNameOf={(envId) => hostName(hostIdOf(envId))}
+              active={active}
+              savedView={
+                memo.current.board?.board === state.board
+                  ? memo.current.board
+                  : null
+              }
+              onView={(vp) =>
+                state.board &&
+                remember({ board: { board: state.board, ...vp } })
+              }
               editing={editing}
               onEdit={edit}
               onExit={exit}

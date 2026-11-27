@@ -10,6 +10,7 @@ import type { ExecutionBody } from "../../../api/flows";
 import { Button, Empty } from "../../../ui";
 import { useChatSession } from "../hooks";
 import { Stream, type StreamProps } from "../tab/Stream";
+import type { ScrollMemo } from "../tab/scroll";
 import { useFlowLog } from "../tab/useFlowLog";
 import { ExecComposer } from "./ExecComposer";
 import { ExecConn, ExecHeader } from "./ExecParts";
@@ -22,16 +23,29 @@ export interface ExecViewProps {
   execId: string;
   /** 点后台任务回调卡；不给就是只读的一行 */
   onOpenJob?: (job: JobSnapshot) => void;
+  /** 对话流的滚动位置记忆（窗格被重挂载后回到离开时的位置） */
+  scrollMemo?: Pick<ScrollMemo, "top" | "save">;
 }
 
 const STOPPED =
   "这个执行体已不在运行：消息只会发给它自己的子会话，不会进入父会话，也不改变父会话的上下文与能力集。";
 
-export function ExecView({ parentId, execId, onOpenJob }: ExecViewProps) {
+export function ExecView({
+  parentId,
+  execId,
+  onOpenJob,
+  scrollMemo,
+}: ExecViewProps) {
   const found = useExecution(parentId, execId);
 
   if (found.phase === "ready")
-    return <ExecBody exec={found.exec} {...(onOpenJob ? { onOpenJob } : {})} />;
+    return (
+      <ExecBody
+        exec={found.exec}
+        {...(onOpenJob ? { onOpenJob } : {})}
+        {...(scrollMemo ? { scrollMemo } : {})}
+      />
+    );
   return (
     <div className="ch-ex" data-phase={found.phase}>
       {found.phase === "loading" && (
@@ -63,9 +77,11 @@ export function ExecView({ parentId, execId, onOpenJob }: ExecViewProps) {
 function ExecBody({
   exec,
   onOpenJob,
+  scrollMemo,
 }: {
   exec: ExecutionBody;
   onOpenJob?: (job: JobSnapshot) => void;
+  scrollMemo?: Pick<ScrollMemo, "top" | "save">;
 }) {
   const execId = exec.id;
   const session = useChatSession(execId);
@@ -98,6 +114,7 @@ function ExecBody({
         log={log}
         onAnswer={onAnswer}
         {...(onOpenJob ? { onOpenJob } : {})}
+        {...(scrollMemo ? { scrollMemo } : {})}
       />
       {exec.state !== "run" && (
         <p className="ch-ex-stopped t-aux" data-exec-stopped>

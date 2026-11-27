@@ -3,8 +3,9 @@ import type { RemovalPreview } from "../../../api/workspaces";
 import type { Group, Ws } from "../../workspace/sidebar/model";
 
 export const GROUPS: Group[] = [
-  { id: "g-main", name: "主线", tone: 1 },
-  { id: "g-lab", name: "实验", tone: 3 },
+  { id: "g-main", name: "主线", tone: 1, host: "local" },
+  { id: "g-lab", name: "实验", tone: 3, host: "local" },
+  { id: "g-gpu", name: "训练", tone: 4, host: "gpu-01" },
 ];
 
 export const WORKSPACES: Ws[] = [
@@ -12,6 +13,7 @@ export const WORKSPACES: Ws[] = [
     id: "w-harness",
     name: "yuanshu-harness",
     path: "~/work/yuanshu-harness",
+    host: "local",
     extraDirs: 1,
     group: "g-main",
     sessions: [
@@ -75,6 +77,7 @@ export const WORKSPACES: Ws[] = [
     id: "w-docs",
     name: "docs-site",
     path: "~/work/docs-site",
+    host: "local",
     group: "g-main",
     sessions: [
       {
@@ -96,6 +99,7 @@ export const WORKSPACES: Ws[] = [
     id: "w-27b",
     name: "local27b-test",
     path: "~/lab/local27b",
+    host: "local",
     group: "g-lab",
     sessions: [
       {
@@ -117,7 +121,8 @@ export const WORKSPACES: Ws[] = [
     id: "w-gpu",
     name: "gpu-box",
     path: "gpu-01:/data/train",
-    group: "g-lab",
+    host: "gpu-01",
+    group: "g-gpu",
     sessions: [
       {
         id: "s-train",
@@ -137,6 +142,7 @@ export const WORKSPACES: Ws[] = [
     id: "w-blank",
     name: "blank-start",
     path: "~/lab/blank-start",
+    host: "local",
     group: null,
     sessions: [
       { id: "s-b1", title: "草稿 A", status: "idle", ago: ["4", "天"] },
@@ -148,6 +154,7 @@ export const WORKSPACES: Ws[] = [
     id: "w-scratch",
     name: "scratch",
     path: "~/tmp/scratch",
+    host: "local",
     group: null,
     sessions: [],
   },
