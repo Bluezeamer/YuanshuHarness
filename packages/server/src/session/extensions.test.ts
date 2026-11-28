@@ -142,6 +142,7 @@ describe("扩展装配", () => {
         "tools:read,write,edit,bash,ls,find,grep",
         "tools:list_directories,switch_directory on:before_agent_start",
         "tools:transfer_files",
+        "tools:send_file",
         "on:tool_call",
       ]
     `);
@@ -171,6 +172,7 @@ describe("扩展装配", () => {
         "on:tool_call",
         "tools:list_directories,switch_directory on:before_agent_start",
         "tools:transfer_files",
+        "tools:send_file",
         "on:tool_call",
         "on:tool_execution_start,tool_execution_end,message_update,context,before_provider_request,message_end",
       ]
@@ -199,6 +201,7 @@ describe("扩展装配", () => {
         "on:tool_call",
         "tools:list_directories on:before_agent_start",
         "tools:transfer_files",
+        "tools:send_file",
         "on:tool_call",
         "on:tool_execution_start,tool_execution_end,message_update,context,before_provider_request,message_end",
       ]

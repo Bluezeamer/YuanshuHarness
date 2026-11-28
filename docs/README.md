@@ -38,6 +38,7 @@ Date: 2026-11-19
 - 画布与插件：[`canvas.md`](model/canvas.md)（灵感画布）、[`wysiwyg.md`](model/wysiwyg.md)（Markdown 渲染态编辑，所见即所得式）、[`plugin.md`](model/plugin.md)（pi 插件兼容）
 - 应用与定时任务（已实现，遗留看各文档末尾的「未实现与未决」）：[`permission-rules.md`](model/permission-rules.md)（命令规则：前缀记住、脚本文件、技能脚本的信任、审核提示词）；[`ys-home.md`](model/ys-home.md)（元枢自身的配置面：`~/.ys`、虚拟主机 `ys`、全局技能与 MCP、内置技能与随包文档、从链接安装）；[`apps.md`](model/apps.md)（内部应用：`static` 与 `dynamic` 两种、Server 持有的私人定制应用、`app.yaml` 清单与 `APP.md` 自述、文件集规则、`app_register` / `app_create` 两个创建入口、构建与 `apply`、健康与状态、接手权限、应用页与 `app` 标签页）；[`schedule.md`](model/schedule.md)（定时任务：脚本、新会话、唤醒三类，无人值守与申诉、agent 的任务工具、管理界面）
 - agent 浏览器：[`browser.md`](model/browser.md)（页面与操作权、工具、网络与授权、登录态、画面流与回放、部署与镜像）；[`browser-content.md`](model/browser-content.md)（页面内容怎么交给 agent：机械层、辅助模型指针与投影、基线与元素级 diff、只读阅读 agent）
+- IM 接入（已实现，QQ 官方机器人；真实平台待手测）：[`im.md`](model/im.md)（IM 作为会话的又一种客户端：私聊绑定工作区、配对授权、命令与弹窗的文本底线、出站与通知、适配器能力位、QQ 官方机器人的约束）
 - 服务转发：[`forward.md`](model/forward.md)（把环境里的服务经 Server 的独立端口给用户自己的浏览器用）
 - 手机端：[`mobile.md`](model/mobile.md)（`/m/` 第二入口、设备令牌配对、Web Push、回前台重连、PWA 壳）
 - 设置页背后的东西：[`provider.md`](model/provider.md)（供应商与模型）、[`remote-connection.md`](model/remote-connection.md)（远程连接）、[`variables.md`](model/variables.md)（隐私变量）、[`skills.md`](model/skills.md)（技能库）、[`mcp.md`](model/mcp.md)（MCP 登记）

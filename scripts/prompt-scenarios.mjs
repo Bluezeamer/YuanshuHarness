@@ -339,6 +339,7 @@ async function execute(ws, sc, ctx) {
 // ---- 通用判定 ----
 const FILE_TOOLS = [
   "read",
+  "send_file",
   "write",
   "edit",
   "ls",

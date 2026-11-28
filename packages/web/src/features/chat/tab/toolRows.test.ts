@@ -3,6 +3,9 @@ import { viewOf } from "./toolRows";
 
 test("文件类工具的摘要把 host 与路径合起来读，没写 host 只显示路径", () => {
   expect(viewOf("read", { path: "src/a.ts" }).primary).toBe("src/a.ts");
+  expect(
+    viewOf("send_file", { host: "dev1", path: "/out/r.pdf" }).primary,
+  ).toBe("dev1 · /out/r.pdf");
   expect(viewOf("read", { host: "dev1", path: "/data/x.log" }).primary).toBe(
     "dev1 · /data/x.log",
   );

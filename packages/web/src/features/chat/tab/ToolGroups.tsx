@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Dot, ListRow } from "../../../ui";
 import { CodeBlock } from "../../markdown/CodeBlock";
+import { splitDelivered } from "./delivered";
 import { Delta, FlowGroup } from "./FlowGroup";
+import { MessageAttachments } from "./MessageAttachments";
 import { groupMeta, groupTools, previewOf, type ToolGroup } from "./toolGroups";
 import { langOf, resultOf, rowMeta, type ToolRow, viewOf } from "./toolRows";
 
@@ -92,13 +94,31 @@ function GroupCard({ group }: { group: ToolGroup }) {
   );
 }
 
-// 一串连续的工具调用：相邻同类折成一组，每组一行摘要。
-export function ToolRuns({ rows }: { rows: readonly ToolRow[] }) {
+// 一串连续的工具调用：相邻同类折成一组，每组一行摘要；send_file 交给用户的文件不折叠，直接显示成附件卡片（点开下载）。
+export function ToolRuns({
+  rows,
+  sessionId,
+}: {
+  rows: readonly ToolRow[];
+  sessionId: string;
+}) {
   return (
     <>
-      {groupTools(rows).map((g) => (
-        <GroupCard key={g.id} group={g} />
-      ))}
+      {splitDelivered(rows).map((p) =>
+        p.kind === "files" ? (
+          <MessageAttachments
+            key={p.id}
+            sessionId={sessionId}
+            attachments={p.attachments}
+          />
+        ) : (
+          <Fragment key={p.rows[0]?.id}>
+            {groupTools(p.rows).map((g) => (
+              <GroupCard key={g.id} group={g} />
+            ))}
+          </Fragment>
+        ),
+      )}
     </>
   );
 }

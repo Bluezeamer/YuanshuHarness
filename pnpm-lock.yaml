@@ -193,6 +193,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
         version: 1.32.1(zod@4.6.7)
+      '@tencent-connect/qqbot-nodejs':
+        specifier: 1.0.6
+        version: 1.0.6
       better-sqlite3:
         specifier: 13.0.3
         version: 13.0.3
@@ -1253,6 +1256,18 @@ packages:
     resolution: {integrity: sha512-yYU8cogLeSh/ms2jh8Fj7jaba/EWa7Ja6GoUqYZaraEuCI5YS6ms6ObZgjjedm+jm6XZjdNRWBpPP6Z86oOxcw==}
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
+
+  '@tencent-connect/qqbot-nodejs@1.0.6':
+    resolution: {integrity: sha512-tXrNvkMxvQV6dpbwd2wPH6w3J2B9dnqCGsjAEALldY5x4aS7ole74IDnNoJf7CGOqiXx4R60NwSbjFzeFmK7Ow==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      mpg123-decoder: ^1.0.3
+      silk-wasm: ^3.7.1
+    peerDependenciesMeta:
+      mpg123-decoder:
+        optional: true
+      silk-wasm:
+        optional: true
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -4944,6 +4959,13 @@ snapshots:
       '@tailwindcss/oxide': 4.3.3
       tailwindcss: 4.3.3
       vite: 8.3.4(@types/node@22.20.5)(jiti@2.7.0)(yaml@2.9.0)
+
+  '@tencent-connect/qqbot-nodejs@1.0.6':
+    dependencies:
+      ws: 8.22.0
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
 
   '@testing-library/dom@10.4.2':
     dependencies:

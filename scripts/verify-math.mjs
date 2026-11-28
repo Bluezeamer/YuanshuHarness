@@ -404,7 +404,15 @@ async function main() {
     );
     await shot("math-2-preview");
     // 点进公式：TeX 原文露出，排版结果（整块的）留在下面
-    await page.locator(".ws-pv .cm-live .cm-math-inline").first().click();
+    // 按坐标点：CI 的 Chromium 里 Playwright 的 click() 会把落点误判成被 .cm-line 拦住而一直重试，真鼠标点同一处公式正常展开
+    const formula = await page
+      .locator(".ws-pv .cm-live .cm-math-inline")
+      .first()
+      .boundingBox();
+    await page.mouse.click(
+      formula.x + formula.width / 2,
+      formula.y + formula.height / 2,
+    );
     await sleep(400);
     const open = await page.evaluate(() => ({
       mark: document.querySelector(".ws-pv .cm-live .cm-math")?.textContent,

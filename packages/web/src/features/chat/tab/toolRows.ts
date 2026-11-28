@@ -122,7 +122,8 @@ export function viewOf(name: string, args: unknown): ToolView {
         .filter(Boolean)
         .join(" · "),
     };
-  if (name === "read") return { kind: "plain", primary: path };
+  if (name === "read" || name === "send_file")
+    return { kind: "plain", primary: path };
   if (name === "ls") return { kind: "plain", primary: path };
   if (name === "grep" || name === "find")
     return {

@@ -104,6 +104,7 @@ describe("GET /tools", () => {
       "edit",
       "bash",
       "canvas_edit",
+      "send_file",
     ]);
   });
 
@@ -113,7 +114,7 @@ describe("GET /tools", () => {
     expect(names).not.toContain("tool_search");
   });
 
-  test("出厂矩阵：path 7 个、flat 若干，fixed 没有规则", async () => {
+  test("出厂矩阵：path 8 个、flat 若干，fixed 没有规则", async () => {
     const tools = await list();
     const paths = tools.filter((t) => t.kind === "path");
     expect(paths.map((t) => t.name)).toEqual([
@@ -124,9 +125,18 @@ describe("GET /tools", () => {
       "write",
       "edit",
       "bash",
+      "send_file",
     ]);
     const f = (n: string) => tools.find((t) => t.name === n)?.factory;
-    for (const n of ["read", "edit", "write", "grep", "find", "ls"])
+    for (const n of [
+      "read",
+      "edit",
+      "write",
+      "grep",
+      "find",
+      "ls",
+      "send_file",
+    ])
       expect(f(n)).toEqual({ inside: "allow", outside: "ask" });
     expect(f("bash")).toEqual({ inside: "ask", outside: "ask" });
     for (const t of tools.filter((x) => x.kind === "flat")) {

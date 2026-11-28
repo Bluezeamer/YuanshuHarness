@@ -204,6 +204,9 @@ test("叠加的五张卡：英文；示例写法与代码里的契约一致（�
   );
   expect(showing).toContain("file:ys:/attachments/");
   expect(showing).toContain("base64");
+  // 主动交付：文件交给用户走 send_file，与回复里内联展示的 file: 引用分工不同
+  expect(showing).toContain("call send_file with host and path");
+  expect(showing).toContain("download card");
 });
 
 test("plan 模式：正文是一张英文卡，能力为只读工具集", () => {
@@ -220,6 +223,7 @@ test("plan 模式：正文是一张英文卡，能力为只读工具集", () => 
     "tool:grep",
     "tool:find",
     "tool:ls",
+    "tool:send_file",
     "tool:todo_write",
     "tool:list_directories",
   ]);

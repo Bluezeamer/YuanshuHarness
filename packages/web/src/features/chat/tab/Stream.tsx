@@ -405,7 +405,10 @@ export function Stream({
         {(settled.length > 0 || live) && (
           <div className="ch-msg ch-agent">
             {settled.length > 0 && (
-              <ToolRuns rows={settled.map((t) => withKids(rowOfTool(t)))} />
+              <ToolRuns
+                rows={settled.map((t) => withKids(rowOfTool(t)))}
+                sessionId={sessionId}
+              />
             )}
             {live && <LiveLineRow line={live} />}
           </div>

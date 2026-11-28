@@ -91,7 +91,7 @@ Verified: 2026-11-19（对着代码核对：`session/{takeover,frozen,state-map,
 4. **占位工具** `call_tool` + 解析器 `call-tool.ts`（工具名容错、arguments 归一与两种确定性修复、顶层平铺报错、schema 校验三段式错误）；框架工具集中在 `delivery.ts` 的 `FRAMEWORK_ROOT`，权限扩展对 `call_tool` 自身放行（`switch_mode` 不放行：切换要人批，见 `subagent.md` §7）。
 5. **模式送达**：会话存「可切换清单」（`modePresetIds`）与「当前模式」（`activeModeId`），模式的三种操作存在预设上（`capabilities` 对模式即限定为，另有 `capsAdd` / `capsRemove`，Studio API 可写）；进入 / 退出 / 切换由状态通知带上，user 通道文本并入；`switch_mode` 工具（模型自己切，结果里直接给通知，并记 `statemark` 免得下一轮重复）；`PUT /api/v1/sessions/:id/modes`；输入栏的**模式胶囊**（`prompt.md` M7）；创建面板里模式只进可切换清单，不取交集。子会话沿用父当前的模式，不能切换。内置模式 `plan` 限定为只读工具集，不带权限档（`prompt.md` M6）。
 6. **工具描述覆盖读冻结物**：覆盖在冻结时写进声明，改覆盖等下一次重建才生效；保存后对新会话生效，已有会话要刷新上下文（重建前缀）才换上。Studio「工具」页显示的是模型实际收到的描述：会话创建 / 恢复时 `SessionPool.noteToolOriginals` 把目录里内置工具的原始描述（`session.getAllTools()`，不含覆盖）记进 `meta` 表（`ToolDescriptionStore.recordOriginals`，内容没变不写），页面读 `GET /studio/tool-descriptions` 的 `originals`；没有会话跑过时没有原文，页面如实说明、不给调优入口。
-7. **自动注入文本是英文**：变量清单、目录切换 / 清单变化通知、目录提示段与附件区说明、两个 directory 工具的描述、中断通知、子代理通知（标记统一为 `[System notice]`）；`prompts/base/*.md` 是 pi 的英文原文。`ask_user`、`transfer_files` 与子代理 / 后台任务工具的描述也是英文。
+7. **自动注入文本是英文**：变量清单、目录切换 / 清单变化通知、目录提示段与附件区说明、两个 directory 工具的描述、中断通知、子代理通知（标记统一为 `[System notice]`）；`prompts/base/*.md` 是 pi 的英文原文。`ask_user`、`send_file`、`transfer_files` 与子代理 / 后台任务工具的描述也是英文。
 8. **测试**：`takeover.test`（冻结 / 重启读回 / fork）、`delivery.test`（stub 模型端到端：前缀不变、进入退出模式、被拦原因、`call_tool` 转发、`switch_mode`）、`capabilities.test`、`state-map.test`、`call-tool.test`；真实模型冒烟 `test/live/agent-defs.live.test.ts`（激活只读模式后写文件被拒、没有模式时能写）。§5 里 P1、P3、P4、P5 的结论都由上面的测试覆盖。
 9. **环境信息段**（`prompt.md` S4）：创建时间、各主机的系统事实与「被用户断开」状态，走状态映射的 `prompt.environment` 槽；git 分支有意不放。
 

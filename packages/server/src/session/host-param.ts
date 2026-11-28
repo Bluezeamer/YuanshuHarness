@@ -1,4 +1,4 @@
-// 模型可见的 host 参数声明只在这里写一份：六个文件工具、transfer_files 两端与 browser_upload 共用。
+// 模型可见的 host 参数声明只在这里写一份：六个文件工具、send_file、transfer_files 两端与 browser_upload 共用。
 
 /** 文件工具、transfer_files 两端与 browser_upload 共用的 host 参数声明。 */
 export const HOST_DESCRIPTION =

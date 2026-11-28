@@ -1,0 +1,50 @@
+@layer components {
+  .st-im-note {
+    margin: 8px 0 0;
+  }
+
+  .st-im-err {
+    margin-top: 16px;
+  }
+
+  /* 右边只有一两个控件，不占设置行默认的 300 宽控件列 */
+  .u-row.st-im-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .st-im-ctl {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .st-im-pair {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .st-im-pair > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* 配对命令：一行，命令在左、剩余时间与复制在右 */
+  .st-im-code {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
+  .st-im-code code {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+}

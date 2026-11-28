@@ -31,6 +31,8 @@
 | 画布笔记工具条在窄窗格里（名字很长、有未保存改动是最挤的情况：两个分段各一行、控件都在条里、条不溢出；再窄时「添加到对话」收起；量法：Range 的 `getClientRects` 数行、`scrollWidth` 比 `clientWidth`；右侧画布窗格本来就只有三百多像素宽） | `note-bar` |
 | 终端、预览、插件 | `terminal`、`html-preview`、`plugins` |
 | agent 浏览器与服务转发 | `browser*`、`forward` |
+| IM 接入（设置页「即时通讯」与整条链路：新建渠道、凭据只出不进、配对码与 `/pair`、没配对的对端不回不建会话、对话回到聊天、`/new` 与 `/list`、页面改绑与解除配对、停用 / 启用 / 删除、聊天很多时详情列自己滚；**进程内 `createServer` 注入假 QQ 适配器**，`bin` 起的 Server 注入不了；入站 / 出站都由脚本里的假适配器推与收，页面靠 4 秒轮询看到新聊天） | `im`（归 `ui-settings` 阶段） |
+| `send_file` 主动交付文件（网页会话里成功的调用直接是可点下载的附件卡片、下载内容逐字节相同、刷新后还在；IM 聊天里同一个工具让适配器收到文件与图片（并行的两个调用谁先结束谁先发，不比先后）、类型按 mime、名字去掉附件区的随机前缀；敏感名在默认档位出审批弹窗、拒绝后不交付；**同样进程内注入假 QQ 适配器**，默认档位不能设完全允许，否则敏感名不拦） | `send-file`（归 `ui-chat` 阶段） |
 | 手机端、设备令牌、推送 | `mobile`、`mobile-browser`、`mobile-layout`、`devices`、`mobile-push`、`foreground`（写法见 `ys-mobile`） |
 | 真实模型的端到端 | `e2e-real-model`（要 `tmp/model` 里的真实模型端点，不进 `check.sh`） |
 | 提示词与工具描述有没有把真实模型带到对的写法（附件、跨主机读写传、文件引用、后台等待、定时；改提示词前后各跑一遍对 `summary.md`；要真实端点与本机 sshd，不进 `check.sh`） | `prompt-scenarios`（过程与结论见 `docs/work/prompt-tuning-log.md`；写新场景的坑也在那里） |

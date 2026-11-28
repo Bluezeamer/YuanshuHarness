@@ -29,6 +29,7 @@ const flat = (policy: Policy): ToolPolicy => ({
 export const MATRIX_TOOLS: readonly MatrixTool[] = [
   // 按路径落点分档的文件与命令工具。
   { name: "read", kind: "path", factory: FILE_TOOL },
+  { name: "send_file", kind: "path", factory: FILE_TOOL },
   { name: "grep", kind: "path", factory: FILE_TOOL },
   { name: "find", kind: "path", factory: FILE_TOOL },
   { name: "ls", kind: "path", factory: FILE_TOOL },

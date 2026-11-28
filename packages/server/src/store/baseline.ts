@@ -504,5 +504,30 @@ CREATE TABLE apps (
          created_at TEXT NOT NULL
        );
 
+-- IM 接入（docs/model/im.md §2）：渠道是一个 bot 连接，凭据整段加密；聊天是一个已配对的对端。
+-- session_id 不加外键：过期指针由网关在用的时候校验。
+CREATE TABLE im_channels (
+         id TEXT PRIMARY KEY,
+         platform TEXT NOT NULL,
+         name TEXT NOT NULL,
+         enabled INTEGER NOT NULL DEFAULT 1,
+         credentials BLOB NOT NULL,
+         created_at TEXT NOT NULL
+       );
+
+CREATE TABLE im_chats (
+         id TEXT PRIMARY KEY,
+         channel_id TEXT NOT NULL REFERENCES im_channels(id) ON DELETE CASCADE,
+         peer_id TEXT NOT NULL,
+         workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
+         session_id TEXT,
+         last_inbound_at TEXT,
+         proactive TEXT NOT NULL DEFAULT 'ok',
+         created_at TEXT NOT NULL,
+         UNIQUE (channel_id, peer_id)
+       );
+
+CREATE INDEX im_chats_workspace ON im_chats(workspace_id);
+
 INSERT INTO meta (key, value) VALUES ('session_seq', '0');
 `;

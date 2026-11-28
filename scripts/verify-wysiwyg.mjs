@@ -502,7 +502,14 @@ async function main() {
       JSON.stringify(inProps),
     );
     // 点公式：TeX 露出（整块公式的排版留在下面）
-    await page.locator(".ws-pv .cm-live .cm-math-inline").click();
+    // 按坐标点：CI 的 Chromium 里 Playwright 的 click() 会把落点误判成被 .cm-line 拦住而一直重试，真鼠标点同一处公式正常展开
+    const formula = await page
+      .locator(".ws-pv .cm-live .cm-math-inline")
+      .boundingBox();
+    await page.mouse.click(
+      formula.x + formula.width / 2,
+      formula.y + formula.height / 2,
+    );
     await sleep(500);
     check(
       "点进行内公式：TeX 原文露出来",

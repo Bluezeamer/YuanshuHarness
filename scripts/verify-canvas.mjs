@@ -632,17 +632,34 @@ async function main() {
     await shot("7a-assets");
 
     // 删资源：先确认，说明文件会被删除（_large 里的特别说明找不回），确认后文件与节点都没有
-    // 窄窗格里钉住的树栏会盖住靠左的节点（正中点不到），点节点右侧露出来的那一截
-    const dropped = await page
-      .locator(".react-flow__node", {
-        has: page.locator("img.cv-img[alt='拖入.png']"),
-      })
-      .locator(".cv-box")
-      .boundingBox();
-    await page.mouse.click(
-      dropped.x + dropped.width - 12,
-      dropped.y + dropped.height / 2,
-    );
+    // 窄窗格里钉住的树栏会盖住靠左的节点，拖入的卡片落在哪取决于当时的视口：
+    // 从节点右侧靠边的点往左找一个「最上层元素属于这张卡片」的点来点；整张卡片都在窗格外时先「适应」再找
+    const droppedNode = page.locator(".react-flow__node", {
+      has: page.locator("img.cv-img[alt='拖入.png']"),
+    });
+    const pickPoint = () =>
+      droppedNode.evaluate((node) => {
+        const flow = document
+          .querySelector(".react-flow")
+          .getBoundingClientRect();
+        const r = node.getBoundingClientRect();
+        const left = Math.max(r.left, flow.left);
+        const right = Math.min(r.right, flow.right);
+        for (let x = right - 12; x > left; x -= 8)
+          for (const dy of [0, -24, 24, -48, 48]) {
+            const y = r.top + r.height / 2 + dy;
+            const hit = document.elementFromPoint(x, y);
+            if (hit && node.contains(hit)) return [x, y];
+          }
+        return null;
+      });
+    let at = await pickPoint();
+    if (!at) {
+      await page.getByRole("button", { name: "适应" }).click();
+      await sleep(800);
+      at = await pickPoint();
+    }
+    await page.mouse.click(at[0], at[1]);
     await page.keyboard.press("Backspace");
     await page.getByRole("dialog").waitFor({ timeout: 5000 });
     const delText = (await page.getByRole("dialog").textContent()) ?? "";

@@ -3,6 +3,7 @@ import type { RawData, WebSocket } from "ws";
 import type { EnvHub } from "../env/hub.js";
 import type { GoalContent } from "../session/goal-driver.js";
 import { SessionLibrary } from "../session/library.js";
+import { newSessionStart } from "../session/new-session.js";
 import {
   PoolError,
   type SessionEntry,
@@ -14,7 +15,6 @@ import {
   readCompactions,
   readNotices,
 } from "../store/history.js";
-import type { ConfigBody } from "../store/session-configs.js";
 import type { WorkspaceDefaults } from "../store/workspaces.js";
 import type { WatchHub } from "../watch/hub.js";
 import { failIfOverloaded, startHeartbeat } from "./lib/ws.js";
@@ -162,17 +162,11 @@ export async function sessionsApi(
         !modePresetIds.every((m) => typeof m === "string"))
     )
       return reply.code(400).send({ error: "bad_request" });
-    // 预设默认值（能力）：面板可以覆盖，没给就按预设来；权限档位没覆盖就跟随全局。
-    const presets = pool.choosePresets({
-      agentPresetId: promptPresetId ?? null,
+    // 校验通过后交给共用的拼装（IM 的 /new 用同一个函数）。
+    const { base } = newSessionStart(pool, wsDefaults, {
+      promptPresetId,
+      modePresetIds: modePresetIds as string[] | undefined,
     });
-    const base: ConfigBody = {
-      model: wsDefaults?.model
-        ? { mode: "explicit", ...wsDefaults.model }
-        : { mode: "follow-default" },
-      capabilities: presets?.capabilities ?? null,
-      permissionTier: wsDefaults?.permissionTier ?? null,
-    };
     let config = base;
     if (body?.config !== undefined) {
       if (!pool.configs) return reply.code(400).send({ error: "bad_request" });

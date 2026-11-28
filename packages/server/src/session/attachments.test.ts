@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { describe, expect, test } from "vitest";
 import { makeTmpDir } from "../../test/support/tmp-registry.js";
 import {
@@ -379,6 +380,47 @@ describe("AttachmentArea.reserve / save / saveFrom", () => {
         await writeFile(abs, "half");
         throw boom;
       })
+      .catch((e: unknown) => e);
+    expect(err).toBe(boom);
+    expect(files("s1")).toEqual([]);
+  });
+
+  test("saveStream：流的内容原样落盘，path 形状与嗅探都对", async () => {
+    const { dirs, files } = setup();
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.from("stream-body"),
+    ]);
+    const saved = await dirs.saveStream(
+      "s1",
+      "截图.png",
+      Readable.from([png.subarray(0, 4), png.subarray(4)]),
+    );
+    expect(saved.path).toMatch(
+      /^\.\/\d{4}-\d{2}-\d{2}\/[0-9a-f]{8}-截图\.png$/,
+    );
+    expect(saved.name).toBe("截图.png");
+    expect(saved.mime).toBe("image/png");
+    expect(saved.size).toBe(png.length);
+    expect(saved.sizeText).toBe(`${png.length} B`);
+    const back = await readFile(
+      path.join(dirs.pathOf("s1"), saved.path.slice(2)),
+    );
+    expect(back.equals(png)).toBe(true);
+    expect(files("s1").some((f) => f.endsWith(".part"))).toBe(false);
+  });
+
+  test("saveStream：流中途出错时不留残文件，错误原样抛出", async () => {
+    const { dirs, files } = setup();
+    const boom = new Error("下载中断");
+    const broken = new Readable({
+      read() {
+        this.push("half");
+        this.destroy(boom);
+      },
+    });
+    const err = await dirs
+      .saveStream("s1", "a.bin", broken)
       .catch((e: unknown) => e);
     expect(err).toBe(boom);
     expect(files("s1")).toEqual([]);

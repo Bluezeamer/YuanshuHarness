@@ -72,6 +72,7 @@ import { promptSectionsExtension } from "./prompt-apply.js";
 import type { RenderOutput } from "./prompt-source.js";
 import type { PromptResult, PromptSpec } from "./prompts.js";
 import { requestPermissionExtension } from "./request-permission.js";
+import { sendFileExtension } from "./send-file-tool.js";
 import { todoWriteExtension } from "./session-state.js";
 import { type ModeChoice, switchModeExtension } from "./switch-mode.js";
 import { takeoverExtension } from "./takeover.js";
@@ -692,6 +693,12 @@ export function buildExtensions(
       sessionId: id,
       locate: (hostName, path) => book.locate(hostName, path),
       audit: host.deps.audit,
+    }),
+    // 主动交付：文件进会话附件区，结果的最后一行是 [attach_file] 标记（WebUI 卡片与 IM 转发都认它）。
+    sendFileExtension({
+      sessionId: id,
+      locate: (hostName, path) => book.locate(hostName, path),
+      attachments: () => host.deps.attachments,
     }),
     permissionExtension({
       // 命令类工具的目标目录（bash 的 host）；文件类与传输两端用下面的 locate。

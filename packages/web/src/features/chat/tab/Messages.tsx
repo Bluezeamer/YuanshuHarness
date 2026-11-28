@@ -109,7 +109,7 @@ export function AgentMessage({
           <Think key={i} text={p.text} />
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: 块按顺序渲染，只追加
-          <ToolRuns key={i} rows={p.rows} />
+          <ToolRuns key={i} rows={p.rows} sessionId={sessionId} />
         ),
       )}
     </div>

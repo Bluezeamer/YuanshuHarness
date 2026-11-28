@@ -2,6 +2,7 @@ import "./browser/browser.css";
 import "./defaults/defaults.css";
 import "./devices/devices.css";
 import "./frame/frame.css";
+import "./im/im.css";
 import "./providers/providers.css";
 import "./remote/remote.css";
 import "./studio/studio.css";

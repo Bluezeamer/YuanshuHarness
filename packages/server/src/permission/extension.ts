@@ -72,7 +72,8 @@ import { effectiveTier, variableUses } from "./variables.js";
 import { ysGrantCard, ysWriteVerdict } from "./ys-gate.js";
 import { expandKnownVars, type YsHomeGuard, ysHomeGuard } from "./ys-home.js";
 
-const READ_TOOLS = new Set(["read", "grep", "find", "ls"]);
+// 按 path 落点判的文件工具；send_file 读源文件，与 read 同规则。
+const READ_TOOLS = new Set(["read", "grep", "find", "ls", "send_file"]);
 const WRITE_TOOLS = new Set(["edit", "write"]);
 const COMMAND_TOOLS = new Set(["bash", "powershell"]);
 // 自带校验的工具，不走审批：ask_user 是交互通道。job_* 是框架工具：job_start 的内层调用走自己的权限判定，

@@ -93,6 +93,16 @@ export const TOOLS: ToolInfo[] = [
     server: true,
     group: "files",
   },
+  // 主动交付（session/send-file-tool.ts）：只往会话附件区写、不动项目，所以算只读；
+  // 读源文件按 read 的规则审批（矩阵里按落点分档）。
+  {
+    name: "send_file",
+    description:
+      "把文件交给用户：WebUI 显示成可下载的卡片，已连接的聊天直接收到",
+    readOnly: true,
+    server: true,
+    group: "files",
+  },
   {
     name: "list_directories",
     description: "列出已登记的 directory",

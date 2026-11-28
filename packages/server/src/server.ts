@@ -33,6 +33,7 @@ import { forwardsApi } from "./api/forwards.js";
 import { fsApi } from "./api/fs.js";
 import { gitApi } from "./api/git.js";
 import { hooksApi } from "./api/hooks.js";
+import { imApi } from "./api/im.js";
 import { jobsApi } from "./api/jobs.js";
 import { libraryStreamApi } from "./api/library-stream.js";
 import { mcpApi } from "./api/mcp.js";
@@ -100,6 +101,12 @@ import {
 } from "./forward/service.js";
 import { GitStatusService } from "./git/status.js";
 import { HookRuntime } from "./hooks/runtime.js";
+import { DEFAULT_IM_ADAPTERS } from "./im/adapters.js";
+import { createFileReader } from "./im/file-read.js";
+import { ImGateway } from "./im/gateway.js";
+import { ImPairing } from "./im/pairing.js";
+import type { ImAdapterFactories } from "./im/platforms.js";
+import type { ImLog } from "./im/ports.js";
 import { JobManager } from "./job/manager.js";
 import { userText } from "./lib/dual-error.js";
 import { McpFile } from "./mcp/file.js";
@@ -156,6 +163,7 @@ import { DirectoryStore } from "./store/directories.js";
 import { EnvironmentStore, LOCAL_ENV_ID } from "./store/environments.js";
 import { ForwardStore } from "./store/forwards.js";
 import { HookStore } from "./store/hooks.js";
+import { ImStore } from "./store/im.js";
 import { JobStore } from "./store/jobs.js";
 import { McpStore } from "./store/mcp.js";
 import { ModelStore } from "./store/models.js";
@@ -232,6 +240,9 @@ export interface ServerOptions {
   authLimiter?: Partial<RateLimitOptions>;
   // 仅供测试替换推送发送（避开真实推送服务）。
   pushSender?: PushSender;
+  // 仅供测试注入 IM 平台适配器工厂表：给了就整张替换 DEFAULT_IM_ADAPTERS（不合并），
+  // 因此测试永远不会起真连接；不传就按平台清单用真实平台。
+  imAdapters?: ImAdapterFactories;
   // 仅供测试缩短心跳与背压阈值。
   tuning?: Partial<
     Pick<
@@ -370,6 +381,8 @@ export function createServer(
   let boundPort: number | null = null;
   let loginManager: LoginManager | null = null;
   let pushNotifierRef: PushNotifier | null = null;
+  // 调度器先于 IM 网关构造，任务结果的出口走这个引用（照 pushNotifierRef）。
+  let imGatewayRef: ImGateway | null = null;
   let schedulerRef: TaskScheduler | null = null;
   let retentionRef: Retention | null = null;
   let taskServiceRef: TaskService | null = null;
@@ -1023,6 +1036,7 @@ export function createServer(
           },
           onRun: (task, run) => {
             pushNotifierRef?.taskRan(task, run);
+            imGatewayRef?.taskRan(task, run);
             retention.afterRun(task.id);
           },
           warn: (message, err) => app.log.warn({ err }, message),
@@ -1176,6 +1190,45 @@ export function createServer(
           scope.register(workspaceGroupsApi, {
             groups: workspaceGroups,
             hostExists: (id) => environments.get(id) !== null,
+          });
+          // IM 接入（docs/model/im.md §13）：网关与配对码在这里构造，依赖全走注入；
+          // 平台适配器按工厂表造，测试经 options.imAdapters 整张替换默认表。
+          const imStore = new ImStore(db as Db, masterKey);
+          const imPairing = new ImPairing();
+          const imLog: ImLog = {
+            info: (message) => app.log.info(message),
+            warn: (message, err) => app.log.warn({ err }, message),
+          };
+          const imGateway = new ImGateway({
+            store: imStore,
+            pairing: imPairing,
+            pool,
+            library: sessionLibrary,
+            workspaces: workspaceService,
+            feed: sessionFeed,
+            saveAttachment: async (sessionId, name, data) =>
+              (await attachments.saveStream(sessionId, name, data)).path,
+            readFile: createFileReader({
+              addressBookOf: (id) => pool.addressBookOf(id),
+            }),
+            createAdapter: (channel, credentials) => {
+              const make = (options.imAdapters ?? DEFAULT_IM_ADAPTERS)[
+                channel.platform
+              ];
+              if (!make) throw new Error(`不支持的平台：${channel.platform}`);
+              return make({ channelId: channel.id, credentials, log: imLog });
+            },
+            log: imLog,
+          });
+          imGatewayRef = imGateway;
+          scope.register(imApi, {
+            store: imStore,
+            gateway: imGateway,
+            workspaces: workspaceService,
+          });
+          // 适配器连平台可能很慢：启动等它，但不拖住 Server 自己的启动
+          void imGateway.start().catch((err: unknown) => {
+            app.log.warn({ err }, "IM 网关启动失败");
           });
           scope.register(defaultsApi, { defaults, resolver });
           scope.register(reviewPromptApi, { defaults });
@@ -1370,6 +1423,9 @@ export function createServer(
         loginManager = null;
         pushNotifierRef?.stop();
         pushNotifierRef = null;
+        // 网关的 stop 是异步的；构造失败时库里可能还没有渠道，尽力停掉即可
+        void imGatewayRef?.stop();
+        imGatewayRef = null;
         db.close();
         db = null;
         throw err;
@@ -1394,6 +1450,8 @@ export function createServer(
         loginManager = null;
         pushNotifierRef?.stop();
         pushNotifierRef = null;
+        void imGatewayRef?.stop();
+        imGatewayRef = null;
         db.close();
         db = null;
         throw new Error(
@@ -1419,6 +1477,8 @@ export function createServer(
       jobsRef = null;
       pushNotifierRef?.stop();
       pushNotifierRef = null;
+      await imGatewayRef?.stop();
+      imGatewayRef = null;
       thumbResize?.close();
       thumbResize = null;
       loginManager?.dispose();

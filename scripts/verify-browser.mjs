@@ -284,7 +284,7 @@ try {
   const denied = await fails("browser_click", { pageId, x: 5, y: 5 });
   check(
     "手动操作期间 agent 被拒",
-    denied?.includes("用户正在操作"),
+    denied?.includes("is operating page"),
     String(denied),
   );
   const readOnly = await run("browser_snapshot", { pageId });

@@ -21,12 +21,14 @@ const read = (rel: string): string => {
   return readFileSync(file, "utf8");
 };
 
-// 只读能力：计划模式用。todo_write 也带上（进度条要靠它）。
+// 只读能力：计划模式用。todo_write 也带上（进度条要靠它）；send_file 只把已有文件交给用户，
+// 不写项目（源文件仍按 read 审批），所以计划模式下也放行。
 export const READ_ONLY_TOOLS = [
   "tool:read",
   "tool:grep",
   "tool:find",
   "tool:ls",
+  "tool:send_file",
   "tool:todo_write",
   "tool:list_directories",
 ];
@@ -61,7 +63,7 @@ const PATHS_BODY = `Hosts, directories and paths:
 - A directory is a registered project folder on a host, written <host>:<name>, for example local:proj or dev1:train. What follows the colon is the directory's registered name, not a path. Only listed directories can be named (list_directories). One host can have several.
 - The current directory is one of them. You start in the main directory (see <cwd>). switch_directory changes it, which moves relative paths and bash to that directory's host; approvals follow it.
 
-Tools with a host parameter (read, write, edit, ls, find, grep, bash, transfer_files as from_host and to_host, browser_upload) share one rule:
+Tools with a host parameter (read, write, edit, ls, find, grep, bash, send_file, transfer_files as from_host and to_host, browser_upload) share one rule:
 - Omit host: you are where the current directory is. Relative paths start there, absolute paths and ~ are on its host, bash runs there.
 - host="dev1": that host. The path must be absolute (/... or ~/...); a relative path, or no path, is rejected.
 - host="dev1:train": that directory. Relative paths start there; ls, find and grep without a path search it.
@@ -93,7 +95,8 @@ The user reads your reply as Markdown. To show a file or an image, write its add
 - Any other file, opened in a preview tab (files under ys:/attachments are downloaded instead): [name](file:<host>:<absolute path>), for example [report](file:dev1:/data/run/report.md).
 - Copy the path from tool output (ls, find, the [attach_file] line) instead of retyping it, and make sure the file exists. Percent-encode only spaces and parentheses in the path (%20, %28, %29) and leave every other character as it is, non-ASCII ones included.
 - A relative path in a reference resolves against the main directory (host local); prefer the full form so the host is explicit.
-- If an image cannot be loaded the user sees a placeholder with the reason, so a wrong host or path is visible to them.`;
+- If an image cannot be loaded the user sees a placeholder with the reason, so a wrong host or path is visible to them.
+- To hand a file over as a download (an export, an archive, a report the user asked for), call send_file with host and path. The interface shows a download card and each connected chat receives the file itself. This is separate from the references above: use them to show something inside your reply, send_file to deliver a file.`;
 
 /** 九张基线卡：三张 pi 原生片段（来自 prompts/base，去掉 codemode 行；pi 的文档索引不要，之后换成我们自己的）+ 我们叠加的五张 + 计划模式 */
 export function baselineCards(): Omit<PromptCard, "createdAt" | "updatedAt">[] {

@@ -81,6 +81,8 @@ function oldDeployment() {
     DROP TABLE task_runs;
     DROP TABLE tasks;
     DROP TABLE apps;
+    DROP TABLE im_chats;
+    DROP TABLE im_channels;
     ALTER TABLE workspace_groups DROP COLUMN environment_id;
   `);
   const addSkill = (
@@ -293,7 +295,7 @@ describe("migrate-ys-home", () => {
     expect(run(d)).toContain("没有要迁移的东西");
   });
 
-  test("只缺定时任务与应用的表（前几项已迁过）：照样补上，已有的行不动", () => {
+  test("只缺定时任务、应用与 IM 的表（前几项已迁过）：照样补上，已有的行不动", () => {
     const d = oldDeployment();
     run(d, "--yes");
     const db = openDatabase(d.data);
@@ -306,9 +308,13 @@ describe("migrate-ys-home", () => {
       DROP TABLE task_runs;
       DROP TABLE tasks;
       DROP TABLE apps;
+      DROP TABLE im_chats;
+      DROP TABLE im_channels;
     `);
     db.close();
-    expect(run(d, "--yes")).toContain("三张表");
+    const out = run(d, "--yes");
+    expect(out).toContain("三张表");
+    expect(out).toContain("im_channels");
     const after = openDatabase(d.data);
     try {
       expect(after.prepare("SELECT id, task_id FROM sessions").all()).toEqual([
@@ -317,6 +323,12 @@ describe("migrate-ys-home", () => {
       expect(after.prepare("SELECT count(*) AS n FROM tasks").get()).toEqual({
         n: 0,
       });
+      expect(
+        after.prepare("SELECT count(*) AS n FROM im_channels").get(),
+      ).toEqual({ n: 0 });
+      expect(after.prepare("SELECT count(*) AS n FROM im_chats").get()).toEqual(
+        { n: 0 },
+      );
     } finally {
       after.close();
     }

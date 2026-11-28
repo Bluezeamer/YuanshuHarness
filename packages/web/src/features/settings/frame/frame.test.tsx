@@ -246,7 +246,7 @@ test("没有修改时点导航直接走，不弹确认", () => {
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("settingsRoutes：八个导航项齐全，路径唯一，每项都带页面元素", async () => {
+test("settingsRoutes：九个导航项齐全，路径唯一，每项都带页面元素", async () => {
   const { settingsRoutes } = await import("../routes");
   expect(settingsRoutes.map((r) => r.path)).toEqual([
     "providers",
@@ -256,6 +256,7 @@ test("settingsRoutes：八个导航项齐全，路径唯一，每项都带页面
     "browser",
     "studio",
     "devices",
+    "im",
     "defaults",
   ]);
   expect(new Set(settingsRoutes.map((r) => r.path)).size).toBe(

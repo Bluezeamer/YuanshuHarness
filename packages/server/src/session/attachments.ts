@@ -1,9 +1,12 @@
 // 会话附件：附件区（ys 主机的 /attachments）、附件文件命名/mime/大小格式化，以及注入消息里的
 // `[attach_file]` 标记的生成与解析。上传/读取接口、send_message、事件与历史投影共用这一份。
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
+import type { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { ExecEnv } from "../env/types.js";
 import { VirtualEnv } from "../env/virtual.js";
 import { isInside } from "../permission/paths.js";
@@ -207,6 +210,12 @@ export function injectAttachmentMarkers(
   return text.trim() === "" ? block : `${text}\n\n${block}`;
 }
 
+/** 地址簿给的展示形式 `ys:/attachments/<日期>/<文件>` → 附件区里的相对路径；不是附件区里的文件返回 null。 */
+export function attachmentRelOfShown(shown: string): string | null {
+  const prefix = `${YS_HOST}:${ATTACHMENTS_DIR}`;
+  return shown.startsWith(prefix) ? shown.slice(prefix.length) : null;
+}
+
 /** 落盘文件名去掉随机前缀后就是展示名。 */
 export function attachmentNameOfPath(p: string): string {
   const base = path.posix.basename(p);
@@ -369,6 +378,20 @@ export class AttachmentArea {
     return this.saveFrom(sessionId, rawName, (abs) =>
       this.env.writeFile(abs, bytes),
     );
+  }
+
+  /** 把一条流落成会话附件（先写临时名再 rename，失败不留残文件）；与 saveFrom 同一套命名与嗅探。 */
+  async saveStream(
+    sessionId: string,
+    rawName: string,
+    data: Readable,
+  ): Promise<SavedAttachment> {
+    return this.saveFrom(sessionId, rawName, async (tmp) => {
+      const out = await this.env.writeStream(tmp, { mode: 0o600 });
+      await pipeline(data, out);
+      // 流在 finish 时句柄可能尚未关闭，等 close 再 rename（与上传接口一致）
+      if (!out.closed) await once(out, "close");
+    });
   }
 
   /**

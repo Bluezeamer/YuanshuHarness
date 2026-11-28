@@ -20,6 +20,7 @@
 //               第一次启动时这些服务按「配置变了」处理，工具清单与握手结果重新检测
 //   directories 删掉附件区的 attachment 目录行及其引用，重建 directories_name 唯一索引
 //   schedule    sessions 加 task_id 列与索引，新建 tasks、task_runs、apps 三张表（定时任务与内部应用）
+//   im          im_channels、im_chats 两张表与索引（IM 接入）
 //   groups      workspace_groups 加 environment_id 列（分组按主机分）：旧分组按里面工作区的主目录所在主机拆开，空分组归 local
 //   ys-home     --old-ys-home 里的文件拷进 ysHome
 //   agents      删掉旧的全局副本 ~/.agents/skills/yuanshu
@@ -310,6 +311,40 @@ const SCHEDULE_DDL = `
   );
 `;
 
+// ---- im ----
+
+// IM 接入（docs/model/im.md §2）的渠道与聊天两张表；DDL 与 store/baseline.ts 一致（测试里比对新版的全新库，防漂移）。
+// 没有加列的依附物，所以只看 im_channels 在不在。
+const oldImSchema = !db
+  .prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'im_channels'",
+  )
+  .get();
+const IM_DDL = `
+  CREATE TABLE im_channels (
+    id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    credentials BLOB NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE im_chats (
+    id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES im_channels(id) ON DELETE CASCADE,
+    peer_id TEXT NOT NULL,
+    workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
+    session_id TEXT,
+    last_inbound_at TEXT,
+    proactive TEXT NOT NULL DEFAULT 'ok',
+    created_at TEXT NOT NULL,
+    UNIQUE (channel_id, peer_id)
+  );
+
+  CREATE INDEX im_chats_workspace ON im_chats(workspace_id);
+`;
+
 // ---- groups ----
 
 // 分组按主机分：旧分组是全局的，里面的工作区可能在好几台主机上。每台主机留一个同名同色的分组，
@@ -359,6 +394,7 @@ const nothing =
   !oldMcpSchema &&
   !oldIndex &&
   !oldScheduleSchema &&
+  !oldImSchema &&
   !oldGroupSchema &&
   attachmentDirs.length === 0 &&
   !copyOld &&
@@ -419,6 +455,9 @@ console.log("schedule");
 if (oldScheduleSchema)
   say("sessions 加 task_id 列与索引，新建 tasks、task_runs、apps 三张表");
 
+console.log("im");
+if (oldImSchema) say("新建 im_channels、im_chats 两张表与索引");
+
 console.log("groups");
 if (oldGroupSchema)
   say("workspace_groups 加 environment_id 列（分组按主机分）");
@@ -472,6 +511,7 @@ if (apply) {
                CREATE UNIQUE INDEX directories_name ON directories(environment_id, name)`);
     }
     if (oldScheduleSchema) db.exec(SCHEDULE_DDL);
+    if (oldImSchema) db.exec(IM_DDL);
     if (oldGroupSchema) {
       db.exec(
         "ALTER TABLE workspace_groups ADD COLUMN environment_id TEXT NOT NULL DEFAULT 'local'",

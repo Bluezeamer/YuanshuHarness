@@ -171,6 +171,29 @@ describe("矩阵「审批」「放行」的落点", () => {
   });
 });
 
+describe("send_file 与 read 同一套规则", () => {
+  test("cwd 内放行、cwd 外审批（按落点分档，规则可记住）", async () => {
+    const h = harness();
+    expect(await h.run("send_file", { path: inFile })).toBeUndefined();
+    expect(h.asked).toHaveLength(0);
+    await h.run("send_file", { path: outFile });
+    expect(h.asked).toHaveLength(1);
+    expect(h.asked[0]?.options?.map((o) => o.id)).toEqual([
+      "allow",
+      "deny",
+      "remember",
+    ]);
+  });
+
+  test("敏感路径任何放行都要审批，且不可记住", async () => {
+    const h = harness({ policy: { send_file: P("allow", "allow") } });
+    expect(await h.run("send_file", { path: outFile })).toBeUndefined();
+    await h.run("send_file", { path: path.join(cwd, ".env") });
+    expect(h.asked).toHaveLength(1);
+    expect(h.asked[0]?.options?.map((o) => o.id)).toEqual(["allow", "deny"]);
+  });
+});
+
 describe("MCP 审批（按服务一档，不分 cwd 内外）", () => {
   const tool = "mcp__srv__do";
   test("默认（ask / 未登记）：弹窗，且不可记住、不交审核模型", async () => {
