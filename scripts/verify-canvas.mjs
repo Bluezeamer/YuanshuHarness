@@ -595,6 +595,16 @@ async function main() {
     );
 
     // 从系统拖进来的文件：落点就是放下的位置
+    // 前面的粘贴会把视野平移到新节点，动画没停时落点按移动中的视野算，卡片会漂到窗格外（CI 上更常见），先等视野停稳
+    let tf = "";
+    for (let i = 0, same = 0; same < 3 && i < 40; i++) {
+      await sleep(150);
+      const now = await page
+        .locator(".react-flow__viewport")
+        .getAttribute("style");
+      same = now === tf ? same + 1 : 0;
+      tf = now;
+    }
     const dropBox = await page.locator(".cv-flow").boundingBox();
     await page.evaluate(
       ({ b64, x, y }) => {
@@ -632,34 +642,16 @@ async function main() {
     await shot("7a-assets");
 
     // 删资源：先确认，说明文件会被删除（_large 里的特别说明找不回），确认后文件与节点都没有
-    // 窄窗格里钉住的树栏会盖住靠左的节点，拖入的卡片落在哪取决于当时的视口：
-    // 从节点右侧靠边的点往左找一个「最上层元素属于这张卡片」的点来点；整张卡片都在窗格外时先「适应」再找
-    const droppedNode = page.locator(".react-flow__node", {
-      has: page.locator("img.cv-img[alt='拖入.png']"),
-    });
-    const pickPoint = () =>
-      droppedNode.evaluate((node) => {
-        const flow = document
-          .querySelector(".react-flow")
-          .getBoundingClientRect();
-        const r = node.getBoundingClientRect();
-        const left = Math.max(r.left, flow.left);
-        const right = Math.min(r.right, flow.right);
-        for (let x = right - 12; x > left; x -= 8)
-          for (const dy of [0, -24, 24, -48, 48]) {
-            const y = r.top + r.height / 2 + dy;
-            const hit = document.elementFromPoint(x, y);
-            if (hit && node.contains(hit)) return [x, y];
-          }
-        return null;
-      });
-    let at = await pickPoint();
-    if (!at) {
-      await page.getByRole("button", { name: "适应" }).click();
-      await sleep(800);
-      at = await pickPoint();
-    }
-    await page.mouse.click(at[0], at[1]);
+    // 卡片中心就是放下的位置（在窗格里），点它选中
+    const droppedBox = await page
+      .locator(".react-flow__node", {
+        has: page.locator("img.cv-img[alt='拖入.png']"),
+      })
+      .boundingBox();
+    await page.mouse.click(
+      droppedBox.x + droppedBox.width / 2,
+      droppedBox.y + droppedBox.height / 2,
+    );
     await page.keyboard.press("Backspace");
     await page.getByRole("dialog").waitFor({ timeout: 5000 });
     const delText = (await page.getByRole("dialog").textContent()) ?? "";
