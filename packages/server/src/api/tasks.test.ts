@@ -149,3 +149,36 @@ test("列表、详情与创建返回界面用的视图；脚本日志接口按�
     (await call("GET", `/api/v1/tasks/${task.id}/runs/nope/log`)).statusCode,
   ).toBe(404);
 });
+
+test("交付：创建与修改都经 parseSpec 带上 deliver，视图里原样看得到", async () => {
+  const res = await call("POST", "/api/v1/tasks", {
+    ...body,
+    spec: {
+      host: "server",
+      command: "echo hi",
+      deliver: { sessionId: "s1", mode: "notice" },
+    },
+  });
+  expect(res.statusCode).toBe(201);
+  const task = res.json();
+  expect(task.spec.deliver).toEqual({ sessionId: "s1", mode: "notice" });
+  // 缺省推送告诉一声，工作区取目标会话的
+  expect(task).toMatchObject({ notify: "done", workspaceId: "w1" });
+  expect(
+    (await call("GET", `/api/v1/tasks/${task.id}`)).json().spec.deliver,
+  ).toEqual({ sessionId: "s1", mode: "notice" });
+  expect(
+    (await call("GET", "/api/v1/tasks")).json().tasks[0].spec.deliver,
+  ).toEqual({ sessionId: "s1", mode: "notice" });
+  const patched = await call("PATCH", `/api/v1/tasks/${task.id}`, {
+    spec: {
+      host: "server",
+      command: "echo hi",
+      deliver: { sessionId: "s1", mode: "wake" },
+    },
+  });
+  expect(patched.json().spec.deliver).toEqual({
+    sessionId: "s1",
+    mode: "wake",
+  });
+});

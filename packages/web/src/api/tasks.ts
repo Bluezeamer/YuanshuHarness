@@ -32,6 +32,13 @@ export interface TaskEnvEntry {
   prefix?: string;
 }
 
+/** 脚本成功后把输出放进哪个会话：notice 只记在对话里，wake 同时唤醒模型（schedule.md §4）。 */
+export type DeliverMode = "notice" | "wake";
+export interface ScriptDeliver {
+  sessionId: string;
+  mode: DeliverMode;
+}
+
 export interface ScriptSpec {
   /** 环境 id；本机是 `local`。 */
   host: string;
@@ -40,6 +47,7 @@ export interface ScriptSpec {
   env: TaskEnvEntry[];
   cwd: string | null;
   timeoutSec: number;
+  deliver: ScriptDeliver | null;
 }
 
 export interface SessionSpec {

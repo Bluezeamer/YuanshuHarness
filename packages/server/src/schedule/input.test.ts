@@ -37,6 +37,7 @@ test("script：server 换成本机环境 id，其余字段补缺省", () => {
       env: [],
       cwd: null,
       timeoutSec: 600,
+      deliver: null,
     },
   });
   expect(
@@ -103,6 +104,27 @@ test("schedule 恰好给 cron / at / after 之一；timezone 只能配合 cron",
   ).toEqual({
     after: "2h",
   });
+});
+
+test("deliver：缺省没有；模式缺省 notice；只认 notice / wake；缺 sessionId 报错", () => {
+  const withDeliver = (deliver: unknown) =>
+    parseNewTask({ ...script, spec: { host: "h1", command: "x", deliver } })
+      .spec;
+  expect(withDeliver(undefined)).toMatchObject({ deliver: null });
+  expect(withDeliver(null)).toMatchObject({ deliver: null });
+  expect(withDeliver({ sessionId: "s1" })).toMatchObject({
+    deliver: { sessionId: "s1", mode: "notice" },
+  });
+  expect(withDeliver({ sessionId: "s1", mode: "wake" })).toMatchObject({
+    deliver: { sessionId: "s1", mode: "wake" },
+  });
+  expect(
+    thrown(() => withDeliver({ sessionId: "s1", mode: "loud" })).message,
+  ).toContain("deliver.mode");
+  expect(thrown(() => withDeliver({ mode: "wake" })).message).toContain(
+    "deliver.sessionId",
+  );
+  expect(thrown(() => withDeliver("s1")).message).toContain("deliver");
 });
 
 test("形状不对一律 400 并点名字段", () => {

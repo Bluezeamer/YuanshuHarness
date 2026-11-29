@@ -14,7 +14,7 @@ import {
 import { LocalEnv } from "../env/local.js";
 import { DenialLog } from "../permission/scheduled.js";
 import { taskPushBody, taskPushKind } from "../push/task.js";
-import { readNotices } from "../store/history.js";
+import { readMessages, readNotices } from "../store/history.js";
 import { findSessionFile } from "../store/sessions.js";
 import { TaskStore } from "../store/tasks.js";
 import { parseNewTask } from "./input.js";
@@ -67,6 +67,8 @@ function world() {
         env: (id) => (id === "local" ? local : null),
         reveal: () => null,
         dataDir: data.dir,
+        deliver: (id, text, notice, triggerTurn) =>
+          pool.wake(id, text, notice, triggerTurn),
       }),
       session: (ctx) => sessionRunner.run(ctx),
       wake: wakeRunner({ wake: (id, text, n) => pool.wake(id, text, n) }),
@@ -83,6 +85,7 @@ function world() {
     hostExists: (id) => id === "local",
     workspaceExists: () => true,
     sessionAlive: (id) => pool.info(id) !== null,
+    workspaceOfSession: (id) => pool.workspaceIdOf(id),
     appExists: () => false,
   });
   scheduler.start();
@@ -230,4 +233,128 @@ test("唤醒任务：目标会话里出一张带任务名的卡片并跑一轮�
   expect(readNotices(file, path.dirname(file), target.id)).toMatchObject([
     { kind: "schedule", schedule: { taskName: "check-back" } },
   ]);
+});
+
+// ---- 交付（deliver）----
+
+// 先跑一轮让会话落盘（新会话要发过消息才有文件）。返回 JSONL 路径。
+const prime = async (w: ReturnType<typeof world>, id: string) => {
+  const frames = collector();
+  w.pool.get(id)?.subscribe(frames);
+  w.pool.get(id)?.send("hi");
+  await waitFor(() => frames.types().includes("run.ended"), "落盘", 15_000);
+  return findSessionFile(w.data.sessionDir, id) as string;
+};
+
+const deliverTask = (
+  w: ReturnType<typeof world>,
+  target: string,
+  mode: "notice" | "wake",
+  command = "echo hello",
+) =>
+  w.service.create(
+    parseNewTask({
+      kind: "script",
+      name: `deliver-${mode}`,
+      schedule: daily,
+      spec: {
+        host: "local",
+        command,
+        deliver: { sessionId: target, mode },
+      },
+    }),
+    user,
+  );
+
+const assistants = (file: string, id: string) =>
+  readMessages(file, path.dirname(file), id).filter(
+    (m) => m.role === "assistant",
+  ).length;
+
+test("交付 notice：目标会话空闲时历史里多一条 yuanshu.schedule，不触发一轮", async () => {
+  const w = world();
+  const target = await w.pool.create();
+  const file = await prime(w, target.id);
+  const branch = w.pool.get(target.id)?.sessionManager.getBranch().length ?? 0;
+  expect(w.pool.get(target.id)?.info.running).toBe(false);
+  stub.requests.length = 0;
+  const t = deliverTask(w, target.id, "notice");
+  const started = await w.service.runNow(t.id);
+  await w.finished(t.id);
+
+  expect(w.tasks.getRun(started.id)).toMatchObject({
+    status: "succeeded",
+    summary: "hello",
+  });
+  await waitFor(
+    () =>
+      (w.pool.get(target.id)?.sessionManager.getBranch().length ?? 0) > branch,
+    "交付进目标会话",
+    10_000,
+  );
+  const notices = readNotices(file, path.dirname(file), target.id);
+  expect(notices.at(-1)).toMatchObject({
+    kind: "schedule",
+    schedule: {
+      taskName: "deliver-notice",
+      prompt: "",
+      delivery: { output: "hello", truncated: false, wake: false },
+    },
+  });
+  // 没有新起一轮：桩模型没收到请求，整轮结束后才追加
+  expect(stub.requests).toHaveLength(0);
+  expect(w.pool.get(target.id)?.info.running).toBe(false);
+  expect(assistants(file, target.id)).toBe(1);
+});
+
+test("交付 wake：同样进历史，并让模型回应一轮", async () => {
+  const w = world();
+  const target = await w.pool.create();
+  const file = await prime(w, target.id);
+  const frames = collector();
+  w.pool.get(target.id)?.subscribe(frames);
+  stub.requests.length = 0;
+  const t = deliverTask(w, target.id, "wake");
+  const started = await w.service.runNow(t.id);
+  await waitFor(
+    () => frames.types().includes("run.ended"),
+    "目标会话跑完一轮",
+    15_000,
+  );
+  await w.finished(t.id);
+
+  expect(w.tasks.getRun(started.id)).toMatchObject({
+    status: "succeeded",
+    summary: "hello",
+  });
+  expect(JSON.stringify(stub.requests.at(-1)?.body)).toContain("hello");
+  expect(JSON.stringify(stub.requests.at(-1)?.body)).toContain(
+    "Tell the user what it says.",
+  );
+  expect(assistants(file, target.id)).toBe(2);
+  expect(readNotices(file, path.dirname(file), target.id).at(-1)).toMatchObject(
+    {
+      kind: "schedule",
+      schedule: { delivery: { output: "hello", wake: true } },
+    },
+  );
+});
+
+test("交付的目标会话被删：这次运行 failed，任务以 target-gone 暂停", async () => {
+  const w = world();
+  const target = await w.pool.create();
+  await prime(w, target.id);
+  const t = deliverTask(w, target.id, "notice");
+  await w.pool.remove(target.id);
+  const started = await w.service.runNow(t.id);
+  await w.finished(t.id);
+
+  expect(w.tasks.getRun(started.id)).toMatchObject({
+    status: "failed",
+    summary: expect.stringContaining("delivery target session"),
+  });
+  expect(w.tasks.get(t.id)).toMatchObject({
+    enabled: false,
+    pausedReason: "target-gone",
+  });
 });

@@ -10,8 +10,11 @@ import type { ConfigBody } from "../store/session-configs.js";
 import {
   CATCH_UP_MODES,
   type CatchUp,
+  DELIVER_MODES,
+  type DeliverMode,
   NOTIFY_MODES,
   type NotifyMode,
+  type ScriptDeliver,
   type ScriptSpec,
   type SessionSpec,
   TASK_KINDS,
@@ -171,6 +174,20 @@ function parseScript(raw: Record<string, unknown>): ScriptSpec {
       raw.timeoutSec === undefined
         ? DEFAULT_TIMEOUT_SEC
         : int(raw.timeoutSec, "timeout seconds", 1, MAX_TIMEOUT_SEC),
+    deliver: parseDeliver(raw.deliver),
+  };
+}
+
+// 交付：缺省没有；给了就只认 notice / wake，模式缺省 notice
+function parseDeliver(raw: unknown): ScriptDeliver | null {
+  if (raw === undefined || raw === null) return null;
+  if (!isObject(raw)) return fail("deliver must be an object");
+  return {
+    sessionId: text(raw.sessionId, "deliver.sessionId", 200),
+    mode:
+      raw.mode === undefined
+        ? "notice"
+        : oneOf<DeliverMode>(raw.mode, DELIVER_MODES, "deliver.mode"),
   };
 }
 

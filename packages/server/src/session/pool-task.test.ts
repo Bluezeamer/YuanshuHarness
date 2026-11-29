@@ -194,6 +194,37 @@ test("wake：往会话注入定时消息并触发一轮，模型收到任务名�
   );
 });
 
+test("wake 不触发一轮（triggerTurn 为 false）：消息进历史，模型没收到请求", async () => {
+  boot();
+  const plain = await pool.create();
+  const frames = collector();
+  pool.get(plain.id)?.subscribe(frames);
+  const ok = await pool.wake(
+    plain.id,
+    'Scheduled task "weather": sunny',
+    {
+      ...notice,
+      prompt: "",
+      delivery: {
+        output: "sunny",
+        truncated: false,
+        logPath: null,
+        wake: false,
+      },
+    },
+    false,
+  );
+  expect(ok).toBe(true);
+  await waitFor(() => frames.types().includes("notice"), "交付的消息", 10_000);
+  expect(frames.frames.find((f) => f.type === "notice")?.data).toMatchObject({
+    kind: "schedule",
+    schedule: { delivery: { output: "sunny" } },
+  });
+  // 没有新起一轮：桩模型没收到请求，也没有 run.ended
+  expect(stub.requests).toHaveLength(0);
+  expect(frames.types()).not.toContain("run.ended");
+});
+
 test("isAlive：刚建好还没有会话文件的会话也算（新会话第一轮就要能给自己设闹钟），不存在与已归档不算", async () => {
   boot();
   const fresh = await pool.create();

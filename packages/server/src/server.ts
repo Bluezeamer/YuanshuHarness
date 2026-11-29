@@ -1028,6 +1028,8 @@ export function createServer(
               reveal: (id) => secrets.reveal(id),
               dataDir: config.dataDir,
               appDir: (name) => (apps.has(name) ? apps.dirOf(name) : null),
+              deliver: (id, text, notice, triggerTurn) =>
+                pool.wake(id, text, notice, triggerTurn),
             }),
             session: (ctx) => sessionRunner.run(ctx),
             wake: wakeRunner({
@@ -1049,6 +1051,7 @@ export function createServer(
           hostExists: (id) => environments.get(id) !== null,
           workspaceExists: (id) => workspaceStore.get(id) !== undefined,
           sessionAlive: (id) => pool.isAlive(id),
+          workspaceOfSession: (id) => pool.workspaceIdOf(id),
           appExists: (name) => apps.has(name),
         });
         taskServiceRef = taskService;

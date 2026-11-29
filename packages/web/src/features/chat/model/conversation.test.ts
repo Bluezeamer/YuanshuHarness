@@ -310,6 +310,51 @@ test("notice（定时唤醒）：按到达位置落点；缺任务名或时间�
   expect(s.notices).toHaveLength(1);
 });
 
+test("notice（脚本结果交付）：解析不丢 delivery，缺字段按缺省；output 不是字符串就当没有交付", () => {
+  const base = {
+    taskId: "t2",
+    taskName: "每日天气",
+    dueAt: "2026-11-28T00:00:00.000Z",
+    prompt: "",
+  };
+  const delivery = {
+    output: "晴 18°C",
+    truncated: true,
+    logPath: "/x.log",
+    wake: true,
+  };
+  let s = reduce(
+    initial,
+    f("notice", { kind: "schedule", schedule: { ...base, delivery } }),
+  );
+  expect(s.notices).toHaveLength(1);
+  expect(
+    s.notices[0]?.kind === "schedule" && s.notices[0].schedule.delivery,
+  ).toEqual(delivery);
+  // 只给了 output：其余按缺省
+  s = reduce(
+    initial,
+    f("notice", {
+      kind: "schedule",
+      schedule: { ...base, delivery: { output: "x" } },
+    }),
+  );
+  expect(
+    s.notices[0]?.kind === "schedule" && s.notices[0].schedule.delivery,
+  ).toEqual({ output: "x", truncated: false, logPath: null, wake: false });
+  // output 不是字符串：卡片仍在，但按唤醒卡片处理
+  s = reduce(
+    initial,
+    f("notice", {
+      kind: "schedule",
+      schedule: { ...base, delivery: { output: 1 } },
+    }),
+  );
+  expect(
+    s.notices[0]?.kind === "schedule" && s.notices[0].schedule.delivery,
+  ).toBeUndefined();
+});
+
 test("jobs.updated 只让版本号加一", () => {
   const s = reduce(initial, f("jobs.updated", {}));
   expect(s).toEqual({ ...initial, jobsRev: 1 });

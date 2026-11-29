@@ -1,6 +1,8 @@
 import type { Tier } from "../../../api/defaults";
+import type { LibrarySession } from "../../../api/sessionLibrary";
 import type {
   CatchUp,
+  DeliverMode,
   NewTask,
   NotifyMode,
   PauseReason,
@@ -58,6 +60,34 @@ export const CATCH_UP_HINT: Record<CatchUp, string> = {
   none: "Server 停机期间错过的触发就算了，等下一次。",
   once: "Server 停机期间错过了，启动后补跑一次。",
 };
+
+export const DELIVER_LABEL: Record<DeliverMode, string> = {
+  notice: "只记录",
+  wake: "并唤醒模型",
+};
+
+export const DELIVER_HINT: Record<DeliverMode, string> = {
+  notice:
+    "输出作为一条通知放进会话，不调用模型；之后在那个会话里聊天，模型看得到。",
+  wake: "输出放进会话后立刻唤醒模型回应，每次运行会多花一轮模型额度。",
+};
+
+/** 交付目标的下拉项：最近更新的在前，标题后面带编号与更新时间（会话常常同名）。 */
+export function deliverTargets(
+  sessions: readonly Pick<
+    LibrarySession,
+    "id" | "title" | "no" | "updatedAt"
+  >[],
+  max = 100,
+): { id: string; name: string }[] {
+  return [...sessions]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, max)
+    .map((s) => ({
+      id: s.id,
+      name: `${s.title}${s.no ? ` ${s.no}` : ""} · ${fmtDateTime(s.updatedAt)}`,
+    }));
+}
 
 export const TIER_LABEL: Record<Tier, string> = {
   rules: "按规则",
@@ -239,6 +269,9 @@ export interface Editable {
   args: string;
   cwd: string;
   timeout: string;
+  /** 脚本成功后把输出放进哪个会话；空串是不交付。 */
+  deliverTo: string;
+  deliverMode: DeliverMode;
   /** session 与 wake 共用。 */
   prompt: string;
   /** session：运行出来的会话归哪个工作区。 */
@@ -265,6 +298,8 @@ export function blankEditable(host: string, workspaceId: string): Editable {
     args: "",
     cwd: "",
     timeout: "600",
+    deliverTo: "",
+    deliverMode: "notice",
     prompt: "",
     workspaceId,
     app: "",
@@ -294,6 +329,8 @@ export function editableOf(t: TaskView): Editable {
       args: t.spec.args.join("\n"),
       cwd: t.spec.cwd ?? "",
       timeout: String(t.spec.timeoutSec),
+      deliverTo: t.spec.deliver?.sessionId ?? "",
+      deliverMode: t.spec.deliver?.mode ?? "notice",
     };
   if (t.kind === "session")
     return {
@@ -370,7 +407,9 @@ export function patchOf(t: TaskView, d: Editable): TaskPatch {
       d.command !== was.command ||
       d.args !== was.args ||
       d.cwd !== was.cwd ||
-      d.timeout !== was.timeout
+      d.timeout !== was.timeout ||
+      d.deliverTo !== was.deliverTo ||
+      d.deliverMode !== was.deliverMode
     )
       patch.spec = {
         ...t.spec,
@@ -379,6 +418,9 @@ export function patchOf(t: TaskView, d: Editable): TaskPatch {
         args: argList(d.args),
         cwd: d.cwd.trim() || null,
         timeoutSec: int(d.timeout, 1, TIMEOUT_MAX) ?? t.spec.timeoutSec,
+        deliver: d.deliverTo
+          ? { sessionId: d.deliverTo, mode: d.deliverMode }
+          : null,
       };
   } else if (t.kind === "session") {
     if (
@@ -418,6 +460,9 @@ export function newTaskOf(kind: "script" | "session", d: Editable): NewTask {
         args: argList(d.args),
         ...(d.cwd.trim() ? { cwd: d.cwd.trim() } : {}),
         timeoutSec: int(d.timeout, 1, TIMEOUT_MAX) ?? 600,
+        ...(d.deliverTo
+          ? { deliver: { sessionId: d.deliverTo, mode: d.deliverMode } }
+          : {}),
       },
     };
   return {

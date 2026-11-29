@@ -5,8 +5,10 @@ import path from "node:path";
 import { shq } from "../env/ssh.js";
 import type { ExecEnv } from "../env/types.js";
 import { type Reveal, resolveEntries } from "../mcp/resolve.js";
-import type { RunContextOf, RunResult } from "./scheduler.js";
-import { TailLog } from "./tail-log.js";
+import { deliveryText, outputOf } from "./deliver.js";
+import { PauseTask, type RunContextOf, type RunResult } from "./scheduler.js";
+import { LOG_CAP, TailLog } from "./tail-log.js";
+import type { ScheduleNotice } from "./types.js";
 
 const SUMMARY_MAX = 500;
 
@@ -17,6 +19,13 @@ export interface ScriptRunnerDeps {
   dataDir: string;
   /** 应用的真实目录；挂在应用上的任务缺省在这里跑，并带上 APP_DATA。 */
   appDir?(name: string): string | null;
+  /** 把交付的文字注入目标会话；会话不存在或已归档返回 false。 */
+  deliver(
+    sessionId: string,
+    text: string,
+    notice: ScheduleNotice,
+    triggerTurn: boolean,
+  ): Promise<boolean>;
 }
 
 // command 原样交给 shell（可以写管道与重定向），args 逐个加引号追加在后面。
@@ -59,6 +68,46 @@ export function scriptRunner(deps: ScriptRunnerDeps) {
           env: merged,
         },
       );
+      // 交付：成功且有输出才做；取值要在 finally 关日志之前
+      const deliver = spec.deliver;
+      if (exitCode === 0 && deliver) {
+        const all = log.text(LOG_CAP);
+        if (all !== "") {
+          const { output, truncated } = outputOf(all);
+          const wake = deliver.mode === "wake";
+          const notice: ScheduleNotice = {
+            taskId: task.id,
+            taskName: task.name,
+            dueAt: run.dueAt,
+            prompt: "",
+            delivery: { output, truncated, logPath: log.file, wake },
+          };
+          const injected = await deps.deliver(
+            deliver.sessionId,
+            deliveryText({
+              taskName: task.name,
+              dueAt: run.dueAt,
+              output,
+              truncated,
+              logPath: log.file,
+              wake,
+            }),
+            notice,
+            wake,
+          );
+          if (!injected)
+            throw new PauseTask(
+              "target-gone",
+              "The delivery target session no longer exists or is archived.",
+            );
+          return {
+            status: "succeeded",
+            exitCode,
+            logPath: log.file,
+            summary: output,
+          };
+        }
+      }
       return {
         status: exitCode === 0 ? "succeeded" : "failed",
         exitCode,

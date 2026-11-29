@@ -20,6 +20,7 @@ export interface TaskDetailProps {
   store: TasksStore;
   hosts: readonly Brief[];
   workspaces: readonly Brief[];
+  sessions: readonly Brief[];
   apps: readonly Brief[];
   /** 暂停 / 继续 / 立即运行 / 用会话调整 / 删除是立即执行的动作，由页面统一做并弹提示。 */
   onToggle: () => void;
@@ -34,6 +35,7 @@ export function TaskDetail({
   store,
   hosts,
   workspaces,
+  sessions,
   apps,
   onToggle,
   onRun,
@@ -152,6 +154,7 @@ export function TaskDetail({
               patch={patch}
               hosts={hosts}
               workspaces={workspaces}
+              sessions={sessions}
               apps={apps}
               task={task}
               onOpenTarget={() =>

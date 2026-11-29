@@ -50,6 +50,7 @@ export const scriptTask = (
       env: [],
       cwd: null,
       timeoutSec: 600,
+      deliver: null,
     },
     ...over,
   }) as TaskView;
@@ -124,6 +125,13 @@ export interface Seed {
   logs?: Record<string, string>;
   /** 已登记的应用名（任务可以挂靠）。 */
   apps?: string[];
+  /** 普通会话列表（脚本任务的输出可以交付到它们）。 */
+  sessions?: {
+    id: string;
+    title: string;
+    no: string | null;
+    updatedAt: string;
+  }[];
 }
 
 /** 假服务端：任务 CRUD、立即运行、运行记录与日志、工作区与连接。名称唯一不分大小写。 */
@@ -145,6 +153,14 @@ export function fakeApi(seed: Seed = {}) {
       return reply(200, {
         server: { host: "server", environmentId: "local", label: "server" },
         connections: [{ id: "gpu", label: "GPU 训练机" }],
+      });
+    if (method === "GET" && path === "/api/v1/sessions")
+      return reply(200, {
+        sessions: (seed.sessions ?? []).map((s) => ({
+          createdAt: s.updatedAt,
+          running: false,
+          ...s,
+        })),
       });
     if (method === "GET" && path === "/api/v1/apps")
       return reply(200, { apps: (seed.apps ?? []).map((name) => ({ name })) });

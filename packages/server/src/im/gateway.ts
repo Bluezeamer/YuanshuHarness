@@ -3,6 +3,7 @@
 // 聊天语义（命令、当前会话、弹窗、附件）在 chat-ops.ts；这里只管把它们接上适配器与会话库。
 
 import { taskPushBody, taskPushKind } from "../push/task.js";
+import { DELIVER_MAX } from "../schedule/deliver.js";
 import type { TaskRecord, TaskRun } from "../schedule/types.js";
 import type { SessionView } from "../session/library.js";
 import type { FeedEvent } from "../session/session-feed.js";
@@ -127,7 +128,7 @@ export class ImGateway {
     if (!kind) return;
     const workspaceId = task.workspaceId;
     if (workspaceId === null) return;
-    const body = taskPushBody(task, run);
+    const body = taskPushBody(task, run, DELIVER_MAX);
     for (const chat of this.deps.store.chatsOfWorkspace(workspaceId))
       void this.chatOps.say(chat, taskNoticeLine(kind, task.name, body));
   }

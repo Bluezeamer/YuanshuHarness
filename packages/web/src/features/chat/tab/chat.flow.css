@@ -220,6 +220,13 @@
     padding: 0 8px 0 24px;
   }
 
+  .ch-sys-body {
+    margin: 0;
+    padding: 4px 8px 4px 24px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   /* ---------- 目标续跑线：比回执更淡的一行 ---------- */
   .ch-goal-round {
     display: flex;

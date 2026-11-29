@@ -8,6 +8,8 @@ export interface ReceiptView {
   text: string;
   /** 额外一行说明，如出错信息 */
   note?: string;
+  /** 回执要带的一小段内容（如脚本任务的输出），保留换行 */
+  body?: string;
   time: string;
 }
 
@@ -20,6 +22,7 @@ export function Receipt({ r }: { r: ReceiptView }) {
         {r.time && <span className="t-mono">{r.time}</span>}
         <Chip className="ch-sys-badge t-mono">{r.badge}</Chip>
       </div>
+      {r.body && <p className="ch-sys-body t-plain">{r.body}</p>}
       {r.note && <p className="ch-sys-note t-aux">{r.note}</p>}
     </div>
   );

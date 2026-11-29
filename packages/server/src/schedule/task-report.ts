@@ -32,6 +32,11 @@ function contentLines(t: TaskRecord, hostName: (envId: string) => string) {
       `Command: ${clip(commandLine(spec.command, spec.args), 500)}`,
       `Directory: ${spec.cwd ?? (t.app ? `(the app directory of "${t.app}")` : "(the task's own directory)")}`,
       `Timeout: ${spec.timeoutSec} s`,
+      ...(spec.deliver
+        ? [
+            `Deliver: ${spec.deliver.mode} into session ${spec.deliver.sessionId}`,
+          ]
+        : []),
     ];
   if ("targetSessionId" in spec)
     return [

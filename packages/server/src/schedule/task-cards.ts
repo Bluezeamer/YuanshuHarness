@@ -30,6 +30,14 @@ const CATCH_UP: Record<CatchUp, string> = {
   once: "停机错过的触发补跑一次",
 };
 
+// 交付：成功运行的输出进调用它的会话（仅记录，或让它回应）；旧数据里没有这个字段，按真值判断
+const deliverLabel = (deliver: ScriptSpec["deliver"] | undefined) =>
+  !deliver
+    ? "无"
+    : deliver.mode === "wake"
+      ? "运行成功后把输出放进本会话，并让模型回应"
+      : "运行成功后把输出放进本会话（仅记录，不触发模型）";
+
 type Spec = ScriptSpec | SessionSpec | WakeSpec;
 
 /** 卡片里要把引用翻成人话：环境 id → 主机名，会话 id → 「本会话」或 id。 */
@@ -89,6 +97,10 @@ const whenLines = (schedule: TaskSchedule, now: Date): string[] => [
   `接下来：${upcomingText(schedule, now).join("、") || "没有了"}`,
 ];
 
+// 交付型的脚本任务创建时推送缺省改成 done（service.ts 的 create 同一份规则），卡片要照实写
+const defaultNotify = (input: NewTaskInput): NotifyMode =>
+  input.kind === "script" && input.spec.deliver ? "done" : "failure";
+
 export function createCard(
   input: NewTaskInput,
   schedule: TaskSchedule,
@@ -102,8 +114,11 @@ export function createCard(
       `类型：${KIND[input.kind]}`,
       ...whenLines(schedule, now),
       ...(input.app ? [appLine(input.app)] : []),
+      ...(input.kind === "script" && input.spec.deliver
+        ? [`交付：${deliverLabel(input.spec.deliver)}`]
+        : []),
       ...contentLines(input.spec, names, input.app ?? null),
-      `推送：${NOTIFY[input.notify ?? "failure"]}`,
+      `推送：${NOTIFY[input.notify ?? defaultNotify(input)]}`,
       `补跑：${CATCH_UP[input.catchUp ?? ("at" in schedule ? "once" : "none")]}`,
       ...(input.kind === "script"
         ? ["命令现在批准一次，之后每次触发都直接运行，不再询问。"]
@@ -149,6 +164,13 @@ function changeLines(
     );
     for (const [i, line] of after.entries())
       if (line !== before[i]) out.push(`${before[i] ?? ""} → ${line}`);
+    if ("command" in p.spec) {
+      const was = task.kind === "script" ? task.spec.deliver : null;
+      if (deliverLabel(was) !== deliverLabel(p.spec.deliver))
+        out.push(
+          `交付：${deliverLabel(was)} → ${deliverLabel(p.spec.deliver)}`,
+        );
+    }
   }
   return out;
 }

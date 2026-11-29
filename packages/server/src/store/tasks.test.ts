@@ -39,6 +39,7 @@ const scriptSpec: ScriptSpec = {
   ],
   cwd: "/tmp",
   timeoutSec: 600,
+  deliver: null,
 };
 
 const sessionSpec: SessionSpec = {

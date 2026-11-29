@@ -40,15 +40,24 @@ export function taskPushKind(
 }
 
 /**
- * 通知正文：会话任务取最后一条助手消息的开头（它是模型写给用户的回复）；脚本任务只写退出码，
- * 日志是命令的输出，绝不上通知；唤醒没有正文。
+ * 通知正文：会话任务取最后一条助手消息的开头（它是模型写给用户的回复）；设了交付的脚本任务取脚本打印的输出（就是交付进会话的
+ * 那段文字，最多 max 个字符）；其余脚本任务只写退出码，不转发整段日志；唤醒没有正文。
  */
 export function taskPushBody(
-  task: Pick<TaskRecord, "kind">,
-  run: Pick<TaskRun, "summary" | "exitCode">,
+  task: Pick<TaskRecord, "kind" | "spec">,
+  run: Pick<TaskRun, "summary" | "exitCode" | "status">,
+  max = SUMMARY_MAX,
 ): string {
   if (task.kind === "session")
     return Array.from(run.summary.trim()).slice(0, SUMMARY_MAX).join("");
+  if (
+    task.kind === "script" &&
+    "deliver" in task.spec &&
+    task.spec.deliver &&
+    run.status === "succeeded" &&
+    run.summary.trim() !== ""
+  )
+    return Array.from(run.summary.trim()).slice(0, max).join("");
   if (task.kind === "script" && run.exitCode !== null)
     return `exit code ${run.exitCode}`;
   return "";

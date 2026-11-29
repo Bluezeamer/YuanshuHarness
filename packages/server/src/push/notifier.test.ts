@@ -1,6 +1,7 @@
 // 通知的触发与策略：真 SessionFeed + 假 send + 假定时器。
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { makeTmpDir } from "../../test/support/tmp-registry.js";
+import { sessionSpec } from "../schedule/testkit.js";
 import type { TaskRecord, TaskRun } from "../schedule/types.js";
 import type { SessionStatus, SessionView } from "../session/library.js";
 import type { FeedEvent } from "../session/session-feed.js";
@@ -437,6 +438,7 @@ void _feedEventType;
 const taskOf = (
   notify: TaskRecord["notify"],
   kind: TaskRecord["kind"] = "session",
+  spec: unknown = sessionSpec(),
 ) =>
   ({
     id: "t1",
@@ -444,6 +446,7 @@ const taskOf = (
     kind,
     notify,
     pausedReason: null,
+    spec,
   }) as TaskRecord;
 const runOf = (over: Partial<TaskRun> = {}) =>
   ({

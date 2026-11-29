@@ -3,6 +3,7 @@ import { fmtDateTime } from "../../../ui";
 import {
   adjustDraft,
   blankEditable,
+  deliverTargets,
   durationText,
   editableOf,
   newTaskOf,
@@ -167,6 +168,66 @@ describe("patchOf：只发有变化的部分", () => {
     });
   });
 
+  test("交付：editableOf 读出目标与方式；改了就带完整 spec，清空发 null；新建只在选了会话时才带 deliver", () => {
+    const t = scriptTask("w", {
+      spec: {
+        host: "local",
+        command: "echo hi",
+        args: [],
+        env: [],
+        cwd: null,
+        timeoutSec: 600,
+        deliver: { sessionId: "s1", mode: "wake" },
+      },
+    });
+    const d = editableOf(t);
+    expect(d.deliverTo).toBe("s1");
+    expect(d.deliverMode).toBe("wake");
+    expect(patchOf(t, d)).toEqual({});
+    expect(patchOf(t, { ...d, deliverMode: "notice" })).toMatchObject({
+      spec: { deliver: { sessionId: "s1", mode: "notice" } },
+    });
+    expect(patchOf(t, { ...d, deliverTo: "" })).toMatchObject({
+      spec: { deliver: null },
+    });
+    const fresh = { ...blankEditable("local", ""), name: "n", command: "x" };
+    const plain = newTaskOf("script", fresh);
+    expect("deliver" in plain.spec).toBe(false);
+    expect(
+      newTaskOf("script", { ...fresh, deliverTo: "s9" }).spec,
+    ).toMatchObject({ deliver: { sessionId: "s9", mode: "notice" } });
+  });
+
+  test("交付目标的下拉项：最近更新的在前，用展示标题（不是 name）并带编号，最多 max 个", () => {
+    const list = deliverTargets(
+      [
+        {
+          id: "a",
+          title: "旧",
+          no: "#0001",
+          updatedAt: "2026-11-01T00:00:00.000Z",
+        },
+        {
+          id: "b",
+          title: "偏振片的作用是什么?",
+          no: "#0002",
+          updatedAt: "2026-11-03T00:00:00.000Z",
+        },
+        {
+          id: "c",
+          title: "新对话",
+          no: null,
+          updatedAt: "2026-11-02T00:00:00.000Z",
+        },
+      ],
+      2,
+    );
+    expect(list.map((x) => x.id)).toEqual(["b", "c"]);
+    expect(list[0]?.name.startsWith("偏振片的作用是什么? #0002 · ")).toBe(true);
+    // 没编号（还没进索引）就不写编号，也不留多余空格
+    expect(list[1]?.name.startsWith("新对话 · ")).toBe(true);
+  });
+
   test("脚本：spec 整个替换，没动的项（env）沿用；参数按行拆、空行丢掉，目录留空 = null", () => {
     const t = scriptTask("a", {
       spec: {
@@ -176,6 +237,7 @@ describe("patchOf：只发有变化的部分", () => {
         env: [{ key: "K", value: "v" }],
         cwd: "/srv",
         timeoutSec: 600,
+        deliver: null,
       },
     });
     expect(
@@ -195,6 +257,7 @@ describe("patchOf：只发有变化的部分", () => {
         env: [{ key: "K", value: "v" }],
         cwd: null,
         timeoutSec: 30,
+        deliver: null,
       },
     });
   });

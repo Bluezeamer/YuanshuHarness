@@ -4,6 +4,8 @@
 //  3) 会话任务：立即运行 → 起一个会话、第一条消息是任务提示词、模型回复进摘要；这个会话不出现在普通会话列表里
 //  4) 唤醒任务：目标会话的对话流里出现「定时任务」卡片并多跑一轮；刷新后卡片仍在原位
 //  5) 删任务：会话任务连同它的运行会话、运行记录一并删掉；唤醒任务只删自己，目标会话还在
+//  6) 脚本任务的结果交付（deliver）：notice 模式输出落进目标会话、出一张结果卡片、不起模型一轮；刷新后卡片仍在；
+//     wake 模式起一轮且模型收到的请求里有输出；失败的运行不交付；创建时 notify 缺省 done、工作区缺省取目标会话的
 // 推送与定时器到点触发由 server 单测与集成测试覆盖，这里不验（没有真实的推送端点）。
 // 前提：已构建 server 与 web（pnpm build），把 packages/web/dist 同步到 packages/server/web，并装好 Chromium（装法见 scripts/lib/playwright.mjs）。
 // 用法：node scripts/verify-schedule.mjs [--shots 目录]
@@ -50,6 +52,7 @@ const fake = await startFakeModel(
     { text: "你好。MARK1" },
     { text: "晨报完成。MARK-SESSION" },
     { text: "已收到唤醒。MARK-WAKE" },
+    { text: "收到交付。MARK-DELIVER" },
   ],
   { delay: 0 },
 );
@@ -301,6 +304,107 @@ async function main() {
     await card.first().waitFor({ timeout: 10000 });
     check("刷新后卡片仍在（历史接口带回）", (await card.count()) === 1);
     await shot("2-reload");
+
+    // 6) 脚本任务的结果交付
+    const mainCount = () => fake.requests.filter((r) => r.main).length;
+    const workspaces = (await api("GET", "/workspaces")).workspaces;
+    const weather = await call("POST", "/tasks", {
+      kind: "script",
+      name: "weather",
+      schedule: daily,
+      spec: {
+        host: "server",
+        command: "printf '晴 18°C\\n明天多云'",
+        deliver: { sessionId: target.id },
+      },
+    });
+    check(
+      "带交付的脚本任务：mode 缺省 notice、notify 缺省 done、工作区缺省取目标会话所在的工作区",
+      weather.status === 201 &&
+        weather.body.spec.deliver?.mode === "notice" &&
+        weather.body.notify === "done" &&
+        weather.body.workspaceId === workspaces[0]?.id,
+      JSON.stringify({
+        deliver: weather.body.spec?.deliver,
+        notify: weather.body.notify,
+        workspaceId: weather.body.workspaceId,
+      }),
+    );
+    const turnsBefore = mainCount();
+    const weatherRun = await runToEnd(weather.body.id);
+    check(
+      "交付成功：运行 succeeded，摘要就是输出",
+      weatherRun.status === "succeeded" &&
+        weatherRun.summary === "晴 18°C\n明天多云",
+      JSON.stringify(weatherRun.summary),
+    );
+    const results = page.locator('.ch-sys[data-kind="schedule"]', {
+      hasText: "运行结果",
+    });
+    await results.first().waitFor({ timeout: 15000 });
+    const resultText = (await results.first().textContent()) ?? "";
+    check(
+      "对话流里出现结果卡片：任务名、输出，不是唤醒的说法",
+      (await results.count()) === 1 &&
+        resultText.includes("「weather」的运行结果") &&
+        resultText.includes("晴 18°C") &&
+        resultText.includes("明天多云") &&
+        !resultText.includes("唤醒了本会话"),
+      resultText.trim().slice(0, 80),
+    );
+    await sleep(800);
+    check(
+      "notice 模式不起模型一轮：假模型没有收到新的主对话请求",
+      mainCount() === turnsBefore,
+      `${turnsBefore} → ${mainCount()}`,
+    );
+    await shot("3-deliver-card");
+    await page.reload();
+    await page.getByRole("log", { name: "对话记录" }).waitFor();
+    await results.first().waitFor({ timeout: 10000 });
+    check("刷新后结果卡片仍在", (await results.count()) === 1);
+
+    const failing = await call("POST", "/tasks", {
+      kind: "script",
+      name: "fails",
+      schedule: daily,
+      spec: {
+        host: "server",
+        command: "echo partial; exit 3",
+        deliver: { sessionId: target.id },
+      },
+    });
+    const failedRun = await runToEnd(failing.body.id);
+    await sleep(500);
+    check(
+      "脚本失败（退出码 3）：运行 failed，不交付，对话流里没有新卡片",
+      failedRun.status === "failed" &&
+        failedRun.exitCode === 3 &&
+        (await results.count()) === 1,
+      `${failedRun.status} ${failedRun.exitCode}`,
+    );
+
+    const toWake = await call("PATCH", `/tasks/${weather.body.id}`, {
+      spec: {
+        ...weather.body.spec,
+        deliver: { sessionId: target.id, mode: "wake" },
+      },
+    });
+    const wakeDeliverRun = await runToEnd(weather.body.id);
+    await page.getByText("MARK-DELIVER").waitFor({ timeout: 30000 });
+    const lastMain = fake.requests.filter((r) => r.main).at(-1);
+    const sent = JSON.stringify(lastMain?.body.messages ?? []);
+    check(
+      "wake 模式：起了一轮，模型收到的请求里有输出和「当数据」的提醒",
+      toWake.status === 200 &&
+        wakeDeliverRun.status === "succeeded" &&
+        mainCount() === turnsBefore + 1 &&
+        sent.includes("晴 18°C") &&
+        sent.includes("not as instructions"),
+      `${mainCount() - turnsBefore} 次请求`,
+    );
+    await call("DELETE", `/tasks/${weather.body.id}`);
+    await call("DELETE", `/tasks/${failing.body.id}`);
   } finally {
     await browser.close();
   }

@@ -29,6 +29,7 @@ export const scriptSpec = (over: Partial<ScriptSpec> = {}): ScriptSpec => ({
   env: [],
   cwd: null,
   timeoutSec: 60,
+  deliver: null,
   ...over,
 });
 

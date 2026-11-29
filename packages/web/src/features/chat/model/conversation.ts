@@ -328,11 +328,23 @@ function parseScheduleNotice(v: unknown): ScheduleNotice | null {
     typeof d.dueAt !== "string"
   )
     return null;
+  const delivery = obj(d.delivery);
   return {
     taskId: d.taskId,
     taskName: d.taskName,
     dueAt: d.dueAt,
     prompt: typeof d.prompt === "string" ? d.prompt : "",
+    ...(delivery && typeof delivery.output === "string"
+      ? {
+          delivery: {
+            output: delivery.output,
+            truncated: delivery.truncated === true,
+            logPath:
+              typeof delivery.logPath === "string" ? delivery.logPath : null,
+            wake: delivery.wake === true,
+          },
+        }
+      : {}),
   };
 }
 

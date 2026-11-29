@@ -1,6 +1,7 @@
 import type { Tier } from "../../../api/defaults";
 import type {
   CatchUp,
+  DeliverMode,
   NotifyMode,
   TaskKind,
   TaskView,
@@ -17,6 +18,8 @@ import {
 import {
   CATCH_UP_HINT,
   CATCH_UP_LABEL,
+  DELIVER_HINT,
+  DELIVER_LABEL,
   DESC_MAX,
   type Editable,
   MAX_MINUTES_MAX,
@@ -32,6 +35,7 @@ import type { Brief } from "./store";
 
 const NOTIFY_MODES = Object.keys(NOTIFY_LABEL) as NotifyMode[];
 const CATCH_UPS = Object.keys(CATCH_UP_LABEL) as CatchUp[];
+const DELIVER_MODES = Object.keys(DELIVER_LABEL) as DeliverMode[];
 const TIERS = Object.keys(TIER_LABEL) as Tier[];
 
 export interface TaskFieldsProps {
@@ -40,6 +44,8 @@ export interface TaskFieldsProps {
   patch: (change: Partial<Editable>) => void;
   hosts: readonly Brief[];
   workspaces: readonly Brief[];
+  /** 脚本输出可以交付到的会话。 */
+  sessions: readonly Brief[];
   /** 可以挂靠的应用（唤醒任务不显示这一项）。 */
   apps: readonly Brief[];
   /** 已存在的任务：触发下面补一行已保存的预览，唤醒类显示目标会话。新建时不传。 */
@@ -62,6 +68,7 @@ export function TaskFields(p: TaskFieldsProps) {
       <BasicBlock {...p} />
       <TriggerBlock {...p} />
       <ContentBlock {...p} />
+      <DeliverBlock {...p} />
       <PolicyBlock {...p} />
     </>
   );
@@ -370,6 +377,63 @@ function configLine(c: {
   const caps =
     c.capabilities === null ? "能力不限制" : `${c.capabilities.length} 项能力`;
   return `${model} · ${caps}`;
+}
+
+/** 脚本成功后把输出交给一个会话（只有脚本任务有）：不用模型，结果直接落在对话里。 */
+function DeliverBlock({ kind, d, patch, sessions }: TaskFieldsProps) {
+  if (kind !== "script") return null;
+  return (
+    <section className="st-block" aria-label="交付">
+      <header className="st-block-h t-group">交付</header>
+      <SettingRow
+        label="结果交给"
+        description="脚本成功且有输出时，把输出放进这个会话；不选就只记在运行记录里。"
+      >
+        {(c) => (
+          <Select
+            {...c}
+            value={d.deliverTo}
+            options={[
+              { value: "", label: "不交付" },
+              ...options(sessions, d.deliverTo, "已不存在的会话"),
+            ]}
+            // 交付的目的就是让你看到：推送还停在「仅失败」就顺手改成「每次完成」
+            onChange={(deliverTo) =>
+              patch(
+                deliverTo && d.notify === "failure"
+                  ? { deliverTo, notify: "done" }
+                  : { deliverTo },
+              )
+            }
+          />
+        )}
+      </SettingRow>
+      {d.deliverTo && (
+        <>
+          <SettingRow
+            label="交付方式"
+            description={DELIVER_HINT[d.deliverMode]}
+          >
+            <Segmented
+              size="sm"
+              aria-label="交付方式"
+              value={d.deliverMode}
+              onChange={(deliverMode) => patch({ deliverMode })}
+              options={DELIVER_MODES.map((m) => ({
+                value: m,
+                label: DELIVER_LABEL[m],
+              }))}
+            />
+          </SettingRow>
+          {d.notify !== "done" && (
+            <p className="tk-note t-aux">
+              要在手机上收到输出，把下面的「推送」设成「每次完成」。
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
 }
 
 function PolicyBlock({ d, patch }: TaskFieldsProps) {

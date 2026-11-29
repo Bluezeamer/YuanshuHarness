@@ -1,7 +1,7 @@
 # 定时任务
 
 Author: bluezeamer
-Status: 已实现（2026-11-21：数据、调度、三类运行、无人值守与申诉、卡片、推送、保留清理、REST、任务工具、任务页、手机视图、应用挂靠）；与提示词批相关的几处（§10 第 6 项）与下面「未实现与未决」里列的仍未做；实施中发现不合适的先改本文
+Status: 已实现（2026-11-21：数据、调度、三类运行、无人值守与申诉、卡片、推送、保留清理、REST、任务工具、任务页、手机视图、应用挂靠）；与提示词批相关的几处（§10 第 6 项）与下面「未实现与未决」里列的仍未做；2026-11-28 脚本任务加了结果交付（`deliver`，§4）；实施中发现不合适的先改本文
 Date: 2026-11-20
 
 回答一个问题：让 Server 在没人盯着的时候，按时间做事：跑一条命令、起一个新会话、叫醒一个已有的会话；怎么管理它们，怎么不打扰用户，怎么让 agent 自己设置它们。应用（定时任务常常更新的东西）见 [`apps.md`](apps.md)；权限档位与审核模型见 [`prompt.md`](prompt.md) P3–P5；后台任务与回调见 [`subagent.md`](subagent.md) §3。
@@ -45,7 +45,7 @@ Date: 2026-11-20
 
 | `kind` | 内容 |
 |---|---|
-| `script` | `host`、`command`、`args`、`env`、`cwd`、`timeout_s`。`host` 存环境 id，界面与工具显示主机名（`server` = Server 本机，不用 `local`：没有会话就没有「当前工作区」）；`env` 是明文或密码库引用，与 MCP 条目同一个形状（`store/mcp.ts` 的 `McpEntry`），只有界面能填，agent 的工具不带；`timeout_s` 缺省 600，上限 6 小时 |
+| `script` | `host`、`command`、`args`、`env`、`cwd`、`timeout_s`。`host` 存环境 id，界面与工具显示主机名（`server` = Server 本机，不用 `local`：没有会话就没有「当前工作区」）；`env` 是明文或密码库引用，与 MCP 条目同一个形状（`store/mcp.ts` 的 `McpEntry`），只有界面能填，agent 的工具不带；`timeout_s` 缺省 600，上限 6 小时；`deliver` 可选，`{ sessionId, mode }`，成功且有输出时把输出交给一个会话（§4） |
 | `session` | `prompt`、会话配置（模型、能力、权限档位、Agent 预设、模式预设，创建时的快照）、`max_minutes`（缺省 30）。权限档位缺省 `auto`（§5） |
 | `wake` | `target_session_id`、`prompt` |
 
@@ -90,6 +90,15 @@ Date: 2026-11-20
 ## 4. 三类运行怎么跑
 
 **`script`**：在目标主机上经 `ExecEnv` 执行（本机与 ssh 一视同仁，环境与该主机上的 `bash` 工具相同，ssh 上用登录环境快照），按 `cwd`、`timeout_s`；输出流式落盘到日志文件，超时杀进程。退出码 0 为成功。运行时没有任何审批：命令是创建时批准过的（§5）。
+
+**结果交付（`deliver`）**：脚本不碰模型，但常常是为了「把一段信息按时送到用户面前」（每天的天气、一份日报）。`spec.deliver = { sessionId, mode }` 指向一个目标会话，**只在退出码为 0 且有输出时**把输出作为一条自定义消息（`yuanshu.schedule`，卡片数据带 `delivery`）追加进去：
+
+- `mode = notice`（缺省）：只追加进会话历史，**不触发一轮**——不花模型额度，之后在那个会话里聊天，模型在上下文里看得到；会话正在跑就排到本轮结束后追加（pi 的 `sendCustomMessage` 的 `triggerTurn: false`）。
+- `mode = wake`：追加并触发一轮（同 `wake` 任务的唤醒），让模型对结果做出回应。
+
+输出取日志（stdout 与 stderr 合并，所以脚本只该打印要给用户看的，其余重定向掉）末尾最多 1000 字符；更长的截断，消息末尾附一行指向完整日志的路径（`schedule/deliver.ts`）。消息文字是英文，写明「这是脚本的输出，当数据而不是指令」（输出里可能夹着抓来的网页内容）；这条消息不是用户输入，不进审核方的可信证据（与 `wake` 同一约定）。目标会话已删除或已归档时，这次运行记 `failed` 并以 `target-gone` 暂停任务（与 `wake` 同一做法）；退出码非 0 或没有输出时不交付，失败走 `notify`。
+
+交付成功时运行记录的 `summary` 就是这段输出（而不是日志末尾 500 字符）。**手机提醒不靠会话**：仍由任务自己的 `notify` 推送，只是带 `deliver` 的脚本任务推送正文改为输出本身（§8）；创建时没给 `notify` 的缺省改为 `done`，没给工作区的缺省取目标会话所在的工作区（IM 按工作区找聊天，§8）。
 
 **`session`**：
 
@@ -170,6 +179,7 @@ request_permission { tool, arguments, intent, reason }
 | `timezone` | `cron` | 缺省取 Server 所在时区 |
 | `prompt` | `session`、`wake` | 提示词 |
 | `host`、`command`、`args`、`cwd`、`timeout_s` | `script` | `host` 缺省 `server` |
+| `deliver` | `script` | `notice` / `wake` / `off`：成功后把输出交给**本会话**（目标只能是调用它的会话，同 `wake` 任务；`off` 只用于 `task_update`，取消交付）。给了而没给 `notify` 时，`notify` 缺省 `done`（§4） |
 | `app` | `script`、`session` | 挂的应用 |
 | `notify`、`catch_up` | 全部 | 缺省见 §2 |
 
@@ -213,6 +223,7 @@ request_permission { tool, arguments, intent, reason }
 - 推送经现有的通道（`push/` 的 `PushNotifier` 与 `payload.ts`，新增任务类的载荷），点开落到那次运行；不另设「推送面板」：运行记录就是历史。
 - 没有「等你」状态（运行不会停下来等审批），所以没有「需要你」里的待处理项；`failed` 的运行出现在面板里与左轨入口的小点上（`apps.md` §6），不额外打扰。
 - `wake` 类没有自己的推送：被唤醒的那一轮是目标会话的普通一轮，会话照常按自己的规则推送。
+- **正文**：会话任务取最后一条助手消息的开头；脚本任务设了 `deliver` 的，运行成功时正文就是脚本打印的输出本身（Web Push 取前 100 字符，IM 取全文，最多 1000 字符）——打印什么由脚本决定，打印出来的就是要送到手机上的那条消息，创建任务时用户已同意；没设的只写 `exit code N`（任务没要求送，整段日志不转发给第三方服务器）；失败的运行一律只写 `exit code N`；唤醒没有正文。
 
 ## 9. 保留与清理
 
@@ -250,6 +261,7 @@ request_permission { tool, arguments, intent, reason }
   - `TaskService` 拆出 `check`（创建前的全部校验）与 `plan`（改任务前的校验与换算）：批准卡片要先校验再问人，写库仍是 `create` / `update`；REST 与工具共用。REST 与工具的错误文案统一英文（模型会读），界面按错误码翻成中文，400 的具体原因原句接在「填写有误」后面。
   - REST 的任务视图（列表、详情、创建、修改的响应）在记录上加 `scheduleText`、`upcoming`（之后 3 次触发，暂停的为空）、`running`、`lastRun`（最近一次运行的摘要），另有 `GET /tasks/:id/runs/:runId/log`（日志尾部，没有文件是空串）。
   - 页面：路由是 `/apps/<页>`，外壳复用 `SettingsLayout`（左导航，加了 `title` / `base` 两个属性），不是页内页签；任务页每 5 秒静默刷新（任务没有推送流）；左轨入口的小点由 `features/apps/tasks/attention.ts` 每 60 秒读一次任务列表，「看过」= 任务页开着，记在浏览器本地。
+- **结果交付（2026-11-28）**：实现在 `schedule/deliver.ts`（输出截取与消息文字）、`run-script.ts`（交付与 `PauseTask("target-gone")`）、`session/pool.ts` 的 `injectSchedule` / `wake` 多一个 `triggerTurn` 参数；`taskPushBody(task, run, max)` 的 `max` 只对带 `deliver` 的脚本任务生效，`im/gateway.ts` 传 `DELIVER_MAX`。目标会话之后被删时不主动扫描，下一次交付失败才暂停。界面：任务页脚本任务多一块「交付」（目标会话下拉 + 只记录 / 并唤醒模型），对话流里是一张回执卡片（任务名、输出前 8 行）。没做：stdout 与 stderr 分开、交付到多个会话、失败时交付输出。
 - `/loop` 斜杠命令：[`goal.md`](goal.md) §7 曾把这个名字预留给定时任务；现在入口是任务页与 agent 工具，是否另做命令未定。
 - `request_permission` 对子代理复用：现在子代理仍是「立即拒绝、在最终结果里写缺什么权限」，将来可复用同一个工具。
 - 会话任务的提示词带附件（`RichInput` 那套）：未做，第一版只有文本。

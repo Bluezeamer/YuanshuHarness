@@ -14,7 +14,7 @@ import {
 } from "../../test/support/im-gateway.js";
 import { type TaskPushKind, taskPushBody, taskPushKind } from "../push/task.js";
 import { scriptTask, sessionTask } from "../schedule/testkit.js";
-import type { TaskRecord, TaskRun } from "../schedule/types.js";
+import type { ScriptSpec, TaskRecord, TaskRun } from "../schedule/types.js";
 import type { SessionLibrary } from "../session/library.js";
 import type { SessionPool } from "../session/pool.js";
 import type { SessionFeed } from "../session/session-feed.js";
@@ -699,6 +699,38 @@ test("taskRan：脚本任务没有工作区不发；别的工作区的聊天不�
   s.gateway.taskRan(elsewhere, run());
   await flushTwice();
   expect(textsOf(s.adapter)).toEqual([]);
+});
+
+test("taskRan：交付型的脚本任务，IM 通知行带输出全文（最多 1000 字符）", async () => {
+  const s = await setup();
+  peerChat(s);
+  const task = scriptTask("天气", {
+    workspaceId: s.workspaceId,
+    notify: "done",
+  }) as TaskRecord;
+  const delivered = {
+    ...task,
+    spec: {
+      ...(task.spec as ScriptSpec),
+      deliver: { sessionId: "sess-1", mode: "notice" as const },
+    },
+  } as TaskRecord;
+  s.gateway.taskRan(delivered, run({ summary: "明天晴，12 度", exitCode: 0 }));
+  await flushTwice();
+  expect(textsOf(s.adapter)).toEqual([`任务「天气」完成了：明天晴，12 度`]);
+
+  const long = "x".repeat(1200);
+  s.gateway.taskRan(delivered, run({ summary: long, exitCode: 0 }));
+  await flushTwice();
+  expect(textsOf(s.adapter)[1]).toBe(`任务「天气」完成了：${"x".repeat(1000)}`);
+
+  // 失败时交付不发生，照旧是退出码
+  s.gateway.taskRan(
+    delivered,
+    run({ status: "failed", summary: "boom", exitCode: 1 }),
+  );
+  await flushTwice();
+  expect(textsOf(s.adapter)[2]).toBe("任务「天气」失败了：exit code 1");
 });
 
 // ---- 渠道 ----

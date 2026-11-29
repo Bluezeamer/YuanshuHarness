@@ -1,6 +1,7 @@
 import { fetchApps } from "../../../api/apps";
 import { listConnections } from "../../../api/connections";
 import { loadToken } from "../../../api/http";
+import { listLibrary } from "../../../api/sessionLibrary";
 import {
   createTask,
   deleteTask,
@@ -15,7 +16,7 @@ import {
 } from "../../../api/tasks";
 import { listWorkspaces } from "../../../api/workspaces";
 import { type ActionError, describeError } from "./errors";
-import { type Editable, patchOf, problemOf } from "./model";
+import { deliverTargets, type Editable, patchOf, problemOf } from "./model";
 
 type Failed = { ok: false } & ActionError;
 export type Outcome<T> = { ok: true; data: T } | Failed;
@@ -37,6 +38,8 @@ export type PageState =
       hosts: Brief[];
       /** 任务可以挂靠的应用；id 是应用名。 */
       apps: Brief[];
+      /** 脚本任务的输出可以交付到的会话，按最近更新排；name 已带上时间。 */
+      sessions: Brief[];
     };
 
 export interface StoreDeps {
@@ -98,11 +101,12 @@ export function createTasksStore(deps: StoreDeps = {}) {
     async load(): Promise<void> {
       if (state.phase !== "ready") set({ phase: "loading" });
       const t = token();
-      const [tasks, spaces, conns, apps] = await Promise.allSettled([
+      const [tasks, spaces, conns, apps, sessions] = await Promise.allSettled([
         fetchTasks(t),
         listWorkspaces(t),
         listConnections(t),
         fetchApps(t),
+        listLibrary(t, { status: ["running", "idle", "blocked"] }),
       ]);
       if (tasks.status === "rejected") {
         if (state.phase !== "ready")
@@ -135,6 +139,8 @@ export function createTasksStore(deps: StoreDeps = {}) {
           apps.status === "fulfilled"
             ? apps.value.map((a) => ({ id: a.name, name: a.name }))
             : [],
+        sessions:
+          sessions.status === "fulfilled" ? deliverTargets(sessions.value) : [],
       });
     },
 

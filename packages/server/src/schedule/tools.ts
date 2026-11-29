@@ -25,6 +25,7 @@ import { taskDetail, taskLine } from "./task-report.js";
 import type {
   CatchUp,
   NotifyMode,
+  ScriptSpec,
   TaskKind,
   TaskRecord,
   TaskSchedule,
@@ -87,13 +88,21 @@ interface Flat {
   args?: string[];
   cwd?: string;
   timeout_s?: number;
+  deliver?: "notice" | "wake" | "off";
   notify?: NotifyMode;
   catch_up?: CatchUp;
   app?: string;
   enabled?: boolean;
 }
 
-const SCRIPT_ONLY = ["host", "command", "args", "cwd", "timeout_s"] as const;
+const SCRIPT_ONLY = [
+  "host",
+  "command",
+  "args",
+  "cwd",
+  "timeout_s",
+  "deliver",
+] as const;
 
 const text = (t: string) => ({
   content: [{ type: "text" as const, text: t }],
@@ -233,6 +242,8 @@ export function taskToolsExtension(deps: TaskToolsDeps): ExtensionFactory {
               args: p.args,
               cwd: p.cwd,
               timeoutSec: p.timeout_s,
+              // 目标只能是调用它的会话自己（与 wake 任务同一约定）
+              deliver: deliverOf(p.deliver),
             },
           }
         : kind === "session"
@@ -265,6 +276,8 @@ export function taskToolsExtension(deps: TaskToolsDeps): ExtensionFactory {
     if (p.args !== undefined) overrides.args = p.args;
     if (p.cwd !== undefined) overrides.cwd = p.cwd;
     if (p.timeout_s !== undefined) overrides.timeoutSec = p.timeout_s;
+    if (p.deliver !== undefined)
+      overrides.deliver = p.deliver === "off" ? null : deliverOf(p.deliver);
     if (p.prompt !== undefined) overrides.prompt = p.prompt;
     if (Object.keys(overrides).length)
       body.spec = { ...task.spec, ...overrides };
@@ -272,6 +285,14 @@ export function taskToolsExtension(deps: TaskToolsDeps): ExtensionFactory {
       return fail("nothing to change: give at least one field to update");
     return parseTaskPatch(body, task.kind);
   }
+
+  // 交付的目标与 wake 任务同一个约定：只能是调用它的会话自己；off 与不给都不交付
+  const deliverOf = (
+    mode: "notice" | "wake" | "off" | undefined,
+  ): ScriptSpec["deliver"] =>
+    mode === "notice" || mode === "wake"
+      ? { sessionId: deps.caller().sessionId, mode }
+      : null;
 
   const describeTask = (t: TaskRecord) =>
     taskDetail(t, svc().runs(t.id, 5), svc().running(t.id), deps.names.host);
@@ -337,6 +358,12 @@ export function taskToolsExtension(deps: TaskToolsDeps): ExtensionFactory {
       maximum: 21600,
       description:
         "kind=script: timeout in seconds (default 600, at most 6 hours)",
+    },
+    deliver: {
+      type: "string",
+      enum: ["notice", "wake", "off"],
+      description:
+        'kind=script: after a successful run, put the command\'s output (stdout and stderr combined, last 1000 characters) into THIS session. "notice" records it in the conversation without starting a model turn (cheap; use it for reports the user reads later), "wake" also starts a turn so you respond to it. "off" (task_update only) removes it. When set, notify defaults to "done" so the user\'s phone is alerted with the output.',
     },
     notify: {
       type: "string",

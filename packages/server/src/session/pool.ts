@@ -1344,8 +1344,13 @@ export class SessionEntry {
     return true;
   }
 
-  // 定时任务唤醒：与 notify 同一条路径（运行中排在本轮之后），消息类型是 yuanshu.schedule，卡片数据随消息下发。
-  injectSchedule(text: string, notice: ScheduleNotice): boolean {
+  // 定时任务唤醒 / 交付：与 notify 同一条路径（运行中排在本轮之后），消息类型是 yuanshu.schedule，
+  // 卡片数据随消息下发。triggerTurn 为 false 时只追加进会话历史，不触发一轮。
+  injectSchedule(
+    text: string,
+    notice: ScheduleNotice,
+    triggerTurn = true,
+  ): boolean {
     if (this.disposed) return false;
     this.starting++;
     this.session
@@ -1356,7 +1361,7 @@ export class SessionEntry {
           display: false,
           details: { schedule: notice },
         },
-        { triggerTurn: true, deliverAs: "followUp" },
+        { triggerTurn, deliverAs: "followUp" },
       )
       .catch((err) => this.runFailed(err))
       .finally(() => {
@@ -3496,15 +3501,16 @@ export class SessionPool {
     return row !== undefined || this.entries.has(id);
   }
 
-  /** 定时任务唤醒会话：未加载的先加载；会话不存在或已归档返回 false。 */
+  /** 定时任务唤醒会话：未加载的先加载；会话不存在或已归档返回 false。triggerTurn 为 false 时只记录不触发。 */
   async wake(
     id: string,
     text: string,
     notice: ScheduleNotice,
+    triggerTurn = true,
   ): Promise<boolean> {
     if (this.deps.store.get(id)?.lifecycle === "archived") return false;
     const entry = await this.acquire(id);
-    return entry?.injectSchedule(text, notice) ?? false;
+    return entry?.injectSchedule(text, notice, triggerTurn) ?? false;
   }
 
   /** 普通会话列表里是否有这一行：子代理与未转正的任务会话只在各自的页面里出现。 */

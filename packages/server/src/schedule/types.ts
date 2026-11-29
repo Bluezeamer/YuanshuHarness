@@ -16,6 +16,9 @@ export type NotifyMode = (typeof NOTIFY_MODES)[number];
 export const CATCH_UP_MODES = ["none", "once"] as const;
 export type CatchUp = (typeof CATCH_UP_MODES)[number];
 
+export const DELIVER_MODES = ["notice", "wake"] as const;
+export type DeliverMode = (typeof DELIVER_MODES)[number];
+
 export const PAUSE_REASONS = [
   "user",
   "failures",
@@ -36,6 +39,12 @@ export interface TaskEnvEntry {
   prefix?: string;
 }
 
+/** 脚本输出的交付目标：成功且有输出时把输出作为一条自定义消息放进这个会话。 */
+export interface ScriptDeliver {
+  sessionId: string;
+  mode: DeliverMode;
+}
+
 export interface ScriptSpec {
   /** 环境 id；`server` 是 Server 本机的对外别名，存的时候就用 `local`。 */
   host: string;
@@ -44,6 +53,8 @@ export interface ScriptSpec {
   env: TaskEnvEntry[];
   cwd: string | null;
   timeoutSec: number;
+  /** 没有交付（旧数据里没有这个字段）就是 null。 */
+  deliver: ScriptDeliver | null;
 }
 
 export interface SessionSpec {
@@ -122,4 +133,11 @@ export interface ScheduleNotice {
   taskName: string;
   dueAt: string;
   prompt: string;
+  /** 脚本输出的交付；唤醒消息没有这个字段。 */
+  delivery?: {
+    output: string;
+    truncated: boolean;
+    logPath: string | null;
+    wake: boolean;
+  };
 }

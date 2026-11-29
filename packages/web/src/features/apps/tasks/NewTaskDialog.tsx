@@ -20,6 +20,7 @@ export interface NewTaskDialogProps {
   store: TasksStore;
   hosts: readonly Brief[];
   workspaces: readonly Brief[];
+  sessions: readonly Brief[];
   apps: readonly Brief[];
   /** 会话任务缺省放进哪个工作区。 */
   workspaceId: string;
@@ -32,6 +33,7 @@ export function NewTaskDialog({
   store,
   hosts,
   workspaces,
+  sessions,
   apps,
   workspaceId,
   onClose,
@@ -79,6 +81,7 @@ export function NewTaskDialog({
         patch={(c) => setD({ ...d, ...c })}
         hosts={hosts}
         workspaces={workspaces}
+        sessions={sessions}
         apps={apps}
       />
     </FormDialog>

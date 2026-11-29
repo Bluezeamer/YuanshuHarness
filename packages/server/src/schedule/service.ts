@@ -50,8 +50,10 @@ export interface TaskServiceDeps {
   /** 环境 id 存在（本机是 `local`）。 */
   hostExists(id: string): boolean;
   workspaceExists(id: string): boolean;
-  /** 会话存在且没有归档：唤醒的目标。 */
+  /** 会话存在且没有归档：唤醒与交付的目标。 */
   sessionAlive(id: string): boolean;
+  /** 会话所在的工作区；没有这个会话或没绑工作区返回 null。 */
+  workspaceOfSession(id: string): string | null;
   /** 应用已登记：任务挂靠的目标。 */
   appExists(name: string): boolean;
 }
@@ -132,6 +134,8 @@ export class TaskService {
 
   create(input: NewTaskInput, origin: TaskOrigin): TaskRecord {
     const schedule = this.check(input);
+    // 交付型的脚本任务：推送缺省告诉我一声，工作区缺省取目标会话的（IM 按工作区找聊天）
+    const deliver = input.kind === "script" ? input.spec.deliver : null;
     const task = this.deps.tasks.create({
       name: input.name,
       description: input.description,
@@ -139,13 +143,19 @@ export class TaskService {
       enabled: true,
       pausedReason: null,
       app: input.app ?? null,
-      notify: input.notify ?? "failure",
+      notify: input.notify ?? (deliver ? "done" : "failure"),
       // 错过的一次性任务就永远丢了，缺省补跑；cron 下一次还会来
       catchUp: input.catchUp ?? ("at" in schedule ? "once" : "none"),
       nextAt: this.nextAt(schedule, new Date()),
       origin,
       workspaceId:
-        input.kind === "session" ? (input.workspaceId ?? null) : null,
+        input.kind === "session"
+          ? (input.workspaceId ?? null)
+          : deliver
+            ? input.workspaceId === undefined
+              ? this.deps.workspaceOfSession(deliver.sessionId)
+              : input.workspaceId
+            : null,
       kind: input.kind,
       spec: input.spec,
     } as Parameters<TaskStore["create"]>[0]);
@@ -310,13 +320,16 @@ export class TaskService {
     }
   }
 
-  // spec 里引用的东西得存在；唤醒的目标死了，任务会在第一次触发时暂停，不如创建时就说
+  // spec 里引用的东西得存在；唤醒的目标与交付的目标死了，任务会在第一次触发时暂停，不如创建时就说
   private checkSpec(spec: ScriptSpec | SessionSpec | WakeSpec): void {
     if ("targetSessionId" in spec) {
       if (!this.deps.sessionAlive(spec.targetSessionId))
         bad("The target session does not exist or is archived.");
-    } else if ("host" in spec && !this.deps.hostExists(spec.host)) {
-      bad(`Host ${spec.host} does not exist.`);
+    } else if ("host" in spec) {
+      if (!this.deps.hostExists(spec.host))
+        bad(`Host ${spec.host} does not exist.`);
+      if (spec.deliver && !this.deps.sessionAlive(spec.deliver.sessionId))
+        bad("The delivery target session does not exist or is archived.");
     }
   }
 

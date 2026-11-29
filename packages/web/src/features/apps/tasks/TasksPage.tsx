@@ -63,7 +63,7 @@ export function TasksPage({ store: injected }: { store?: TasksStore }) {
       />
     );
 
-  const { tasks, hosts, workspaces, apps } = state;
+  const { tasks, hosts, workspaces, apps, sessions } = state;
   const now = Date.now();
 
   const toggle = async (t: TaskView) => {
@@ -163,6 +163,7 @@ export function TasksPage({ store: injected }: { store?: TasksStore }) {
             store={store}
             hosts={hosts}
             workspaces={workspaces}
+            sessions={sessions}
             apps={apps}
             onToggle={() => void toggle(current)}
             onRun={() => void run(current)}
@@ -189,6 +190,7 @@ export function TasksPage({ store: injected }: { store?: TasksStore }) {
           store={store}
           hosts={hosts}
           workspaces={workspaces}
+          sessions={sessions}
           apps={apps}
           workspaceId={workspaces[0]?.id ?? ""}
           onClose={() => setAdding(false)}

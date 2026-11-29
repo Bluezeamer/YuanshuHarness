@@ -167,6 +167,72 @@ test("引用的东西要存在：主机、唤醒的目标会话、工作区；�
   ).toBeNull();
 });
 
+test("交付：目标会话不存在或已归档被拒；创建时推送缺省告诉一声、工作区缺省取目标会话的", () => {
+  const { service, tasks } = serviceKit();
+  const deliver = { sessionId: "s1", mode: "notice" as const };
+  expect(
+    problem(() =>
+      service.create(
+        input({
+          spec: {
+            host: "local",
+            command: "echo hi",
+            deliver: { ...deliver, sessionId: "gone" },
+          },
+        }),
+        user,
+      ),
+    ).message,
+  ).toContain("delivery target session");
+  const t = service.create(
+    input({ spec: { host: "local", command: "echo hi", deliver } }),
+    user,
+  );
+  expect(t).toMatchObject({ notify: "done", workspaceId: "w1" });
+  // 调用方给了就不覆盖：工作区要给与目标会话所在的（w1）不同的值才分得出来，显式 null 也算「给了」
+  expect(
+    service.create(
+      input({
+        name: "b",
+        notify: "failure",
+        workspaceId: "w2",
+        spec: { host: "local", command: "echo hi", deliver },
+      }),
+      user,
+    ),
+  ).toMatchObject({ notify: "failure", workspaceId: "w2" });
+  expect(
+    service.create(
+      input({
+        name: "b2",
+        workspaceId: null,
+        spec: { host: "local", command: "echo hi", deliver },
+      }),
+      user,
+    ),
+  ).toMatchObject({ workspaceId: null });
+  // 没有交付的脚本任务不受影响
+  const plain = service.create(input({ name: "c" }), user);
+  expect(plain).toMatchObject({ notify: "failure", workspaceId: null });
+  // 改 spec 时也校验交付的目标
+  expect(
+    problem(() =>
+      service.update(t.id, {
+        spec: {
+          host: "local",
+          command: "echo hi",
+          args: [],
+          env: [],
+          cwd: null,
+          timeoutSec: 60,
+          deliver: { sessionId: "gone", mode: "wake" },
+        },
+      }),
+    ).message,
+  ).toContain("delivery target session");
+  expect(tasks.get(t.id)?.spec).toMatchObject({ deliver });
+});
+
 test("名称重复 409", () => {
   const { service } = serviceKit();
   service.create(input(), user);
@@ -238,6 +304,7 @@ test("改时间：运行中的任务立刻重算下一次，暂停的不动；�
           env: [],
           cwd: null,
           timeoutSec: 60,
+          deliver: null,
         },
       }),
     ).message,

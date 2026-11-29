@@ -97,6 +97,7 @@ test("改字段出保存条；保存只发有变化的部分（spec 整个替换
       env: [],
       cwd: null,
       timeoutSec: 600,
+      deliver: null,
     },
   });
   expect(toastText()).toContain("已保存");
@@ -255,6 +256,7 @@ test("所属应用：脚本任务选上应用，保存带 app 且主机改回 Se
           env: [],
           cwd: null,
           timeoutSec: 600,
+          deliver: null,
         },
       }),
     ],
@@ -284,6 +286,72 @@ test("所属应用：唤醒任务没有这一项；新建时选了应用，POST 
   await press("创建", dialog());
   await waitFor(() => expect(api.writes()).toHaveLength(1));
   expect(api.writes()[0]?.body).toMatchObject({ kind: "script", app: "tech" });
+});
+
+const SESSIONS = [
+  {
+    id: "s1",
+    title: "每日简报",
+    no: "#0007",
+    updatedAt: "2026-11-28T01:00:00.000Z",
+  },
+  {
+    id: "s2",
+    title: "新对话",
+    no: null,
+    updatedAt: "2026-11-27T01:00:00.000Z",
+  },
+];
+
+test("交付：只有脚本任务有这一块；选了会话才出现交付方式，推送自动从「仅失败」改成「每次完成」", async () => {
+  api = await mount({ tasks: seed(), sessions: SESSIONS });
+  const region = () => screen.queryByRole("region", { name: "交付" });
+  // 先看别的类型（草稿一改，切走会被离开保护拦住）
+  fireEvent.click(row("news"));
+  expect(region()).toBeNull();
+  fireEvent.click(row("nudge"));
+  expect(region()).toBeNull();
+  fireEvent.click(row("backup"));
+  expect(region()).toBeTruthy();
+  expect(screen.queryByRole("radio", { name: "并唤醒模型" })).toBeNull();
+  choose(screen.getByLabelText("结果交给"), "s1");
+  expect(screen.getByRole("radio", { name: "并唤醒模型" })).toBeTruthy();
+  expect(
+    screen
+      .getByRole("radio", { name: "每次完成" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+});
+
+test("交付：保存发整个 spec（带 deliver 与 mode），选回「不交付」发 null", async () => {
+  api = await mount({ tasks: seed(), sessions: SESSIONS });
+  choose(screen.getByLabelText("结果交给"), "s1");
+  fireEvent.click(screen.getByRole("radio", { name: "并唤醒模型" }));
+  await press("保存");
+  await waitFor(() => expect(api.writes()).toHaveLength(1));
+  expect(api.writes()[0]?.body).toMatchObject({
+    notify: "done",
+    spec: { deliver: { sessionId: "s1", mode: "wake" } },
+  });
+  choose(screen.getByLabelText("结果交给"), "");
+  await press("保存");
+  await waitFor(() => expect(api.writes()).toHaveLength(2));
+  expect(api.writes()[1]?.body).toMatchObject({ spec: { deliver: null } });
+});
+
+test("交付：新建脚本任务选了会话，POST 的 spec 带 deliver，缺省方式是只记录", async () => {
+  api = await mount({ tasks: seed(), sessions: SESSIONS });
+  await press("新建任务");
+  type("名称", "weather", dialog());
+  type("命令", "curl -s wttr.in", dialog());
+  choose(within(dialog()).getByLabelText("结果交给"), "s1");
+  await press("创建", dialog());
+  await waitFor(() => expect(api.writes()).toHaveLength(1));
+  expect(api.writes()[0]?.body).toMatchObject({
+    kind: "script",
+    notify: "done",
+    spec: { deliver: { sessionId: "s1", mode: "notice" } },
+  });
 });
 
 test("运行记录：状态、被拒动作与申诉结果、脚本日志", async () => {

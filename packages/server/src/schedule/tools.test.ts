@@ -558,3 +558,96 @@ describe("task_delete 与 task_run", () => {
     );
   });
 });
+
+describe("交付（deliver）", () => {
+  test("创建：目标就是调用它的会话；卡片多一行交付；推送缺省告诉一声", async () => {
+    const x = setup();
+    expect(
+      await x.tools.task_create?.({ ...script, deliver: "notice" }),
+    ).toContain("Created");
+    expect(x.tasks.getByName("backup")).toMatchObject({
+      notify: "done",
+      workspaceId: "w1",
+      spec: { deliver: { sessionId: "s1", mode: "notice" } },
+    });
+    expect((x.asked[0] as PromptSpec).body).toContain(
+      "交付：运行成功后把输出放进本会话（仅记录，不触发模型）",
+    );
+    expect(x.asked[0]?.body).toContain("推送：每次运行结束都推送");
+    // 给了 notify 就不覆盖
+    expect(
+      await x.tools.task_create?.({
+        ...script,
+        name: "wake-mode",
+        deliver: "wake",
+        notify: "failure",
+      }),
+    ).toContain("Created");
+    expect(x.tasks.getByName("wake-mode")).toMatchObject({
+      notify: "failure",
+      spec: { deliver: { sessionId: "s1", mode: "wake" } },
+    });
+    expect((x.asked[1] as PromptSpec).body).toContain(
+      "交付：运行成功后把输出放进本会话，并让模型回应",
+    );
+    // 不给就是不交付
+    expect(x.tasks.getByName("backup")?.spec).toBeDefined();
+  });
+
+  test("会话与唤醒任务不接受 deliver：在批准之前点名", async () => {
+    const x = setup();
+    expect(
+      await x.tools.task_create?.({
+        kind: "session",
+        name: "news",
+        cron: "0 8 * * *",
+        timezone: "UTC",
+        prompt: "p",
+        deliver: "notice",
+      }),
+    ).toContain("deliver only apply to kind=script");
+    expect(
+      await x.tools.task_create?.({
+        kind: "wake",
+        name: "alarm",
+        after: "2h",
+        prompt: "p",
+        deliver: "wake",
+      }),
+    ).toContain("deliver only apply to kind=script");
+    expect(x.asked).toHaveLength(0);
+    expect(x.tasks.list()).toEqual([]);
+  });
+
+  test("修改：off 清除、再给模式恢复；卡片写前后对比", async () => {
+    const x = setup();
+    await x.tools.task_create?.({ ...script, deliver: "notice" });
+    x.asked.length = 0;
+    expect(
+      await x.tools.task_update?.({ name: "backup", deliver: "off" }),
+    ).toContain("Updated");
+    expect(x.tasks.getByName("backup")?.spec).toMatchObject({ deliver: null });
+    expect((x.asked[0] as PromptSpec).body).toContain(
+      "交付：运行成功后把输出放进本会话（仅记录，不触发模型） → 无",
+    );
+    expect(
+      await x.tools.task_update?.({ name: "backup", deliver: "wake" }),
+    ).toContain("Updated");
+    expect(x.tasks.getByName("backup")?.spec).toMatchObject({
+      deliver: { sessionId: "s1", mode: "wake" },
+    });
+    expect((x.asked[1] as PromptSpec).body).toContain(
+      "交付：无 → 运行成功后把输出放进本会话，并让模型回应",
+    );
+    // 再给一次没变化就不写这一行
+    await x.tools.task_update?.({ name: "backup", command: "echo hi" });
+    expect((x.asked[2] as PromptSpec).body).not.toContain("交付：");
+  });
+
+  test("详情里写明交付目标", async () => {
+    const x = setup();
+    await x.tools.task_create?.({ ...script, deliver: "notice" });
+    const detail = (await x.tools.task_list?.({ name: "backup" })) as string;
+    expect(detail).toContain("Deliver: notice into session s1");
+  });
+});

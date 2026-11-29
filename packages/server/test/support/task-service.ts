@@ -46,6 +46,7 @@ export function serviceKit(over: Partial<TaskServiceDeps> = {}) {
     hostExists: (id) => id === "local" || id === "h1",
     workspaceExists: (id) => id === "w1",
     sessionAlive: (id) => id === "s1",
+    workspaceOfSession: (id) => (id === "s1" ? "w1" : null),
     appExists: (name) => name === "tech",
     ...over,
   });
