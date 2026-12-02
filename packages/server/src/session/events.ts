@@ -19,6 +19,8 @@ export type Block =
       args: string;
       result?: string;
       isError?: boolean;
+      // 结果里带的图片（只给 mime，字节由 tool-images 接口按序号取）
+      images?: ToolImageInfo[];
       // 嵌套调用（如 call_tool 转发的）：挂在父工具块内部，与父块同生命周期
       children?: {
         id: string;
@@ -60,6 +62,37 @@ const toolOutput = (r: unknown): string =>
   r && typeof r === "object"
     ? messageText((r as { content?: unknown }).content)
     : "";
+
+export interface ToolImageInfo {
+  mime: string;
+}
+
+export interface ToolImage {
+  mime: string;
+  /** base64 */
+  data: string;
+}
+
+// 只放行界面能直接显示的位图（与 web 的 INLINE_IMAGE_MIMES 一致）：这个 mime 会原样作为取图接口的 Content-Type，
+// 不能让 svg / html 之类混进来。
+const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+// 工具结果里的图片块：pi 的 read 读图、浏览器截图、MCP 返回的图都是 { type:"image", data(base64), mimeType }。
+export function imageBlocks(content: unknown): ToolImage[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((b): ToolImage[] => {
+    const x = b as { type?: unknown; data?: unknown; mimeType?: unknown };
+    return x?.type === "image" &&
+      typeof x.data === "string" &&
+      typeof x.mimeType === "string" &&
+      IMAGE_MIMES.has(x.mimeType)
+      ? [{ mime: x.mimeType, data: x.data }]
+      : [];
+  });
+}
+
+export const imageInfos = (content: unknown): ToolImageInfo[] =>
+  imageBlocks(content).map((i) => ({ mime: i.mime }));
 
 // 实时输出保留末尾，最新的内容最有用。
 const tailText = (t: string, max: number): string =>
@@ -248,7 +281,12 @@ export function mapEvent(e: AgentSessionEvent): ServerEvent | null {
             : { parentToolCallId: e.parentToolCallId }),
         },
       };
-    case "tool_execution_end":
+    case "tool_execution_end": {
+      // 嵌套调用（call_tool 转发的）自己没有结果消息，取不到图；图在父调用的结果里
+      const images =
+        e.parentToolCallId === undefined
+          ? imageInfos((e.result as { content?: unknown } | undefined)?.content)
+          : [];
       return {
         type: "tool.ended",
         data: {
@@ -256,12 +294,14 @@ export function mapEvent(e: AgentSessionEvent): ServerEvent | null {
           toolName: e.toolName,
           output: clip(toolOutput(e.result), TOOL_RESULT_MAX),
           isError: e.isError,
+          ...(images.length > 0 ? { images } : {}),
           ...(e.durationMs === undefined ? {} : { durationMs: e.durationMs }),
           ...(e.parentToolCallId === undefined
             ? {}
             : { parentToolCallId: e.parentToolCallId }),
         },
       };
+    }
     case "queue_update":
       return {
         type: "queue.updated",

@@ -70,6 +70,8 @@ import {
   hasDanglingToolCall,
   projectMessages,
   readMessages,
+  readToolImage,
+  toolImageOf,
 } from "../store/history.js";
 import type { JobRow } from "../store/jobs.js";
 import type { ReferenceStore } from "../store/references.js";
@@ -166,6 +168,8 @@ import {
   mapEvent,
   SNAPSHOT_MESSAGE_MAX,
   sanitizeData,
+  type ToolImage,
+  type ToolImageInfo,
 } from "./events.js";
 import {
   buildExtensions,
@@ -192,6 +196,7 @@ import {
 import type { SessionFeed } from "./session-feed.js";
 import { SessionStateHolder, savedPct } from "./session-state.js";
 import { FRAMEWORK_TOOLS, TOOL_NAMES } from "./tool-catalog.js";
+import { PendingToolImages } from "./tool-images.js";
 import {
   ContentError,
   type ImageInput,
@@ -487,6 +492,7 @@ export class SessionEntry {
   >();
   private queue: string[] = [];
   private runError: string | undefined;
+  private readonly pendingImages = new PendingToolImages();
   private readonly unsubscribeSdk: () => void;
   private disposed = false;
   // 弹窗只存内存；表的钩子负责占 seq 广播。
@@ -581,6 +587,7 @@ export class SessionEntry {
   }
 
   private onSdkEvent(e: AgentSessionEvent): void {
+    this.pendingImages.observe(e);
     if (e.type === "compaction_end" && e.result && !e.aborted) {
       this.markRebuild();
       this.rebasePending = true;
@@ -703,6 +710,18 @@ export class SessionEntry {
   // 只读句柄：树与当前分支按运行中的会话读，回退后 JSONL 末行并不代表当前 leaf。
   get sessionManager(): SessionManager {
     return this.session.sessionManager;
+  }
+
+  // 某次工具调用结果里的第 index 张图：先看在途的（并行批次里还没落进分支的），再读当前分支。
+  toolImage(toolCallId: string, index: number): ToolImage | null {
+    return (
+      this.pendingImages.get(toolCallId, index) ??
+      toolImageOf(
+        this.session.sessionManager.getBranch() as unknown as BranchEntry[],
+        toolCallId,
+        index,
+      )
+    );
   }
 
   rename(name: string): void {
@@ -912,12 +931,14 @@ export class SessionEntry {
           const dur =
             typeof data.durationMs === "number" ? data.durationMs : undefined;
           const name = typeof data.toolName === "string" ? data.toolName : "";
+          const images = data.images as ToolImageInfo[] | undefined;
           for (const m of this.recent)
             for (const b of m.blocks ?? []) {
               if (b.type !== "tool") continue;
               if (b.id === id) {
                 b.result = output;
                 b.isError = isError;
+                if (images) b.images = images;
                 continue;
               }
               // 嵌套调用：挂到父工具块里，随历史与快照一起下发
@@ -3702,6 +3723,20 @@ export class SessionPool {
       }
     }
     return this.entries.has(id) ? [] : null;
+  }
+
+  // 某会话里一次工具调用结果的第 index 张图；会话或图不存在为 null。
+  toolImage(id: string, toolCallId: string, index: number): ToolImage | null {
+    if (!UUID_RE.test(id)) return null;
+    const resident = this.entries.get(id);
+    if (resident) return resident.toolImage(toolCallId, index);
+    const file = this.sessionFileOf(id);
+    if (!file) return null;
+    try {
+      return readToolImage(file, path.dirname(file), id, toolCallId, index);
+    } catch (err) {
+      throw new PoolError("load_failed", reason(err));
+    }
   }
 
   // 会话 JSONL 的路径与所在目录（审计从压缩条目重建快照用）；还没有落盘文件时为 null。

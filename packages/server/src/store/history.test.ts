@@ -25,6 +25,7 @@ import {
   readCompactions,
   readMessages,
   readNotices,
+  toolImageOf,
 } from "./history.js";
 
 const stub = await startStub((n) => `reply-${n}`);
@@ -60,6 +61,66 @@ describe("工具块的投影", () => {
     expect(result.startsWith("H".repeat(100))).toBe(true);
     expect(result.endsWith("T".repeat(100))).toBe(true);
     expect(result).toMatch(/\n… [\d.]+ KB truncated …\n/);
+  });
+});
+
+describe("工具结果里的图", () => {
+  const png = Buffer.from("png-bytes").toString("base64");
+  const entries = [
+    {
+      type: "message",
+      message: {
+        role: "assistant",
+        content: [
+          { type: "toolCall", id: "c1", name: "read", arguments: {} },
+          { type: "toolCall", id: "c2", name: "read", arguments: {} },
+        ],
+      },
+    },
+    {
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolCallId: "c1",
+        isError: false,
+        content: [
+          { type: "text", text: "Read image file [image/png]" },
+          { type: "image", data: png, mimeType: "image/png" },
+          { type: "image", data: "PHN2Zz4=", mimeType: "image/svg+xml" },
+          { type: "image", data: png, mimeType: "image/jpeg" },
+        ],
+      },
+    },
+    {
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolCallId: "c2",
+        isError: false,
+        content: [{ type: "text", text: "plain" }],
+      },
+    },
+  ] as unknown as Parameters<typeof projectMessages>[0];
+
+  test("块里只带每张图的 mime，没有图的调用不带 images 字段", () => {
+    const blocks = projectMessages(entries)[0]?.blocks ?? [];
+    const [c1, c2] = blocks;
+    expect(c1?.type === "tool" && c1.images).toEqual([
+      { mime: "image/png" },
+      { mime: "image/jpeg" },
+    ]);
+    expect(c2 && "images" in c2).toBe(false);
+  });
+
+  test("按调用 id + 序号取字节；序号与概况一致（svg 不占序号）", () => {
+    expect(toolImageOf(entries, "c1", 0)).toEqual({
+      mime: "image/png",
+      data: png,
+    });
+    expect(toolImageOf(entries, "c1", 1)?.mime).toBe("image/jpeg");
+    expect(toolImageOf(entries, "c1", 2)).toBeNull();
+    expect(toolImageOf(entries, "c2", 0)).toBeNull();
+    expect(toolImageOf(entries, "nope", 0)).toBeNull();
   });
 });
 

@@ -127,6 +127,36 @@ describe("mapEvent", () => {
     });
   });
 
+  test("tool.ended 只给每张图的 mime，字节不进事件；非位图与嵌套调用的图不算", () => {
+    const png = Buffer.from("png-bytes").toString("base64");
+    const end = (extra: object, content: unknown[]) =>
+      mapEvent(
+        ev({
+          type: "tool_execution_end",
+          toolCallId: "c",
+          toolName: "read",
+          result: { content },
+          isError: false,
+          ...extra,
+        }),
+      );
+    const content = [
+      { type: "text", text: "Read image file [image/png]" },
+      { type: "image", data: png, mimeType: "image/png" },
+      { type: "image", data: png, mimeType: "image/svg+xml" },
+    ];
+    const data = end({}, content)?.data;
+    expect(data?.images).toEqual([{ mime: "image/png" }]);
+    expect(JSON.stringify(data)).not.toContain(png);
+    expect(data?.output).toBe("Read image file [image/png]");
+    expect(end({ parentToolCallId: "p" }, content)?.data).not.toHaveProperty(
+      "images",
+    );
+    expect(end({}, [{ type: "text", text: "x" }])?.data).not.toHaveProperty(
+      "images",
+    );
+  });
+
   test("表外事件不下发", () => {
     for (const type of [
       "turn_start",

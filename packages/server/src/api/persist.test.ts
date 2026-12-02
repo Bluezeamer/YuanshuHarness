@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -255,6 +262,79 @@ describe("重启恢复（端到端）", () => {
 });
 
 describe("R13-R17 REST", () => {
+  test("工具结果里的图：历史块只带概况，字节按调用 id + 序号取（没装载与已装载两条路）", async () => {
+    const a = await launch();
+    const id = await chat(a, "q");
+    await a.stop();
+    const file = findSessionFile(path.join(dataDir, "sessions"), id);
+    if (!file) throw new Error();
+    appendDanglingToolCall(file, "call_img");
+    const bytes = Buffer.from("not-really-a-png");
+    await appendFile(
+      file,
+      `${JSON.stringify({
+        type: "message",
+        id: "res01",
+        parentId: "dangle01",
+        timestamp: new Date().toISOString(),
+        message: {
+          role: "toolResult",
+          toolCallId: "call_img",
+          toolName: "read",
+          isError: false,
+          content: [
+            { type: "text", text: "Read image file [image/png]" },
+            {
+              type: "image",
+              data: bytes.toString("base64"),
+              mimeType: "image/png",
+            },
+          ],
+          timestamp: Date.now(),
+        },
+      })}\n`,
+    );
+
+    const check = async (s: Srv) => {
+      const hist = (await (await api(s, `/${id}/messages`)).json()) as {
+        messages: Array<{ blocks?: Array<{ id?: string; images?: unknown }> }>;
+      };
+      const tool = hist.messages
+        .flatMap((m) => m.blocks ?? [])
+        .find((b) => b.id === "call_img");
+      expect(tool?.images).toEqual([{ mime: "image/png" }]);
+      const ok = await api(s, `/${id}/tool-images/call_img/0`);
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get("content-type")).toBe("image/png");
+      expect(ok.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(Buffer.from(await ok.arrayBuffer())).toEqual(bytes);
+      for (const [p, status] of [
+        ["call_img/1", 404],
+        ["call_none/0", 404],
+        ["call_img/x", 400],
+      ] as const)
+        expect((await api(s, `/${id}/tool-images/${p}`)).status).toBe(status);
+    };
+
+    const b = await launch(false);
+    await check(b);
+    await b.stop();
+
+    // 装载进池（走内存里的分支）之后同样能取
+    const c = await launch();
+    const client = await TestClient.connect(
+      `${c.ws}/api/v1/sessions/${id}/stream`,
+      TOKEN ? { token: TOKEN } : {},
+    );
+    clients.push(client);
+    await waitFor(() => client.frames.length > 0, "snapshot");
+    await check(c);
+    expect(
+      (await api(c, "/00000000-0000-7000-8000-000000000000/tool-images/a/0"))
+        .status,
+    ).toBe(404);
+  });
+
   test("PATCH：改名、校验、404；重启后名称仍在", async () => {
     const a = await launch();
     const id = await chat(a, "x");

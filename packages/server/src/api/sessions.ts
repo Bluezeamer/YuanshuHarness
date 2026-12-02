@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { RawData, WebSocket } from "ws";
 import type { EnvHub } from "../env/hub.js";
+import { MAX_ID } from "../session/events.js";
 import type { GoalContent } from "../session/goal-driver.js";
 import { SessionLibrary } from "../session/library.js";
 import { newSessionStart } from "../session/new-session.js";
@@ -310,6 +311,27 @@ export async function sessionsApi(
         const m = all[Number(req.params.index)];
         if (!m) return reply.code(404).send({ error: "not_found" });
         return m;
+      } catch (err) {
+        return loadFailed(err, reply);
+      }
+    },
+  );
+
+  // 工具结果里的图（read 读图、截图、MCP 返回的图）：历史块与 tool.ended 只带概况，字节按调用 id + 序号在这里取。
+  app.get<{ Params: { id: string; callId: string; index: string } }>(
+    "/api/v1/sessions/:id/tool-images/:callId/:index",
+    async (req, reply) => {
+      const { id, callId, index } = req.params;
+      if (!/^(0|[1-9][0-9]*)$/.test(index) || callId.length > MAX_ID)
+        return reply.code(400).send({ error: "bad_request" });
+      try {
+        const image = pool?.toolImage(id, callId, Number(index));
+        if (!image) return reply.code(404).send({ error: "not_found" });
+        return reply
+          .header("Content-Type", image.mime)
+          .header("X-Content-Type-Options", "nosniff")
+          .header("Cache-Control", "private, max-age=31536000, immutable")
+          .send(Buffer.from(image.data, "base64"));
       } catch (err) {
         return loadFailed(err, reply);
       }

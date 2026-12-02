@@ -12,9 +12,12 @@ import {
   blocksOf,
   type ChatRole,
   clip,
+  imageBlocks,
+  imageInfos,
   isChatRole,
   messageText,
   TOOL_RESULT_MAX,
+  type ToolImage,
 } from "../session/events.js";
 import type { GoalNotice } from "../session/goal.js";
 import { readHeader } from "./sessions.js";
@@ -147,6 +150,8 @@ export function projectMessages(path: Entry[]): ChatEntry[] {
       if (t) {
         t.result = clip(messageText(m.content), TOOL_RESULT_MAX);
         t.isError = m.isError === true;
+        const images = imageInfos(m.content);
+        if (images.length > 0) t.images = images;
       }
       continue;
     }
@@ -168,6 +173,31 @@ export function projectMessages(path: Entry[]): ChatEntry[] {
     });
   }
   return out;
+}
+
+// 某次工具调用的结果里第 index 张图（模型当时看到的那张）。
+export function toolImageOf(
+  path: Entry[],
+  toolCallId: string,
+  index: number,
+): ToolImage | null {
+  for (const e of path) {
+    const m = e.message;
+    if (e.type === "message" && m?.role === "toolResult")
+      if (m.toolCallId === toolCallId)
+        return imageBlocks(m.content)[index] ?? null;
+  }
+  return null;
+}
+
+export function readToolImage(
+  file: string,
+  dir: string,
+  id: string,
+  toolCallId: string,
+  index: number,
+): ToolImage | null {
+  return toolImageOf(openBranch(file, dir, id), toolCallId, index);
 }
 
 export interface CompactionInfo {
