@@ -4,7 +4,7 @@
 
 ## X03 界面不写死平台符号
 
-快捷键的显示不写死 ⌘ ⇧ ⌥ ⌃。按键匹配已区分平台（`app/shell/shortcuts.ts` 的 `isMac`），问题只在显示：新写的界面文字一律写 `Ctrl+N` 这类平台中立的写法，按键可以用 `Kbd` 分开画。目标是代码里只写逻辑键（如 `mod+shift+n`）、由唯一的渲染函数按平台输出（macOS 显示 ⌘⇧N，其余显示 Ctrl+Shift+N），这个函数还没有，见 `docs/model/layout.md` §8 的「仍待做」。
+快捷键的显示不写死 ⌘ ⇧ ⌥ ⌃。按键匹配已区分平台（`ui/platform.ts` 的 `isMac`），问题只在显示：新写的界面文字一律写 `Ctrl+N` 这类平台中立的写法，按键可以用 `Kbd` 分开画。**动作表里的快捷键**（`app/keys/actions.ts`，用户可在设置里改）不要手写提示：界面里取 `useKeyHints()` / `comboLabel`，由它按平台输出文字（Mac 写 Cmd、其余写 Ctrl，仍是文字不是符号）。跟着具体控件走的固定按键（Ctrl+S 等）还是手写，收进同一函数与源码守卫见 `docs/model/layout.md` §8 的「仍待做」。
 
 ## X04 页面左缘对齐
 

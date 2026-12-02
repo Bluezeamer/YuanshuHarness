@@ -54,7 +54,7 @@
 - **弹窗 / 浮层的 Esc 监听与「打开时清空输入」都在渲染后的 effect 里**：元素一出现就按 Esc、或马上打字，会落空，或把新字接在旧内容后面；先等一小会，或等输入框清空再操作。
 - **画面里的键盘输入**要落在可编辑元素上（浏览器标签用一个看不见的 `textarea`）；验收用 CDP 的 `Input.imeSetComposition` + `Input.insertText` 模拟组词与上屏。
 - **进程内脚本**（`verify-browser.mjs`、`verify-browser-tools.mjs` 这类不起 Server 的）手工装配 `BrowserService` 与 `browserTools`：`BrowserToolsDeps` 加了新字段要同步补进这些脚本。
-| 布局快捷键（Alt+方向键换窗格、Alt+W 关标签、Alt+1…6 切窗口；焦点在对话输入框 / 终端 / CodeMirror 里的表现：终端收不到按键、CodeMirror 里也能用 Alt+方向键离开；换到的窗格里光标直接落在输入上（对话输入框、终端、编辑器正文末尾；没有输入的标签落在页签按钮上）；设置页盖着、菜单开着时不响应；真 PTY，终端里用 `cat -v` 看有没有收到 `^[[1;3C`，Alt+Q 当对照） | `keys` |
+| 布局快捷键与窗口条（Alt+方向键换窗格、Alt+W 关标签、Ctrl+1…9 切窗口、Alt+1…9 切标签、Alt+` 来回、Alt+[ ] 上一个 / 下一个；窗口条双击 / 右键 / F2 改名、Esc 取消、刷新后还在；设置 · 快捷键页录键、冲突、保存到 Server、另一个浏览器里同样生效、全部恢复默认、页面能滚到底；焦点在对话输入框 / 终端 / CodeMirror 里的表现：终端收不到按键、CodeMirror 里也能用 Alt+方向键离开；换到的窗格里光标直接落在输入上（对话输入框、终端、编辑器正文末尾；没有输入的标签落在页签按钮上）；设置页盖着、菜单开着时不响应；真 PTY，终端里用 `cat -v` 看有没有收到 `^[[1;3C`，Alt+Q 当对照） | `keys` |
 - **镜像相关**（`verify-browser-mirror.mjs`）：故意不给浏览器、镜像指向没人监听的端口，靠引擎的下载失败原因核对「下载源」；**别触发到官方源的下载**（连得上就是下 200MB），清空镜像后不再 `ensure`。
 - **接线类缺陷**（把依赖传下去、`listen` 之后才知道的值）单测与突变都测不出，只有这类真 Server 脚本测得出：委派他人实施服务端改动后，验收时要问「哪一步是接线、什么测它」。
 - 新页面照 `verify-variables` / `verify-studio` / `verify-remote` 加一份，并归进 `scripts/check.sh` 的某个阶段（`verify_scripts` 里按领域选一个；漏接自检会失败）。
