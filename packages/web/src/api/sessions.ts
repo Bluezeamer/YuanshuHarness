@@ -195,6 +195,11 @@ export const getTopology = (token: string | null) =>
 
 // ---- 历史分页 ----
 
+/** 工具结果里的一张图（只有 mime）；字节按（会话、调用 id、序号）走 tool-images 接口取（api/toolImages.ts） */
+export interface ToolImageInfo {
+  mime: string;
+}
+
 export type Block =
   | { type: "text"; text: string }
   | { type: "thinking"; text: string }
@@ -205,6 +210,7 @@ export type Block =
       args: string;
       result?: string;
       isError?: boolean;
+      images?: ToolImageInfo[];
       // 运行中的实时输出，仅来自 tool.updated，不属于历史。
       live?: string;
       // 嵌套调用（如 call_tool 转发的）：挂在父工具块内部，与父块同生命周期

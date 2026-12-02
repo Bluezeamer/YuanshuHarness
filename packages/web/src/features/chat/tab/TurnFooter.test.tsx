@@ -62,14 +62,14 @@ test("轮末操作行：原文 / 渲染只切换文字块，思考与工具链�
   expect(agent.querySelector(":scope > .ch-md strong")?.textContent).toBe("粗");
   expect(agent.querySelector(".ch-raw")).toBeNull();
   expect(agent.querySelector(".ch-think")).toBeTruthy();
-  expect(agent.querySelector(".ch-group")).toBeTruthy();
+  expect(agent.querySelector(".ch-row")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "原文" }));
   // 原文态：同一段文字变纯文本 pre，思考卡片与工具链不受影响
   expect(document.querySelector(".ch-raw")?.textContent).toBe("**粗**");
   expect(agent.querySelector(":scope > .ch-md")).toBeNull();
   expect(agent.querySelector(".ch-think")).toBeTruthy();
-  expect(agent.querySelector(".ch-group")).toBeTruthy();
+  expect(agent.querySelector(".ch-row")).toBeTruthy();
   expect(screen.getByRole("button", { name: "渲染" })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "渲染" }));

@@ -1,7 +1,7 @@
 // 工具调用一行的数据形状与「怎么读」：服务端块 / 实时帧 → ToolRow，参数 → 一行摘要，输出 → 回显。
 // 纯函数，对话流与执行体视图共用；分组见 toolGroups.ts。
 
-import type { Block } from "../../../api";
+import type { Block, ToolImageInfo } from "../../../api";
 import type { Tool } from "../model/conversation";
 import {
   argSummary,
@@ -18,6 +18,8 @@ export interface ToolRow {
   args?: unknown;
   output?: string;
   durationMs?: number;
+  /** 结果里带的图（只有 mime）；展开时才按序号取字节 */
+  images?: ToolImageInfo[];
   /** 嵌套调用（如 call_tool 转发的），渲染在父调用内部而不是并列 */
   children?: ToolRow[];
 }
@@ -34,6 +36,7 @@ export const rowOfBlock = (b: ToolBlock): ToolRow => ({
     : b.live
       ? { output: b.live }
       : {}),
+  ...(b.images ? { images: b.images } : {}),
   // 历史里已经带下来的嵌套调用（服务端挂在父块上）
   ...(b.children?.length
     ? {
@@ -190,6 +193,10 @@ export function resultOf(t: ToolRow): ToolResult | null {
   if (!t.output) return null;
   return { kind: t.status === "error" ? "error" : "result", text: t.output };
 }
+
+// 点开有东西可看：参数、输出、图片三者有其一
+export const isExpandable = (t: ToolRow): boolean =>
+  callOf(t) !== null || resultOf(t) !== null || (t.images?.length ?? 0) > 0;
 
 const EXT_LANG: Record<string, string> = {
   ts: "typescript",

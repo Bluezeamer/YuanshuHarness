@@ -8,6 +8,7 @@ import {
   type NoticeBody,
   parseAttachments,
   type ScheduleNotice,
+  type ToolImageInfo,
 } from "../../../api";
 
 // 会话流的纯 reducer：快照整体替换，其余帧按增量套用。
@@ -28,6 +29,8 @@ export interface Tool {
   args?: unknown;
   output?: string;
   durationMs?: number;
+  /** 结果里带的图（只有 mime，字节另取） */
+  images?: ToolImageInfo[];
   /** 有值 = 另一工具（如 call_tool）发起的嵌套调用，渲染时归到父调用内部 */
   parentId?: string;
 }
@@ -417,6 +420,15 @@ export function parseUsage(v: unknown): UsageStat | null {
   };
 }
 
+// 形状不对的项丢弃；没有图就是 undefined，调用方不写这个字段
+function parseImages(v: unknown): ToolImageInfo[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const list = v.flatMap((i: { mime?: unknown }) =>
+    typeof i?.mime === "string" ? [{ mime: i.mime }] : [],
+  );
+  return list.length > 0 ? list : undefined;
+}
+
 const blocksOf = (v: unknown): { blocks?: Block[] } =>
   Array.isArray(v) ? { blocks: v as Block[] } : {};
 
@@ -433,7 +445,12 @@ const attachmentsOf = (v: unknown): { attachments?: MessageAttachment[] } => {
 function patchToolBlock(
   messages: Known[],
   id: string,
-  patch: { result?: string; isError?: boolean; live?: string },
+  patch: {
+    result?: string;
+    isError?: boolean;
+    live?: string;
+    images?: ToolImageInfo[];
+  },
 ): Known[] {
   if (!id) return messages;
   return messages.map((m) => {
@@ -643,6 +660,7 @@ export function reduce(s: ConvState, f: Frame): ConvState {
       const id = str(d.toolCallId);
       const output = str(d.output);
       const isError = d.isError === true;
+      const images = parseImages(d.images);
       return {
         ...s,
         tools: s.tools.map((t) =>
@@ -652,10 +670,15 @@ export function reduce(s: ConvState, f: Frame): ConvState {
                 status: isError ? "error" : "ok",
                 output,
                 ...(ms === null ? {} : { durationMs: ms }),
+                ...(images ? { images } : {}),
               }
             : t,
         ),
-        messages: patchToolBlock(s.messages, id, { result: output, isError }),
+        messages: patchToolBlock(s.messages, id, {
+          result: output,
+          isError,
+          ...(images ? { images } : {}),
+        }),
       };
     }
     case "run.started":

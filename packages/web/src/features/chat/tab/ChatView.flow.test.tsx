@@ -79,7 +79,7 @@ test("历史里更早的消息排在窗口消息之前", () => {
   expect(t.indexOf("最早")).toBeLessThan(t.indexOf("最新"));
 });
 
-test("助手消息：连续工具块按类折成组，出错的组也默认折叠（组头有红点），点开才见红字输出", () => {
+test("助手消息：单个调用直接一行（单击展开），多个同类才折成组，出错的行也默认折叠（行上有红点）", () => {
   mount({
     messages: [
       {
@@ -118,39 +118,31 @@ test("助手消息：连续工具块按类折成组，出错的组也默认折�
       },
     ],
   });
-  expect(groupLabels()).toEqual([
-    "读取了 1 个文件",
-    "编辑了 1 个文件",
-    "运行了 1 条命令",
-  ]);
-  const groups = [...stream().querySelectorAll<HTMLElement>(".ch-group")];
-  // 出错的组也默认折叠：组头跟着命令预览与红点，点开组、再点开失败那一行才看到红字输出
-  expect(groupHints()).toEqual(["src/a.ts", "src/a.ts", "pnpm test"]);
-  expect(groups[2]?.querySelector(".ch-row")).toBeNull();
+  expect(groupLabels()).toEqual([]);
+  // 每个调用只有一次：直接是行，单击展开
+  const rows = [...stream().querySelectorAll<HTMLElement>(".ch-row")];
+  expect(rows).toHaveLength(3);
   expect(
-    groups[2]?.querySelector(':scope > .u-lrow [data-tone="danger"]'),
+    rows[2]?.querySelector(':scope > .u-lrow [data-tone="danger"]'),
   ).not.toBeNull();
+  expect(rows[2]?.querySelector(".ch-out")).toBeNull();
   fireEvent.click(
-    within(groups[2] as HTMLElement).getByRole("button", { name: /运行了/ }),
-  );
-  expect(groups[2]?.querySelector(".ch-out")).toBeNull();
-  fireEvent.click(
-    within(groups[2] as HTMLElement).getByRole("button", { name: /bash/ }),
+    within(rows[2] as HTMLElement).getByRole("button", { name: /bash/ }),
   );
   expect(
-    groups[2]?.querySelector('.ch-out[data-kind="error"]')?.textContent,
+    rows[2]?.querySelector('.ch-out[data-kind="error"]')?.textContent,
   ).toBe("fail");
-  // 成功的组同样折叠：点开才看到各行
-  expect(groups[1]?.querySelector(".ch-row")).toBeNull();
+  // 成功的行同样折叠：ch-detail 不可见，点开后才出现参数 / 输出
+  expect(rows[1]?.querySelector(".ch-detail")).toBeNull();
   fireEvent.click(
-    within(groups[1] as HTMLElement).getByRole("button", { name: /编辑了/ }),
+    within(rows[1] as HTMLElement).getByRole("button", { name: /edit/ }),
   );
-  expect(groups[1]?.querySelector(".ch-add")?.textContent).toBe("+4");
-  expect(groups[1]?.querySelector(".ch-del")?.textContent).toBe("−2");
+  expect(rows[1]?.querySelector(".ch-add")?.textContent).toBe("+4");
+  expect(rows[1]?.querySelector(".ch-del")?.textContent).toBe("−2");
   expect(within(stream()).getByText("思考")).toBeTruthy();
 });
 
-test("实时工具：已在消息块里的不重复，跑完的折成组带耗时，还在跑的只露一行预览", () => {
+test("实时工具：已在消息块里的不重复，跑完的单个调用直接一行（带耗时），还在跑的只露一行预览", () => {
   mount({
     messages: [
       {
@@ -174,11 +166,13 @@ test("实时工具：已在消息块里的不重复，跑完的折成组带耗�
     ],
     running: true,
   });
-  expect(groupLabels()).toEqual(["读取了 1 个文件", "搜索了 1 次"]);
+  expect(groupLabels()).toEqual([]);
+  // 单个 read 与 grep 调用各自直接是行
   expect(
-    stream().querySelectorAll(".ch-group")[1]?.querySelector(".ch-trail")
-      ?.textContent,
-  ).toBe("1.5s");
+    [...stream().querySelectorAll(".ch-row .t-plain")].map(
+      (e) => e.textContent,
+    ),
+  ).toContain("grep");
   expect(stream().querySelector(".ch-live")?.textContent).toContain("bash");
   // 有运行中的工具就不再出 typing 占位
   expect(screen.queryByRole("img", { name: "正在输入" })).toBeNull();
@@ -749,11 +743,8 @@ test("write 执行完成后收进「编辑了 N 个文件」，点开看行数�
     }),
   );
   expect(stream().querySelector(".ch-live")).toBeNull();
-  expect(groupLabels()).toEqual(["编辑了 1 个文件"]);
-  // 收起时组头跟着路径预览；点开后各行自己写着，组头不再重复
-  expect(groupHints()).toEqual(["a.ts"]);
-  fireEvent.click(screen.getByRole("button", { name: /编辑了/ }));
-  expect(groupHints()).toEqual([null]);
+  expect(groupLabels()).toEqual([]);
+  // 单个 write：直接一行，行上写着路径，单击展开
   expect(stream().querySelector(".ch-arg")?.textContent).toBe("a.ts");
   expect(stream().querySelector(".ch-row .ch-trail")?.textContent).toBe("4 行");
   fireEvent.click(screen.getByRole("button", { name: /a\.ts/ }));
@@ -762,7 +753,7 @@ test("write 执行完成后收进「编辑了 N 个文件」，点开看行数�
   );
 });
 
-test("bash 结束后：组里一行是命令，点那一行才看输出", () => {
+test("bash 结束后：行就是命令，单击那一行看输出", () => {
   mount({
     tools: [
       {
@@ -774,7 +765,6 @@ test("bash 结束后：组里一行是命令，点那一行才看输出", () => 
       },
     ],
   });
-  fireEvent.click(screen.getByRole("button", { name: /运行了 1 条命令/ }));
   expect(stream().querySelector(".ch-arg")?.textContent).toBe("pnpm test");
   expect(stream().querySelector(".ch-out")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /pnpm test/ }));
