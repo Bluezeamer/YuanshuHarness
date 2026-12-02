@@ -82,6 +82,8 @@ export interface Window {
   root: L2Node;
   /** 聚焦窗格 pid */
   focus: string;
+  /** 用户起的名字；没有 = 默认的「窗口 N」（按位置） */
+  name?: string;
 }
 
 export interface WindowState {

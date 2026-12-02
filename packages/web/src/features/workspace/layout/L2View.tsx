@@ -2,6 +2,7 @@
 // 窗口条：切换/新增/关闭；拖一个窗格到窗口标签上 = 移到该窗口。
 // 键盘：窗口条 ←/→ 切窗口；窗格区 F6 / Shift+F6 在窗格间循环焦点；
 // Alt+W 关标签、Alt+方向键聚焦邻窗格、Alt+1…6 切窗口（useLayoutKeys，焦点在哪都生效）。
+// 窗口名：用户起的名字（Window.name），没起就是「窗口 N」；窗口条上双击 / 右键 / F2 改名。
 
 import { type KeyboardEvent, useRef } from "react";
 import { Empty, Loading } from "../../../ui";
@@ -11,7 +12,7 @@ import {
   useLayoutState,
   useLayoutStore,
 } from "../layoutContext";
-import { hostTones, panesOf } from "../model/l2";
+import { hostTones, panesOf, WINDOW_NAME_MAX } from "../model/l2";
 import type { Window } from "../model/types";
 import { useCloseActions } from "../tabs/terminal/wiring";
 import { endDrag, getDrag, useDrag } from "./drag";
@@ -63,6 +64,7 @@ export function L2View({ keys = true }: { keys?: boolean }) {
 
   const panes = panesOf(win);
   const tones = hostTones(win);
+  const labels = st.list.map((w, i) => w.name ?? `窗口 ${i + 1}`);
   const movable = drag?.kind === "pane";
 
   const onPanesKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -81,10 +83,12 @@ export function L2View({ keys = true }: { keys?: boolean }) {
       <WindowBar
         aria-label="窗口"
         addLabel="新建窗口"
-        labels={st.list.map((_, i) => `窗口 ${i + 1}`)}
+        labels={labels}
         active={st.active}
         onSwitch={(i) => store.switchWindow(i)}
         onAdd={() => store.addWindow()}
+        onRename={(i, name) => store.renameWindow(i, name)}
+        nameMax={WINDOW_NAME_MAX}
         {...(st.list.length > 1 ? { onClose: (i) => void closeWindow(i) } : {})}
         droppable={movable}
         onDropTo={(i) => {
@@ -109,7 +113,7 @@ export function L2View({ keys = true }: { keys?: boolean }) {
               tone={pane.host ? tones[pane.host] : undefined}
               directories={directories}
               paneCount={panes.length}
-              winCount={st.list.length}
+              winLabels={labels}
               winIndex={st.active}
             />
           )}

@@ -311,6 +311,28 @@ export function closeWindow(
   return ok({ list, active });
 }
 
+export const WINDOW_NAME_MAX = 24;
+
+/** 重命名窗口：trim 后为空 = 恢复默认的「窗口 N」 */
+export function renameWindow(
+  st: WindowState,
+  index: number,
+  name: string,
+): Result<WindowState> {
+  const win = st.list[index];
+  if (!Number.isInteger(index) || !win) {
+    return fail("not-found", `窗口 ${index + 1} 不存在`);
+  }
+  const next = name.trim().slice(0, WINDOW_NAME_MAX);
+  if ((win.name ?? "") === next) return ok(st);
+  const { name: _old, ...rest } = win;
+  const renamed: Window = next === "" ? rest : { ...rest, name: next };
+  return ok({
+    ...st,
+    list: st.list.map((w, i) => (i === index ? renamed : w)),
+  });
+}
+
 /** 对某会话的某个窗口（缺省当前窗口）应用一个窗口级操作 */
 export function updateWindow(
   wins: WinMap,

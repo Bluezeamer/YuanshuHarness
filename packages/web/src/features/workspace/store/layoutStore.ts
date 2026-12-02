@@ -93,6 +93,7 @@ export interface LayoutStore {
   switchWindow(index: number): boolean;
   addWindow(): boolean;
   closeWindow(index: number): boolean;
+  renameWindow(index: number, name: string): boolean;
   focusPane(pid: string): boolean;
   activateTab(pid: string, tid: string): boolean;
   closeTab(pid: string, tid: string): boolean;
@@ -483,6 +484,8 @@ export function createLayoutStore(opts: LayoutStoreOptions): LayoutStore {
       return stateAct((st, ctx) => ok(L2.addWindow(st, ctx, directories)));
     },
     closeWindow: (index) => stateAct((st) => L2.closeWindow(st, index)),
+    renameWindow: (index, name) =>
+      stateAct((st) => L2.renameWindow(st, index, name)),
     focusPane(pid) {
       const { list, active } = state.doc.windows;
       if (list[active]?.focus === pid) return true;

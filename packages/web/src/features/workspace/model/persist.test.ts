@@ -13,6 +13,7 @@ import {
   patchAfx,
   patchTab,
   splitPane,
+  WINDOW_NAME_MAX,
 } from "./l2";
 import type { LayoutDoc } from "./layoutDoc";
 import {
@@ -560,6 +561,29 @@ describe("parseWindowState", () => {
     expect(winState({ ...good, active: -1 }, undefined)?.active).toBe(0);
     for (const raw of [null, 5, {}, { list: [] }, { list: [{ junk: 1 }] }]) {
       expect(winState(raw, undefined)).toBeNull();
+    }
+  });
+
+  it("窗口名：字符串才算，trim 后非空才保留，超长截到上限；没有名字就没有这个字段", () => {
+    const one = (name: unknown) =>
+      winState(
+        {
+          list: [
+            win(pane("p1", [tab("t1", "chat")]), {
+              id: "w1",
+              ...(name === undefined ? {} : { name }),
+            }),
+          ],
+          active: 0,
+        },
+        undefined,
+      )?.list[0];
+    expect(one("  工作台 ")?.name).toBe("工作台");
+    expect(one("x".repeat(WINDOW_NAME_MAX + 5))?.name).toHaveLength(
+      WINDOW_NAME_MAX,
+    );
+    for (const bad of [undefined, "", "   ", 5, null, {}]) {
+      expect(one(bad)).not.toHaveProperty("name");
     }
   });
 

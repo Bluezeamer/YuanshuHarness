@@ -231,7 +231,7 @@
     gap: 4px;
     min-width: 0;
     height: 36px;
-    padding: 0 8px;
+    padding: 0 8px 0 4px;
     background: var(--side);
   }
 
@@ -248,13 +248,18 @@
     align-items: center;
     gap: 4px;
     height: 28px;
-    padding: 0 4px 0 12px;
+    padding: 0 8px;
     border-radius: var(--r-ctl);
     color: var(--fg-2);
     white-space: nowrap;
     transition:
       background var(--dur-fast) var(--ease),
       color var(--dur-fast) var(--ease);
+  }
+
+  /* 有 × 的胶囊：× 占右边，右内边距收小；没有 × 时（只剩一个窗口）左右对称，文字居中 */
+  .u-wbar-tab[data-closable] {
+    padding-right: 4px;
   }
 
   .u-wbar-tab:hover {
@@ -283,6 +288,39 @@
     min-width: 0;
     height: 100%;
     color: inherit;
+  }
+
+  /* 键盘焦点环画在胶囊上、收在里面：画在按钮上会被窗口条的 overflow 裁掉上下两边 */
+  .u-wbar-main:focus-visible {
+    outline: none;
+  }
+
+  .u-wbar-tab:has(.u-wbar-main:focus-visible) {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: -2px;
+  }
+
+  /* 名字太长：省略号，悬停看全名（按钮的 title） */
+  .u-wbar-label {
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .u-wbar-input {
+    width: 120px;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--fg);
+  }
+
+  .u-wbar-tab[data-editing] {
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
 
   .u-wbar-hint {

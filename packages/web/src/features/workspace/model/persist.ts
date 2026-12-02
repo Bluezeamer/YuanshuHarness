@@ -2,7 +2,7 @@
 // 布局文档的版本规则与序列化在 layoutDoc.ts，这里只负责 windows 这一段的修复。
 
 import { leaves, removeLeaf, type Tree } from "../../../ui/tiling/tree";
-import { MAX_PANES } from "./l2";
+import { MAX_PANES, WINDOW_NAME_MAX } from "./l2";
 import { hasHost, isHostType, isTabType } from "./tabKinds";
 import type { L2Node, Pane, Tab, TabAfx, Window, WindowState } from "./types";
 
@@ -211,7 +211,11 @@ function parseWindow(
     typeof raw.focus === "string" && panes.some((p) => p.pid === raw.focus)
       ? raw.focus
       : (panes[0]?.pid ?? "");
-  return { id, root, focus };
+  const name =
+    typeof raw.name === "string"
+      ? raw.name.trim().slice(0, WINDOW_NAME_MAX)
+      : "";
+  return name ? { id, root, focus, name } : { id, root, focus };
 }
 
 /** 一份窗口状态：窗口列表 → active 夹回范围；list 解析为空返回 null */

@@ -37,6 +37,7 @@ import {
   panesOf,
   patchAfx,
   patchTab,
+  renameWindow,
   revealBrowser,
   setFocus,
   setPaneSizes,
@@ -44,6 +45,7 @@ import {
   switchWindow,
   updateWindow,
   usedIds,
+  WINDOW_NAME_MAX,
 } from "./l2";
 import { bad, mkCtx, val } from "./testkit";
 import type { L2Node, Pane, Window, WinMap } from "./types";
@@ -349,6 +351,23 @@ describe("窗口列表", () => {
     expect(r.active).toBe(1);
     expect(r.list[0]).toBe(st.list[0]);
     expect(st.list).toHaveLength(1);
+  });
+
+  it("renameWindow：改名 trim 并限长；空 = 恢复默认；没变返回原引用；越界 not-found；不动别的窗口", () => {
+    const st = st3(0);
+    const named = val(renameWindow(st, 1, "  工作台  "));
+    expect(named.list[1]?.name).toBe("工作台");
+    expect(named.list[0]).toBe(st.list[0]);
+    expect(named.list[2]).toBe(st.list[2]);
+    expect(val(renameWindow(named, 1, "工作台"))).toBe(named);
+    expect(val(renameWindow(st, 1, "   "))).toBe(st);
+    const cleared = val(renameWindow(named, 1, ""));
+    expect(cleared.list[1]).not.toHaveProperty("name");
+    const long = val(renameWindow(st, 0, "长".repeat(WINDOW_NAME_MAX + 10)));
+    expect(long.list[0]?.name).toHaveLength(WINDOW_NAME_MAX);
+    bad(renameWindow(st, 3, "x"), "not-found");
+    bad(renameWindow(st, -1, "x"), "not-found");
+    bad(renameWindow(st, 1.5, "x"), "not-found");
   });
 
   it("switchWindow：切换、同窗口返回原引用、越界 / 非整数 not-found", () => {

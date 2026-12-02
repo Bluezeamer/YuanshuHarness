@@ -44,7 +44,8 @@ export interface PaneViewProps {
   directories: readonly Directory[];
   /** 当前窗口内窗格数、窗口总数与当前下标（决定窗格菜单里有哪些项） */
   paneCount: number;
-  winCount: number;
+  /** 各窗口的显示名（含用户起的名字），移动窗格的菜单用 */
+  winLabels: readonly string[];
   winIndex: number;
 }
 
@@ -54,7 +55,7 @@ export function PaneView({
   tone,
   directories,
   paneCount,
-  winCount,
+  winLabels,
   winIndex,
 }: PaneViewProps) {
   useTitleRev();
@@ -139,11 +140,11 @@ export function PaneView({
       onSelect: () => store.detachPane(pane.pid),
     });
   }
-  for (let i = 0; i < winCount; i++) {
+  for (let i = 0; i < winLabels.length; i++) {
     if (i === winIndex) continue;
     menu.push({
       id: `to-${i}`,
-      label: `移到窗口 ${i + 1}`,
+      label: `移到${winLabels[i]}`,
       onSelect: () => store.movePaneToWindow(pane.pid, i),
     });
   }

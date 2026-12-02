@@ -122,6 +122,7 @@ export function createMobileLayout(nav: Nav): LayoutStore {
     switchWindow: no,
     addWindow: no,
     closeWindow: no,
+    renameWindow: no,
     focusPane: no,
     activateTab: no,
     closeTab: no,

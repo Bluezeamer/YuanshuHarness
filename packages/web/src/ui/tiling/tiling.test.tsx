@@ -135,3 +135,75 @@ test("WindowBar：可放时 dragover 高亮胶囊（取消默认），drop 回�
   expect(chip.hasAttribute("data-drop")).toBe(false);
   expect(screen.getByText("拖到窗口标签上")).toBeTruthy();
 });
+
+test("WindowBar 改名：双击进入输入框并全选，Enter 确认、回调 trim 后的名字", () => {
+  const onRename = vi.fn();
+  bar({ onRename });
+  fireEvent.doubleClick(screen.getByRole("tab", { name: "窗口 2" }));
+  const input = screen.getByRole("textbox", { name: "窗口名称" });
+  expect((input as HTMLInputElement).value).toBe("窗口 2");
+  fireEvent.change(input, { target: { value: "  工作台 " } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onRename).toHaveBeenCalledExactlyOnceWith(1, "工作台");
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+test("WindowBar 改名：Esc 取消；没改动不回调；失焦确认且只落一次；清空 = 空串", () => {
+  const onRename = vi.fn();
+  bar({ onRename });
+  const tab = () => screen.getByRole("tab", { name: "窗口 1" });
+
+  fireEvent.doubleClick(tab());
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "甲" } });
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+  expect(onRename).not.toHaveBeenCalled();
+
+  fireEvent.doubleClick(tab());
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+  expect(onRename).not.toHaveBeenCalled();
+
+  fireEvent.doubleClick(tab());
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "乙" } });
+  fireEvent.blur(screen.getByRole("textbox"));
+  expect(onRename).toHaveBeenCalledExactlyOnceWith(0, "乙");
+
+  fireEvent.doubleClick(tab());
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: " " } });
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+  expect(onRename).toHaveBeenLastCalledWith(0, "");
+});
+
+test("WindowBar 改名：F2 改当前窗口；输入框里的按键不冒泡到条上（←/→ 不切窗口）", () => {
+  const fn = bar({ onRename: vi.fn(), active: 1 });
+  fireEvent.keyDown(screen.getByRole("tablist"), { key: "F2" });
+  const input = screen.getByRole("textbox");
+  expect((input as HTMLInputElement).value).toBe("窗口 2");
+  fireEvent.keyDown(input, { key: "ArrowLeft" });
+  expect(fn.onSwitch).not.toHaveBeenCalled();
+});
+
+test("WindowBar 改名：右键菜单有「重命名」「关闭窗口」；没给 onRename 就没有改名入口", async () => {
+  const onRename = vi.fn();
+  const fn = bar({ onRename });
+  fireEvent.contextMenu(screen.getByRole("tab", { name: "窗口 2" }));
+  expect(
+    (await screen.findAllByRole("menuitem")).map((m) => m.textContent),
+  ).toEqual(["重命名", "关闭窗口"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "关闭窗口" }));
+  expect(fn.onClose).toHaveBeenCalledWith(1);
+  cleanup();
+
+  bar({ onRename });
+  fireEvent.contextMenu(screen.getByRole("tab", { name: "窗口 1" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "重命名" }));
+  expect(await screen.findByRole("textbox", { name: "窗口名称" })).toBeTruthy();
+  cleanup();
+
+  bar({ onClose: undefined });
+  fireEvent.doubleClick(screen.getByRole("tab", { name: "窗口 1" }));
+  fireEvent.keyDown(screen.getByRole("tablist"), { key: "F2" });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(
+    fireEvent.contextMenu(screen.getByRole("tab", { name: "窗口 1" })),
+  ).toBe(true);
+});
