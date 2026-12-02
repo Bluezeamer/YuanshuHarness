@@ -156,11 +156,11 @@ test("助手消息的思考与工具卡交给主渲染层：折叠思考、连�
   expect(think.textContent).toBe("思考");
   fireEvent.click(within(think).getByRole("button"));
   expect(think.textContent).toContain("先看看依赖");
-  // 相邻同类折成一组：read 一组、grep 一组
-  const groups = [...document.querySelectorAll(".ch-group")].map(
-    (g) => g.querySelector(".ch-glabel")?.textContent,
+  // 单个调用直接是行（单击展开），两种不同类型各一行
+  const rows = [...document.querySelectorAll(".ch-row")].map(
+    (r) => r.querySelector(":scope > .u-lrow .t-plain")?.textContent,
   );
-  expect(groups).toEqual(["读取了 1 个文件", "搜索了 1 次"]);
+  expect(rows).toEqual(["read", "grep"]);
 });
 
 test("流式输出按主渲染层：思考单行跟新、正文 partial、正在输入光标、工具参数生成中", async () => {
