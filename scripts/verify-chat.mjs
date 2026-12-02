@@ -527,7 +527,8 @@ async function main() {
     await groups.nth(4).locator(".u-lrow-main").first().click();
     const todoRow = rowsOf(4).first();
     await todoRow.locator(".u-lrow-main").click();
-    const todoText = (await todoRow.locator(".ch-v").first().textContent()) ?? "";
+    const todoText =
+      (await todoRow.locator(".ch-v").first().textContent()) ?? "";
     check(
       "嵌套参数展开后整段给出（三条待办一条不少，缩进的 JSON）",
       (await todoRow.locator(".ch-k").first().textContent()) === "todos" &&

@@ -202,7 +202,8 @@ describe("工具参数与输出的头尾截断", () => {
         isError: false,
       }),
     );
-    const output = (frame as { data: { output: string } }).data.output;
+    const output = (frame as unknown as { data: { output: string } }).data
+      .output;
     expect(output).toBe(clip(text, TOOL_RESULT_MAX));
     expect(output.startsWith(head(10))).toBe(true);
     expect(output.endsWith(tail(10))).toBe(true);
