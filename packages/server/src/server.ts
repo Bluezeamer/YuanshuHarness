@@ -35,6 +35,7 @@ import { gitApi } from "./api/git.js";
 import { hooksApi } from "./api/hooks.js";
 import { imApi } from "./api/im.js";
 import { jobsApi } from "./api/jobs.js";
+import { keybindingsApi } from "./api/keybindings.js";
 import { libraryStreamApi } from "./api/library-stream.js";
 import { mcpApi } from "./api/mcp.js";
 import { modelsApi } from "./api/models.js";
@@ -165,6 +166,7 @@ import { ForwardStore } from "./store/forwards.js";
 import { HookStore } from "./store/hooks.js";
 import { ImStore } from "./store/im.js";
 import { JobStore } from "./store/jobs.js";
+import { KeybindingsStore } from "./store/keybindings.js";
 import { McpStore } from "./store/mcp.js";
 import { ModelStore } from "./store/models.js";
 import { PluginSwitchStore } from "./store/plugins.js";
@@ -1234,6 +1236,9 @@ export function createServer(
             app.log.warn({ err }, "IM 网关启动失败");
           });
           scope.register(defaultsApi, { defaults, resolver });
+          scope.register(keybindingsApi, {
+            keybindings: new KeybindingsStore(db as Db),
+          });
           scope.register(reviewPromptApi, { defaults });
           scope.register(agentSettingsApi, { file: agentSettings });
           scope.register(agentsMdApi, {
