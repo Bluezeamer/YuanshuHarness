@@ -121,6 +121,7 @@ const ROUTES: [string, string][] = [
   ["GET", "/api/v1/sessions/x/state"],
   ["GET", "/api/v1/sessions/x/context"],
   ["POST", "/api/v1/sessions/x/reload"],
+  ["GET", "/api/v1/sessions/x/tool-images/c/i"],
 ];
 
 describe("路由覆盖（R4）", () => {
