@@ -2,7 +2,7 @@
 //  1) 贴底时输入框被撑高：对话流仍贴在底部（跟随）；在历史中段时输入框被撑高：位置原样不动
 //  2) 在历史中段发送消息：立即回到底部，并继续跟随这一轮的回复
 //  3) 用户消息里单个换行 \n 就是换行
-//  4) 贴底时点开工具组 / 工具行：被点的那一行留在原来的屏幕位置，不被跟随顶走；收起的组头跟着第一行的路径预览
+//  4) 贴底时点开工具行（单个调用直接是一行，不套组）：被点的那一行留在原来的屏幕位置，不被跟随顶走；收起的行带路径预览
 //  5) 工具参数还在流式生成时点开运行态那一行：能看到目前的全部内容，框里跟到底，这一行不被顶出视口
 // 前提：已构建 server 与 web（pnpm build），把 packages/web/dist 同步到 packages/server/web，并装好 Chromium（装法见 scripts/lib/playwright.mjs）。
 // 用法：node scripts/verify-chat-scroll.mjs [--shots 目录]
@@ -315,7 +315,7 @@ async function main() {
       JSON.stringify(bubble?.text),
     );
 
-    // 4) 贴底时点开工具组、再点开里面那一行：被点的行不能被顶出视口
+    // 4) 贴底时点开工具行（单个调用直接是一行，不套组）：被点的行不能被顶出视口
     await box.fill("读一下 long.txt");
     await box.press("Enter");
     await page.getByText("ENDA").waitFor({ timeout: 30000 });
@@ -328,27 +328,16 @@ async function main() {
         return el ? Math.round(el.getBoundingClientRect().top) : null;
       }, text);
     const g4 = await gap();
-    const groupBefore = await rowTop("读取了");
-    check("前置：点开之前是贴底的", g4 <= 2 && groupBefore !== null, `${g4}px`);
-    const groupHead = await page
-      .locator(".ch-stream .u-lrow-main", { hasText: "读取了" })
+    const lineBefore = await rowTop("long.txt");
+    check("前置：点开之前是贴底的", g4 <= 2 && lineBefore !== null, `${g4}px`);
+    const lineHead = await page
+      .locator(".ch-stream .u-lrow-main", { hasText: "long.txt" })
       .textContent();
     check(
-      "收起的工具组头跟着第一行的路径预览",
-      (groupHead ?? "").includes("long.txt"),
-      JSON.stringify(groupHead),
+      "收起的工具行带路径预览",
+      (lineHead ?? "").includes("long.txt"),
+      JSON.stringify(lineHead),
     );
-    await page
-      .locator(".ch-stream .u-lrow-main", { hasText: "读取了" })
-      .click();
-    await sleep(300);
-    const groupAfter = await rowTop("读取了");
-    check(
-      "贴底点开工具组：组头留在原位",
-      groupAfter !== null && Math.abs(groupAfter - groupBefore) <= 2,
-      `${groupBefore} → ${groupAfter}`,
-    );
-    const lineBefore = await rowTop("long.txt");
     await page
       .locator(".ch-stream .u-lrow-main", { hasText: "long.txt" })
       .click();
