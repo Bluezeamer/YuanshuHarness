@@ -41,8 +41,9 @@ export interface ChatMessage {
   attachments?: AttachmentRef[];
 }
 
-export const TOOL_ARGS_MAX = 2000;
-export const TOOL_RESULT_MAX = 4000;
+// 工具参数里的单个字符串、工具输出各自的上限；超过的保留头尾，中间折成一行「… N KB truncated …」（clip）。
+export const TOOL_ARG_STRING_MAX = 8000;
+export const TOOL_RESULT_MAX = 8000;
 
 // 工具结果形如 { content: [{type:"text", text}] }；只取文本。
 // 流式 partial 里 contentIndex 对应的工具调用块；start 时 id/name 已经确定。
@@ -98,7 +99,7 @@ export function blocksOf(content: unknown): Block[] | undefined {
       rich = true;
       let args = "";
       try {
-        args = JSON.stringify(x.arguments ?? {}, null, 2) ?? "";
+        args = JSON.stringify(clipStrings(x.arguments ?? {}), null, 2) ?? "";
       } catch {
         // 参数不可序列化时留空
       }
@@ -106,7 +107,7 @@ export function blocksOf(content: unknown): Block[] | undefined {
         type: "tool",
         id: String(x.id ?? ""),
         name: String(x.name ?? ""),
-        args: cut(args, TOOL_ARGS_MAX),
+        args,
       });
     }
   }
@@ -253,7 +254,7 @@ export function mapEvent(e: AgentSessionEvent): ServerEvent | null {
         data: {
           toolCallId: e.toolCallId,
           toolName: e.toolName,
-          output: tailText(toolOutput(e.result), TOOL_RESULT_MAX),
+          output: clip(toolOutput(e.result), TOOL_RESULT_MAX),
           isError: e.isError,
           ...(e.durationMs === undefined ? {} : { durationMs: e.durationMs }),
           ...(e.parentToolCallId === undefined
@@ -293,6 +294,31 @@ export function cut(v: string, max: number): string {
   const last = v.charCodeAt(end - 1);
   if (last >= 0xd800 && last <= 0xdbff) end -= 1;
   return v.slice(0, end);
+}
+
+// 超长文本保留头和尾、中间换成一行「… 12.3 KB truncated …」：命令与输出最有用的是开头与结尾。
+// 头尾各一半；同样不留下被切开的代理对。
+export function clip(v: string, max: number): string {
+  if (v.length <= max) return v;
+  let headEnd = Math.ceil(max / 2);
+  let tailStart = v.length - Math.floor(max / 2);
+  const last = v.charCodeAt(headEnd - 1);
+  if (last >= 0xd800 && last <= 0xdbff) headEnd -= 1;
+  const first = v.charCodeAt(tailStart);
+  if (first >= 0xdc00 && first <= 0xdfff) tailStart += 1;
+  const kb = Buffer.byteLength(v.slice(headEnd, tailStart)) / 1024;
+  return `${v.slice(0, headEnd)}\n… ${kb.toFixed(1)} KB truncated …\n${v.slice(tailStart)}`;
+}
+
+// 参数里的长字符串各自 clip，结构不动（整段 JSON 一刀切会得到不合法的 JSON）。
+function clipStrings(v: unknown): unknown {
+  if (typeof v === "string") return clip(v, TOOL_ARG_STRING_MAX);
+  if (Array.isArray(v)) return v.map(clipStrings);
+  if (v && typeof v === "object")
+    return Object.fromEntries(
+      Object.entries(v).map(([k, x]) => [k, clipStrings(x)]),
+    );
+  return v;
 }
 
 // 把任意 SDK 载荷变成可上线的普通 JSON 数据：

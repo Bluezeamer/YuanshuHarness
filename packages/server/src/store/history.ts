@@ -11,7 +11,7 @@ import {
   type Block,
   blocksOf,
   type ChatRole,
-  cut,
+  clip,
   isChatRole,
   messageText,
   TOOL_RESULT_MAX,
@@ -145,7 +145,7 @@ export function projectMessages(path: Entry[]): ChatEntry[] {
     if (m.role === "toolResult" && typeof m.toolCallId === "string") {
       const t = tools.get(m.toolCallId);
       if (t) {
-        t.result = cut(messageText(m.content), TOOL_RESULT_MAX);
+        t.result = clip(messageText(m.content), TOOL_RESULT_MAX);
         t.isError = m.isError === true;
       }
       continue;

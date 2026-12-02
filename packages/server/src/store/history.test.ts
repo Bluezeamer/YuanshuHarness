@@ -20,6 +20,7 @@ import {
   encodeCursor,
   hasDanglingToolCall,
   pageMessages,
+  projectMessages,
   readCompactionDetails,
   readCompactions,
   readMessages,
@@ -30,6 +31,37 @@ const stub = await startStub((n) => `reply-${n}`);
 afterAll(() => stub.close());
 const dirOf = () => mkdtempSync(path.join(tmpdir(), "yuanshu-hist-"));
 const ID = "01a14000-0000-7000-8000-0000000000aa";
+
+describe("工具块的投影", () => {
+  test("工具输出超限时保留头尾，中间折成一行 KB 标记", () => {
+    const text = `${"H".repeat(9000)}${"m".repeat(9000)}${"T".repeat(9000)}`;
+    const entries = [
+      {
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "toolCall", id: "c1", name: "bash", arguments: {} },
+          ],
+        },
+      },
+      {
+        type: "message",
+        message: {
+          role: "toolResult",
+          toolCallId: "c1",
+          isError: false,
+          content: [{ type: "text", text }],
+        },
+      },
+    ] as unknown as Parameters<typeof projectMessages>[0];
+    const tool = projectMessages(entries)[0]?.blocks?.[0];
+    const result = tool?.type === "tool" ? (tool.result ?? "") : "";
+    expect(result.startsWith("H".repeat(100))).toBe(true);
+    expect(result.endsWith("T".repeat(100))).toBe(true);
+    expect(result).toMatch(/\n… [\d.]+ KB truncated …\n/);
+  });
+});
 
 describe("R16/R17 读取与分页", () => {
   test("当前分支的 user/assistant 消息按序位排列，system 不出现", async () => {

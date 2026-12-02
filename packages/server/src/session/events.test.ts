@@ -1,11 +1,15 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { describe, expect, test } from "vitest";
 import {
+  blocksOf,
+  clip,
   cut,
   FRAME_DATA_MAX,
   mapEvent,
   messageText,
   sanitizeData,
+  TOOL_ARG_STRING_MAX,
+  TOOL_RESULT_MAX,
 } from "./events.js";
 
 const ev = (e: unknown) => e as AgentSessionEvent;
@@ -131,6 +135,77 @@ describe("mapEvent", () => {
       "agent_end",
     ])
       expect(mapEvent(ev({ type }))).toBeNull();
+  });
+});
+
+describe("工具参数与输出的头尾截断", () => {
+  const head = (n: number) => "H".repeat(n);
+  const tail = (n: number) => "T".repeat(n);
+
+  test("clip：不超限原样返回；超限保留头尾，中间换成一行 KB 标记", () => {
+    expect(clip("short", 10)).toBe("short");
+    const out = clip(`${head(100)}${"m".repeat(4096)}${tail(100)}`, 200);
+    expect(out).toBe(`${head(100)}\n… 4.0 KB truncated …\n${tail(100)}`);
+  });
+
+  test("clip：头尾两端都不切开代理对，被扣掉的字节数按 UTF-8 算", () => {
+    // 头端落在高代理上、尾端落在低代理上：各退一个字符，不留半个字
+    const v = `${"a".repeat(9)}😀${"m".repeat(2000)}😀${"b".repeat(9)}`;
+    const out = clip(v, 20);
+    const [h, , t] = out.split("\n");
+    expect(h).toBe("a".repeat(9));
+    expect(t).toBe("b".repeat(9));
+    // 汉字一个字符三字节：扣掉 3000 个 → 8.8 KB（不是 2.9）
+    expect(clip(`ab${"汉".repeat(3000)}yz`, 4)).toContain("8.8 KB truncated");
+  });
+
+  test("blocksOf：参数里的长字符串各自头尾截断，JSON 仍然合法，命令不到上限时整段保留", () => {
+    const command = `set -e\n${"echo line\n".repeat(200)}`;
+    const blocks = blocksOf([
+      {
+        type: "toolCall",
+        id: "1",
+        name: "bash",
+        arguments: { command, host: "dev1" },
+      },
+      {
+        type: "toolCall",
+        id: "2",
+        name: "write",
+        arguments: {
+          path: "a.txt",
+          content: `${head(9000)}${"m".repeat(10000)}${tail(9000)}`,
+        },
+      },
+    ]);
+    const [bash, write] = blocks as { args: string }[];
+    expect(JSON.parse(bash?.args ?? "")).toEqual({ command, host: "dev1" });
+    const w = JSON.parse(write?.args ?? "") as {
+      path: string;
+      content: string;
+    };
+    expect(w.path).toBe("a.txt");
+    expect(w.content.startsWith(head(TOOL_ARG_STRING_MAX / 2))).toBe(true);
+    expect(w.content.endsWith(tail(TOOL_ARG_STRING_MAX / 2))).toBe(true);
+    expect(w.content).toContain("KB truncated");
+    expect(w.content.length).toBeLessThan(TOOL_ARG_STRING_MAX + 40);
+  });
+
+  test("tool.ended 的输出同样保留头尾（与历史投影同一个函数）", () => {
+    const text = `${head(9000)}${"m".repeat(9000)}${tail(9000)}`;
+    const frame = mapEvent(
+      ev({
+        type: "tool_execution_end",
+        toolCallId: "c",
+        toolName: "bash",
+        result: { content: [{ type: "text", text }] },
+        isError: false,
+      }),
+    );
+    const output = (frame as { data: { output: string } }).data.output;
+    expect(output).toBe(clip(text, TOOL_RESULT_MAX));
+    expect(output.startsWith(head(10))).toBe(true);
+    expect(output.endsWith(tail(10))).toBe(true);
   });
 });
 
