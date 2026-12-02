@@ -1,39 +1,7 @@
-// 工作区布局的快捷键（纯函数）：Alt+W 关当前标签、Alt+方向键聚焦邻近窗格、Alt+1…6 切到第 N 个窗口。
-// 用 e.code 认键：macOS 上 Option+W 的 e.key 是 "∑"，数字键是 "¡™£¢"。
-// 全局的 mod+K 等在 app/shell/shortcuts.ts；这里的键落在布局里，监听挂在 L2View（useLayoutKeys）。
+// 工作区布局快捷键用到的纯函数：邻近窗格的几何判定、输入框里方向键归谁。
+// 键位本身（Alt+W、Alt+方向键、Alt+数字……）在 app/keys 的动作表里，监听挂在 L2View（useLayoutKeys）。
 
 export type Dir = "left" | "right" | "up" | "down";
-
-export type LayoutKey =
-  | { kind: "closeTab" }
-  | { kind: "focusPane"; dir: Dir }
-  | { kind: "window"; index: number };
-
-export interface KeyLike {
-  code: string;
-  altKey: boolean;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  shiftKey: boolean;
-}
-
-const ARROWS: Record<string, Dir> = {
-  ArrowLeft: "left",
-  ArrowRight: "right",
-  ArrowUp: "up",
-  ArrowDown: "down",
-};
-
-/** 只有 Alt（Option）参与才算；Ctrl+Alt 在 Windows 上是 AltGr，留给输入字符 */
-export function matchLayoutKey(e: KeyLike): LayoutKey | null {
-  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
-  if (e.code === "KeyW") return { kind: "closeTab" };
-  const dir = ARROWS[e.code];
-  if (dir) return { kind: "focusPane", dir };
-  const n = /^Digit([1-6])$/.exec(e.code);
-  if (n) return { kind: "window", index: Number(n[1]) - 1 };
-  return null;
-}
 
 /**
  * 方向键该让给文本控件自己处理的地方：macOS 上 Option+←→ 在输入框里是按词跳。

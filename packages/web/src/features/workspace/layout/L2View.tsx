@@ -1,7 +1,7 @@
 // 当前工作区布局的 L2：窗口条 + 当前窗口的窗格树（ui/tiling 的通用件，这里接上工作区的数据与规则）。
 // 窗口条：切换/新增/关闭；拖一个窗格到窗口标签上 = 移到该窗口。
 // 键盘：窗口条 ←/→ 切窗口；窗格区 F6 / Shift+F6 在窗格间循环焦点；
-// Alt+W 关标签、Alt+方向键聚焦邻窗格、Alt+1…6 切窗口（useLayoutKeys，焦点在哪都生效）。
+// Alt+W 关标签、Alt+方向键聚焦邻窗格、Ctrl+数字切窗口、Alt+数字 / Alt+` / Alt+[ ] 切标签（useLayoutKeys，焦点在哪都生效；键位可在设置里改）。
 // 窗口名：用户起的名字（Window.name），没起就是「窗口 N」；窗口条上双击 / 右键 / F2 改名。
 
 import { type KeyboardEvent, useRef } from "react";

@@ -96,6 +96,8 @@ export interface LayoutStore {
   renameWindow(index: number, name: string): boolean;
   focusPane(pid: string): boolean;
   activateTab(pid: string, tid: string): boolean;
+  /** 激活窗格里第 index 个标签（0 起，Alt+数字）；没有就提示 */
+  activateTabAt(pid: string, index: number): boolean;
   closeTab(pid: string, tid: string): boolean;
   addTab(pid: string, type: Tab["type"], init?: L2.TabInit): boolean;
   /** 新建标签（+ 菜单入口）：主机级标签的主机与窗格不同时，在窗格右侧新建窗格承载 */
@@ -492,6 +494,8 @@ export function createLayoutStore(opts: LayoutStoreOptions): LayoutStore {
       return winAct((w) => L2.setFocus(w, pid));
     },
     activateTab: (pid, tid) => winAct((w) => L2.activateTab(w, pid, tid)),
+    activateTabAt: (pid, index) =>
+      winAct((w) => L2.activateTabAt(w, pid, index)),
     closeTab: (pid, tid) => winAct((w, ctx) => L2.closeTab(w, pid, tid, ctx)),
     addTab: (pid, type, init) =>
       winAct((w, ctx) => L2.addTab(w, pid, L2.newTab(ctx, type, init), ctx)),

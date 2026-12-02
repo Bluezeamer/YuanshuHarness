@@ -1,46 +1,5 @@
 import { expect, test } from "vitest";
-import {
-  type Box,
-  type KeyLike,
-  matchLayoutKey,
-  neighbor,
-  ownsArrows,
-} from "./layoutKeys";
-
-const ev = (code: string, over: Partial<KeyLike> = {}): KeyLike => ({
-  code,
-  altKey: true,
-  ctrlKey: false,
-  metaKey: false,
-  shiftKey: false,
-  ...over,
-});
-
-test("键位表：Alt+W 关标签，Alt+方向键聚焦窗格，Alt+1…6 切窗口（认 e.code）", () => {
-  expect(matchLayoutKey(ev("KeyW"))).toEqual({ kind: "closeTab" });
-  expect(matchLayoutKey(ev("ArrowLeft"))).toEqual({
-    kind: "focusPane",
-    dir: "left",
-  });
-  expect(matchLayoutKey(ev("ArrowDown"))).toEqual({
-    kind: "focusPane",
-    dir: "down",
-  });
-  expect(matchLayoutKey(ev("Digit1"))).toEqual({ kind: "window", index: 0 });
-  expect(matchLayoutKey(ev("Digit6"))).toEqual({ kind: "window", index: 5 });
-});
-
-test("不在表里的组合都不匹配：没有 Alt、带 Ctrl / Meta / Shift、0 与 7、小键盘、别的字母", () => {
-  expect(matchLayoutKey(ev("KeyW", { altKey: false }))).toBeNull();
-  expect(matchLayoutKey(ev("KeyW", { ctrlKey: true }))).toBeNull(); // Windows 的 AltGr
-  expect(matchLayoutKey(ev("KeyW", { metaKey: true }))).toBeNull();
-  expect(matchLayoutKey(ev("KeyW", { shiftKey: true }))).toBeNull();
-  expect(matchLayoutKey(ev("ArrowLeft", { shiftKey: true }))).toBeNull();
-  expect(matchLayoutKey(ev("Digit7"))).toBeNull();
-  expect(matchLayoutKey(ev("Digit0"))).toBeNull();
-  expect(matchLayoutKey(ev("Numpad1"))).toBeNull();
-  expect(matchLayoutKey(ev("KeyQ"))).toBeNull();
-});
+import { type Box, neighbor, ownsArrows } from "./layoutKeys";
 
 test("方向键只在 macOS 的输入框与文本域里让给控件；CodeMirror 里照样聚焦窗格（键盘焦点会被送进去，不能出不来）", () => {
   const cm = document.createElement("div");

@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import type { LibrarySession } from "../../api/sessionLibrary";
 import type { Workspace } from "../../api/workspaces";
+import type { ActionId } from "../keys";
 import {
   buildCommands,
   type CommandSources,
@@ -51,6 +52,13 @@ const ws = (
     ...over,
   }) as Workspace;
 
+const HINTS: Partial<Record<ActionId, string>> = {
+  "session.new": "Ctrl+N",
+  "window.new": "Ctrl+Shift+N",
+  "rail.toggle": "Ctrl+\\",
+  "overview.open": "Ctrl+Shift+O",
+};
+
 const src = (over: Partial<CommandSources> = {}): CommandSources => ({
   hasFocusSession: true,
   sessions: [sess("a", "补齐 webhook", "w1"), sess("b", "整理竞品")],
@@ -60,6 +68,7 @@ const src = (over: Partial<CommandSources> = {}): CommandSources => ({
     { path: "agents", label: "Agent 与模式" },
   ],
   act: act(),
+  hint: (id) => HINTS[id],
   ...over,
 });
 
@@ -119,7 +128,7 @@ test("过滤：按 label、附带路径或分类子串，不分大小写；空�
   expect(filterCommands(list, "不存在的东西")).toEqual([]);
 });
 
-test("「操作」类有三条：直接新建（Ctrl+N）、带配置新建、新建工作区；后两条没有快捷键", () => {
+test("「操作」类有三条：直接新建（提示取自键位表）、带配置新建、新建工作区；后两条没有快捷键", () => {
   const s = src();
   const ops = buildCommands(s).filter((c) => c.kind === "action");
   expect(ops.map((c) => [c.id, c.key])).toEqual([
@@ -165,4 +174,14 @@ test("空查询只列最近 RECENT_WORKSPACES 个工作区，搜索时全部都�
   expect(shown("")).toHaveLength(RECENT_WORKSPACES);
   expect(shown("项目")).toHaveLength(many.length);
   expect(shown("项目8")).toHaveLength(1);
+});
+
+test("快捷键提示跟着键位表走：改过的显示新键，取消绑定的不显示", () => {
+  const s = src({
+    hint: (id) => (id === "session.new" ? "Alt+Q" : undefined),
+  });
+  const list = buildCommands(s);
+  expect(list.find((c) => c.id === "new")?.key).toBe("Alt+Q");
+  expect(list.find((c) => c.id === "win-new")?.key).toBeUndefined();
+  expect(list.find((c) => c.id === "rail")?.key).toBeUndefined();
 });

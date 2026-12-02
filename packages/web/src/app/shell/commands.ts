@@ -3,6 +3,7 @@
 // 「工作区」「会话」都跨工作区：不搜索时只列最近的几个工作区，搜索才能找到全部工作区与会话。
 import type { LibrarySession } from "../../api/sessionLibrary";
 import type { Workspace } from "../../api/workspaces";
+import type { ActionId } from "../keys";
 
 export type CommandKind =
   | "action"
@@ -58,6 +59,8 @@ export interface CommandSources {
   sessions: readonly LibrarySession[];
   workspaces: readonly Workspace[];
   settings: readonly SettingsEntry[];
+  /** 动作当前键位的显示文字（键位可在设置里改）；取消绑定返回 undefined */
+  hint(id: ActionId): string | undefined;
   act: {
     newSession(): void;
     newSessionWith(): void;
@@ -79,7 +82,7 @@ export function buildCommands(src: CommandSources): PaletteCommand[] {
       id: "new",
       kind: "action",
       label: "新建会话",
-      key: "Ctrl+N",
+      key: src.hint("session.new"),
       run: act.newSession,
     },
     {
@@ -101,7 +104,7 @@ export function buildCommands(src: CommandSources): PaletteCommand[] {
         id: "win-new",
         kind: "window",
         label: "新建窗口",
-        key: "Ctrl+Shift+N",
+        key: src.hint("window.new"),
         run: act.newWindow,
       },
       {
@@ -117,14 +120,14 @@ export function buildCommands(src: CommandSources): PaletteCommand[] {
       id: "rail",
       kind: "view",
       label: "折叠 / 展开会话栏",
-      key: "Ctrl+\\",
+      key: src.hint("rail.toggle"),
       run: act.toggleRail,
     },
     {
       id: "overview",
       kind: "view",
       label: "打开会话总览",
-      key: "Ctrl+Shift+O",
+      key: src.hint("overview.open"),
       run: act.openOverview,
     },
   );

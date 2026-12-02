@@ -392,6 +392,19 @@ export function activateTab(
   });
 }
 
+/** 激活窗格里的第 index 个标签（0 起，Alt+数字用）；没有这么多个标签就 not-found */
+export function activateTabAt(
+  win: Window,
+  pid: string,
+  index: number,
+): Result<Window> {
+  const pane = findPane(win, pid);
+  if (!pane) return fail("not-found", `窗格 ${pid} 不存在`);
+  const tab = pane.tabs[index];
+  if (!tab) return fail("not-found", `当前窗格没有第 ${index + 1} 个标签`);
+  return activateTab(win, pid, tab.id);
+}
+
 /**
  * 关闭标签：关掉当前标签落到前一个；窗格空了则关窗格，
  * 窗口里只剩这一个窗格时改放一个新的对话标签并解绑主机。

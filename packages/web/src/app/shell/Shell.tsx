@@ -33,11 +33,11 @@ import { Sidebar } from "../../features/workspace/sidebar/Sidebar";
 import { useSidebarController } from "../../features/workspace/sidebar/useSidebarController";
 import { useViewingReport } from "../../features/workspace/viewingReport";
 import { ToastHost } from "../../ui";
+import { matchKey, useKeyHints, useKeymapSync } from "../keys";
 import { navigate, useRoute } from "../router";
 import { buildCommands, type CommandSources } from "./commands";
 import { hostIdOf } from "./hosts";
 import { Palette } from "./Palette";
-import { matchShortcut } from "./shortcuts";
 import { useChatMeta } from "./useChatMeta";
 import { useMedia } from "./useMedia";
 import { useShellHosts } from "./useShellHosts";
@@ -49,6 +49,7 @@ export interface ShellProps {
 
 export function Shell({ token, onUnauthorized }: ShellProps) {
   const hosts = useShellHosts();
+  useKeymapSync(token);
   return (
     <ChatProvider token={token} onUnauthorized={onUnauthorized}>
       <LibraryProvider token={token}>
@@ -133,8 +134,10 @@ function ShellBody({ hosts }: { hosts: ReturnType<typeof useShellHosts> }) {
       ? workspaces.find((w) => w.id === dialog.workspaceId)
       : undefined;
 
+  const hint = useKeyHints();
   const sources: CommandSources = {
     hasFocusSession: layoutWindows.list.length > 0,
+    hint,
     sessions,
     workspaces,
     settings: settingsRoutes.map((r) => ({ path: r.path, label: r.label })),
@@ -157,15 +160,16 @@ function ShellBody({ hosts }: { hosts: ReturnType<typeof useShellHosts> }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const a = matchShortcut(e, navigator.platform, modal);
-      if (!a) return;
+      if (modal) return;
+      const hit = matchKey(e, "global");
+      if (!hit) return;
       e.preventDefault();
-      if (a.kind === "palette") setPalette((v) => (v ? null : "commands"));
-      else if (a.kind === "overview") openOverview();
-      else if (a.kind === "newWindow") sources.act.newWindow();
-      else if (a.kind === "newSession") newSessionNow();
-      else if (a.kind === "toggleRail") setRailPref(!railMin);
-      else openSettings();
+      if (hit.id === "palette.open") setPalette((v) => (v ? null : "commands"));
+      else if (hit.id === "overview.open") openOverview();
+      else if (hit.id === "window.new") sources.act.newWindow();
+      else if (hit.id === "session.new") newSessionNow();
+      else if (hit.id === "rail.toggle") setRailPref(!railMin);
+      else if (hit.id === "settings.open") openSettings();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
