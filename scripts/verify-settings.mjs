@@ -1,6 +1,6 @@
 // 设置页可达性的真机检查：起真实 Server（临时数据目录）+ 无头 Chromium，在四档视口下
 //  1) 工作区左轨底部的「设置」按钮可见、点得到；点它进入第一页；⌘, 同样进入；
-//  2) 从左侧导航逐个点到六个设置页：页头、当前项、内容区都正确，没有控制台报错、没有失败的接口请求；
+//  2) 从左侧导航逐个点到下面几个设置页：页头、当前项、内容区都正确，没有控制台报错、没有失败的接口请求；
 //  3) 每个 /settings/<页> 刷新（直接打开地址）都能打开；
 //  4) 「返回工作区」回到工作区，入口仍在。
 // 前提：已构建 server 与 web（pnpm build），把 packages/web/dist 同步到 packages/server/web，并装好 Chromium（装法见 scripts/lib/playwright.mjs）。
@@ -30,6 +30,7 @@ const PAGES = [
   ["tools", "工具与能力"],
   ["studio", "提示词与能力"],
   ["defaults", "默认值设置"],
+  ["keys", "快捷键"],
 ];
 
 mkdirSync(join(root, "tmp"), { recursive: true });
@@ -195,6 +196,6 @@ const bad = uniq.length + (crashed ? 1 : 0);
 console.log(
   bad
     ? `\n未通过：${bad} 个问题（已检查 ${checks} 处）`
-    : `PASS  四档视口 × 入口/六页导航/刷新直开/返回，共检查 ${checks} 处，无控制台报错、无失败接口`,
+    : `PASS  四档视口 × 入口/各页导航/刷新直开/返回，共检查 ${checks} 处，无控制台报错、无失败接口`,
 );
 process.exit(bad ? 1 : 0);

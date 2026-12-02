@@ -3,9 +3,11 @@
 //     换到的窗格里光标直接落在输入上：对话窗格落在输入框（接着敲就接在草稿后面）、没有输入的标签（文件管理器）落在页签按钮上
 //  2) 终端里：Alt+方向键、Alt+W 照常生效、不传给终端（对照：Alt+Q 会让终端收到 ESC q）；换到终端窗格后光标直接在终端里，不用再点
 //  3) CodeMirror 里：Alt+方向键也能离开编辑器（不再被编辑器吃掉）；换回编辑器窗格，光标落在正文末尾，敲的字接在末尾；Alt+W 仍然生效
-//  4) Alt+1…6 切到第 N 个窗口；不存在的窗口弹提示
-//  5) 设置页盖在上面、弹窗开着时不响应（Alt+W 不会关掉后面的标签）
-//  6) 全程没有控制台报错、没有失败的接口请求
+//  4) Ctrl+1…9 切到第 N 个窗口（不存在的窗口弹提示）；窗口条改名（双击 / 右键 / F2、Esc 取消、刷新后还在）与版式对齐
+//  5) Alt+1…9 切到当前窗格的第 N 个标签、Alt+` 回到上一个用过的标签（连按互换）、Alt+[ / Alt+] 上一个 / 下一个（绕回）
+//  6) 设置页盖在上面、弹窗开着时不响应（Alt+W 不会关掉后面的标签）
+//  7) 设置 · 快捷键：录键、冲突提示、保存到 Server；刷新与另一个浏览器里同样生效；全部恢复默认；页面能滚到底
+//  8) 全程没有控制台报错、没有失败的接口请求
 // 前提：已构建 server 与 web（pnpm build），把 packages/web/dist 同步到 packages/server/web，并装好 Chromium（装法见 scripts/lib/playwright.mjs）。
 // 用法：node scripts/verify-keys.mjs [--shots 目录]
 import { spawn } from "node:child_process";
@@ -326,36 +328,189 @@ async function main() {
         previewTabs,
     );
 
-    // ---------- 4) Alt+1…6 切窗口 ----------
+    // ---------- 4) Ctrl+数字切窗口、窗口改名 ----------
     await page.getByRole("button", { name: "新建窗口" }).click();
     await sleep(500);
     check(
       "新建窗口后在第 2 个窗口",
       JSON.stringify(await winBar()) === "[false,true]",
     );
-    await page.keyboard.press("Alt+Digit1");
+    await page.keyboard.press("Control+Digit1");
     await sleep(300);
     check(
-      "Alt+1：回到第 1 个窗口",
+      "Ctrl+1：回到第 1 个窗口",
       JSON.stringify(await winBar()) === "[true,false]",
     );
-    await page.keyboard.press("Alt+Digit2");
+    await page.keyboard.press("Control+Digit2");
     await sleep(300);
     check(
-      "Alt+2：切到第 2 个窗口",
+      "Ctrl+2：切到第 2 个窗口",
       JSON.stringify(await winBar()) === "[false,true]",
     );
-    await page.keyboard.press("Alt+Digit3");
+    await page.keyboard.press("Control+Digit3");
     await sleep(300);
     check(
-      "Alt+3：窗口不存在，停在原处并给提示",
+      "Ctrl+3：窗口不存在，停在原处并给提示",
       JSON.stringify(await winBar()) === "[false,true]" &&
         (await page.getByText("窗口 3 不存在").count()) > 0,
     );
-    await page.keyboard.press("Alt+Digit1");
+    await page.keyboard.press("Control+Digit1");
     await sleep(300);
 
-    // ---------- 5) 盖在上面时不响应 ----------
+    const winNames = () =>
+      page.$$eval('[role="tablist"][aria-label="窗口"] [role="tab"]', (els) =>
+        els.map((e) => e.textContent),
+      );
+    // 窗口条的文字与窗格头的图标左对齐（窗口条左缘不再比窗格头缩进一截）
+    const aligned = await page.evaluate(() => {
+      const l = document
+        .querySelector(".u-wbar-label")
+        ?.getBoundingClientRect();
+      const i = document
+        .querySelector(".u-strip-tab svg")
+        ?.getBoundingClientRect();
+      return l && i ? Math.abs(l.left - i.left) : null;
+    });
+    check(
+      "窗口条的文字与窗格头的图标左对齐（差 ≤1px）",
+      aligned !== null && aligned <= 1,
+      String(aligned),
+    );
+    await page.getByRole("tab", { name: "窗口 2" }).dblclick();
+    await page.getByRole("textbox", { name: "窗口名称" }).fill("干活");
+    await page.keyboard.press("Enter");
+    await sleep(300);
+    check(
+      "双击窗口改名：Enter 确认，窗口条显示新名字",
+      JSON.stringify(await winNames()) === '["窗口 1","干活"]',
+      JSON.stringify(await winNames()),
+    );
+    await page.getByRole("tab", { name: "干活" }).dblclick();
+    await page.getByRole("textbox", { name: "窗口名称" }).fill("不该保存");
+    await page.keyboard.press("Escape");
+    await sleep(300);
+    check(
+      "改名时按 Esc：取消，名字不变（输入框移除时的失焦不会把它提交）",
+      JSON.stringify(await winNames()) === '["窗口 1","干活"]',
+      JSON.stringify(await winNames()),
+    );
+    await page.getByRole("tab", { name: "窗口 1" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "重命名" }).click();
+    await page.getByRole("textbox", { name: "窗口名称" }).fill("首页");
+    await page.keyboard.press("Enter");
+    await sleep(300);
+    await page.getByRole("tab", { name: "首页" }).click(); // F2 改的是当前窗口
+    await page.keyboard.press("F2");
+    await page.getByRole("textbox", { name: "窗口名称" }).fill("   ");
+    await page.keyboard.press("Enter");
+    await sleep(300);
+    check(
+      "右键菜单「重命名」改名；F2 改名，清空 = 恢复默认的「窗口 N」",
+      JSON.stringify(await winNames()) === '["窗口 1","干活"]',
+      JSON.stringify(await winNames()),
+    );
+    await page.getByRole("tab", { name: "窗口 1" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "重命名" }).click();
+    await page
+      .getByRole("textbox", { name: "窗口名称" })
+      .fill("一个非常非常非常非常长的窗口名字");
+    await page.keyboard.press("Enter");
+    await sleep(300);
+    const clipped = await page.$$eval(".u-wbar-label", (els) =>
+      els.map((e) => e.scrollWidth > e.clientWidth),
+    );
+    check(
+      "名字太长：省略号截断，悬停（title）能看到全名",
+      clipped[0] === true &&
+        (await page
+          .getByRole("tab", { name: "一个非常非常非常非常长的窗口名字" })
+          .getAttribute("title")) === "一个非常非常非常非常长的窗口名字",
+      JSON.stringify(clipped),
+    );
+    await shot("keys-4-window-names");
+    await sleep(1500); // 布局去抖 800ms 后保存
+    await page.reload();
+    await page.waitForSelector(".u-wbar");
+    await sleep(800);
+    check(
+      "刷新后窗口名还在（跟着布局存在 Server）",
+      JSON.stringify(await winNames()) ===
+        '["一个非常非常非常非常长的窗口名字","干活"]',
+      JSON.stringify(await winNames()),
+    );
+    await page
+      .getByRole("tab", { name: "一个非常非常非常非常长的窗口名字" })
+      .click({ button: "right" });
+    await page.getByRole("menuitem", { name: "重命名" }).click();
+    await page.getByRole("textbox", { name: "窗口名称" }).fill("");
+    await page.keyboard.press("Enter");
+    await sleep(300);
+    check(
+      "清空名字：恢复默认「窗口 1」",
+      JSON.stringify(await winNames()) === '["窗口 1","干活"]',
+      JSON.stringify(await winNames()),
+    );
+
+    // ---------- 5) Alt+数字切标签、Alt+` 来回、Alt+[ / ] ----------
+    // 第 1 个窗口的左窗格（对话）里再开两个文件标签，共三个
+    const leftPane = page.locator(".ws-pane").first();
+    await leftPane.locator(".ws-pn-tab [role=tab]").first().click();
+    for (let i = 0; i < 2; i++) {
+      await leftPane.getByRole("button", { name: "新建标签页" }).click();
+      await page.getByRole("menuitem", { name: /^文件/ }).first().click();
+      await sleep(300);
+    }
+    const tabIndex = () =>
+      page.evaluate(() => {
+        const p = document.querySelector('.ws-pane[data-focus="true"]');
+        const tabs = [...(p?.querySelectorAll(".ws-pn-tab [role=tab]") ?? [])];
+        return {
+          n: tabs.length,
+          at: tabs.findIndex((t) => t.getAttribute("aria-selected") === "true"),
+        };
+      });
+    check(
+      "起点：焦点窗格里有三个标签，当前是最后一个",
+      JSON.stringify(await tabIndex()) === '{"n":3,"at":2}',
+      JSON.stringify(await tabIndex()),
+    );
+    await page.keyboard.press("Alt+Digit1");
+    await sleep(250);
+    check("Alt+1：切到第 1 个标签", (await tabIndex()).at === 0);
+    await page.keyboard.press("Alt+Digit2");
+    await sleep(250);
+    check("Alt+2：切到第 2 个标签", (await tabIndex()).at === 1);
+    await page.keyboard.press("Alt+Backquote");
+    await sleep(250);
+    check("Alt+`：回到上一个用过的（第 1 个）", (await tabIndex()).at === 0);
+    await page.keyboard.press("Alt+Backquote");
+    await sleep(250);
+    check(
+      "再按 Alt+`：又回到第 2 个（两个标签互换）",
+      (await tabIndex()).at === 1,
+    );
+    await page.keyboard.press("Alt+Digit3");
+    await page.keyboard.press("Alt+BracketRight");
+    await sleep(250);
+    check("Alt+]：最后一个再往后，绕回第 1 个", (await tabIndex()).at === 0);
+    await page.keyboard.press("Alt+BracketLeft");
+    await sleep(250);
+    check("Alt+[：第 1 个再往前，绕回最后一个", (await tabIndex()).at === 2);
+    await page.keyboard.press("Alt+Digit9");
+    await sleep(250);
+    check(
+      "Alt+9：没有第 9 个标签，停在原处并给提示",
+      (await tabIndex()).at === 2 &&
+        (await page.getByText("没有第 9 个标签").count()) > 0,
+    );
+    await page.keyboard.press("Alt+Digit1");
+    await sleep(250);
+    check(
+      "切标签后键盘焦点跟过去：对话标签里光标直接在输入框",
+      await page.evaluate(() => document.activeElement?.tagName === "TEXTAREA"),
+    );
+
+    // ---------- 6) 盖在上面时不响应 ----------
     const tabsNow = async () => (await panes()).reduce((a, p) => a + p.tabs, 0);
     const n0 = await tabsNow();
     await page.getByText("设置", { exact: true }).first().click();
@@ -376,7 +531,132 @@ async function main() {
     );
     await page.keyboard.press("Escape");
 
-    // ---------- 6) 收尾 ----------
+    // ---------- 7) 设置 · 快捷键 ----------
+    await page.goto(`${origin}/settings/keys`);
+    await page.waitForSelector(".sh-settings");
+    const keyBtn = (name) =>
+      page.getByRole("button", { name: new RegExp(`^${name}：.*点击修改$`) });
+    await keyBtn("回到上一个用过的标签").waitFor();
+    check(
+      "快捷键页：按分组列出，默认键显示成 Ctrl+K / Alt+` 这类平台中立文字",
+      (await keyBtn("打开命令面板").textContent()) === "CtrlK" &&
+        (await keyBtn("回到上一个用过的标签").textContent()) === "Alt`" &&
+        (await page.getByRole("region", { name: "固定的按键" }).count()) === 1,
+    );
+    const scroll = await page.evaluate(() => {
+      const sc = document.querySelector(".sh-settings .st-scroll");
+      if (!sc) return null;
+      const before = sc.scrollTop;
+      sc.scrollTop = sc.scrollHeight;
+      return {
+        overflow: sc.scrollHeight > sc.clientHeight,
+        moved: sc.scrollTop > before,
+        lastVisible: (() => {
+          const rows = document.querySelectorAll(
+            '.sh-settings [aria-label="固定的按键"] .u-row',
+          );
+          const r = rows[rows.length - 1]?.getBoundingClientRect();
+          const box = sc.getBoundingClientRect();
+          return !!r && r.bottom <= box.bottom + 1 && r.top >= box.top;
+        })(),
+      };
+    });
+    check(
+      "页面自己能滚：滚到底时最后一条固定按键完整可见",
+      scroll?.overflow === true && scroll.moved && scroll.lastVisible,
+      JSON.stringify(scroll),
+    );
+    await page.evaluate(() => {
+      const sc = document.querySelector(".sh-settings .st-scroll");
+      if (sc) sc.scrollTop = 0;
+    });
+    await keyBtn("回到上一个用过的标签").click();
+    await page.keyboard.press("Control+KeyK");
+    check(
+      "录键冲突：按 Ctrl+K（命令面板在用）给出原因，仍在录键",
+      (await page.getByText("已被「打开命令面板」使用").count()) === 1 &&
+        (await page.getByText("按下新的组合键…").count()) === 1,
+    );
+    await page.keyboard.press("Alt+KeyQ");
+    await sleep(200);
+    check(
+      "按 Alt+Q：键位按钮显示新键，出现保存条（还没保存）",
+      (await keyBtn("回到上一个用过的标签").textContent()) === "AltQ" &&
+        (await page.getByRole("button", { name: "保存" }).count()) === 1 &&
+        JSON.stringify((await api("GET", "/keybindings")).bindings) === "{}",
+    );
+    await shot("keys-7-settings");
+    await page.getByRole("button", { name: "保存" }).click();
+    await sleep(500);
+    check(
+      "保存：键位存到 Server（只存改过的一项）",
+      JSON.stringify((await api("GET", "/keybindings")).bindings) ===
+        '{"tab.last":"Alt+KeyQ"}',
+      JSON.stringify(await api("GET", "/keybindings")),
+    );
+    await page.goto(origin);
+    await page.waitForSelector(".ws-pane");
+    await sleep(1000);
+    await page.keyboard.press("Alt+Digit1");
+    await sleep(250);
+    await page.keyboard.press("Alt+Digit2");
+    await sleep(250);
+    await page.keyboard.press("Alt+KeyQ");
+    await sleep(250);
+    const afterQ = (await tabIndex()).at;
+    await page.keyboard.press("Alt+Backquote");
+    await sleep(250);
+    check(
+      "回到工作区：新键 Alt+Q 回到上一个标签，旧键 Alt+` 不再触发",
+      afterQ === 0 && (await tabIndex()).at === 0,
+      `afterQ=${afterQ} afterBackquote=${(await tabIndex()).at}`,
+    );
+    // 另一个浏览器（全新上下文）载入后用的是同一份键位
+    const other = await (
+      await browser.newContext({ viewport: { width: 1700, height: 960 } })
+    ).newPage();
+    await other.goto(origin);
+    await other.waitForSelector(".ws-pane");
+    await sleep(1200);
+    const otherTabs = () =>
+      other.evaluate(() => {
+        const p = document.querySelector('.ws-pane[data-focus="true"]');
+        const tabs = [...(p?.querySelectorAll(".ws-pn-tab [role=tab]") ?? [])];
+        return tabs.findIndex(
+          (t) => t.getAttribute("aria-selected") === "true",
+        );
+      });
+    await other.keyboard.press("Alt+Digit1");
+    await sleep(250);
+    await other.keyboard.press("Alt+Digit2");
+    await sleep(250);
+    await other.keyboard.press("Alt+KeyQ");
+    await sleep(250);
+    check(
+      "另一个浏览器里 Alt+Q 同样生效（键位跟着 Server 走）",
+      (await otherTabs()) === 0,
+      String(await otherTabs()),
+    );
+    await other.close();
+
+    await page.goto(`${origin}/settings/keys`);
+    await keyBtn("回到上一个用过的标签").waitFor();
+    check(
+      "再进快捷键页：显示的是保存过的键位",
+      (await keyBtn("回到上一个用过的标签").textContent()) === "AltQ",
+    );
+    await page.getByRole("button", { name: "全部恢复默认" }).click();
+    await page.getByRole("button", { name: "保存" }).click();
+    await sleep(500);
+    check(
+      "全部恢复默认并保存：Server 里的键位表清空",
+      JSON.stringify((await api("GET", "/keybindings")).bindings) === "{}" &&
+        (await keyBtn("回到上一个用过的标签").textContent()) === "Alt`",
+    );
+    await page.goto(origin);
+    await page.waitForSelector(".ws-pane");
+
+    // ---------- 8) 收尾 ----------
     await sleep(300);
     const uniq = [...new Set(problems)];
     check(
