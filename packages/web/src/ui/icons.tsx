@@ -272,6 +272,13 @@ export const KeyIcon = make(
     <path d="M7.3 8.7 13 3M10.5 5.5 12 7M12 4l1.5 1.5" />
   </>,
 );
+export const KeyboardIcon = make(
+  "KeyboardIcon",
+  <>
+    <rect x="1.5" y="4" width="13" height="8" rx="1.6" />
+    <path d="M4 7h.01M6.5 7h.01M9 7h.01M11.5 7h.01M5 9.5h6" />
+  </>,
+);
 export const GlobeIcon = make(
   "GlobeIcon",
   <path d="M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11" />,

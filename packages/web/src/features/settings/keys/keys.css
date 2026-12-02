@@ -1,0 +1,28 @@
+@layer components {
+  .st-kb-note {
+    margin: 0 0 8px;
+  }
+
+  .st-kb-ctl {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .st-kb-keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* 录键时键位按钮描一圈聚焦色，提示「正在等你按键」 */
+  .st-kb-key[data-recording] {
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .st-kb-foot {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 12px;
+  }
+}

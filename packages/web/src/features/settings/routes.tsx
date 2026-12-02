@@ -3,6 +3,7 @@ import {
   ChatIcon,
   DefaultsIcon,
   GlobeIcon,
+  KeyboardIcon,
   PhoneIcon,
   ProvidersIcon,
   RemoteIcon,
@@ -14,6 +15,7 @@ import { DefaultsPage } from "./defaults/DefaultsPage";
 import { DevicesPage } from "./devices/DevicesPage";
 import type { SettingsRoute } from "./frame/types";
 import { ImPage } from "./im/ImPage";
+import { KeysPage } from "./keys/KeysPage";
 import { ProvidersPage } from "./providers/ProvidersPage";
 import { RemotePage } from "./remote/RemotePage";
 import { StudioPage } from "./studio/StudioPage";
@@ -79,5 +81,11 @@ export const settingsRoutes: SettingsRoute[] = [
     label: "默认值设置",
     icon: DefaultsIcon,
     element: <DefaultsPage />,
+  },
+  {
+    path: "keys",
+    label: "快捷键",
+    icon: KeyboardIcon,
+    element: <KeysPage />,
   },
 ];
