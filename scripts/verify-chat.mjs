@@ -1,8 +1,8 @@
 // chat 区（对话流）的真机检查：起真实 Server（临时数据目录）+ 假模型（按剧本回答）+ 无头 Chromium，不需要真实模型。
 //  1) 运行中：思考与工具参数只露一行淡色预览（类型标签 + 最新一行），没有光标
 //  2) 审批卡：琥珀描边、命令块、批准是唯一的实心按钮；批准后收成一行「已批准」
-//  3) 工具分组：相邻同类折成一组一行摘要（读取了 N 个文件 / 运行了 N 条命令 / 编辑了 N 个文件），成功的组默认折叠
-//  4) 出错的组默认展开，失败那一行下面是红字输出
+//  3) 工具分组：相邻同类折成一组一行摘要（读取了 N 个文件 / 运行了 N 条命令 / 编辑了 N 个文件），组默认折叠，出错的也是（组头有红点）
+//  4) 点开出错的组、再点开失败那一行：上面是完整调用（逐字段），下面是红字输出；嵌套参数（todo_write）展开后整段给出
 //  5) 点开组看每一行（行数 / 增删行），点 write 行看代码块
 //  6) 用户消息是右对齐灰底气泡；阅读列最宽 720
 //  7) 输入栏：工具行是 附件 · 审批 …… 模型与档位 · 发送；审批可点开切档；模型按钮合并了推理档位
@@ -439,7 +439,7 @@ async function main() {
         .map((g) => g.querySelector(".ch-glabel")?.textContent ?? "")
         .filter((t) => !t.startsWith("本轮改动")),
     );
-    // 收起的组头跟着第一行的命令 / 路径预览（失败的组默认展开，各行自己写着，不带预览）
+    // 收起的组头跟着第一行的命令 / 路径预览（出错的组也折叠着）
     const hints = await page.$$eval(".ch-group", (gs) =>
       gs
         .filter((g) => !(g.textContent ?? "").startsWith("本轮改动"))
@@ -451,6 +451,7 @@ async function main() {
     check(
       "收起的组头跟着第一行的预览（多条补 +N）",
       hints[0] === "notes.md  +1" &&
+        hints[1] === "cat missing.txt" &&
         hints[3] === "mkdir -p out && echo hi > out/a.txt",
       JSON.stringify(hints),
     );
@@ -469,16 +470,38 @@ async function main() {
     const groups = page.locator(".ch-group");
     const rowsOf = (i) => groups.nth(i).locator(".ch-row");
     check("成功的组默认折叠", (await rowsOf(0).count()) === 0);
-    check("出错的组默认展开", (await rowsOf(1).count()) === 1);
+    check(
+      "出错的组默认折叠：组头有红点，没有行也没有红字输出",
+      (await rowsOf(1).count()) === 0 &&
+        (await groups
+          .nth(1)
+          .locator(':scope > .u-lrow [data-tone="danger"]')
+          .count()) === 1,
+    );
 
-    // 4) 失败那一行下面是红字输出
+    // 4) 点开组、再点开失败那一行：完整调用在上、红字输出在下
+    await groups.nth(1).locator(".u-lrow-main").first().click();
+    const failRow = rowsOf(1).first();
+    check(
+      "点开出错的组后，行上是命令摘要，输出仍折叠着",
+      (await failRow.locator(".ch-arg").textContent()) === "cat missing.txt" &&
+        (await failRow.locator(".ch-out").count()) === 0,
+    );
+    await failRow.locator(".u-lrow-main").click();
+    const callText = await failRow.locator(".ch-v").first().textContent();
+    check(
+      "展开后上面是完整调用：字段名 + 完整命令",
+      callText === "cat missing.txt" &&
+        (await failRow.locator(".ch-k").first().textContent()) === "command",
+      JSON.stringify(callText),
+    );
     const err = groups.nth(1).locator('.ch-out[data-kind="error"]');
     const errInfo = await err.evaluate((el) => ({
       text: el.textContent ?? "",
       color: getComputedStyle(el).color,
     }));
     check(
-      "失败的行下面是红字输出",
+      "调用下面是红字输出",
       errInfo.text.includes("No such file") &&
         errInfo.color !== "rgb(24, 24, 27)",
       `${errInfo.color} ${errInfo.text.slice(0, 40)}`,
@@ -499,6 +522,20 @@ async function main() {
     const block = await rowsOf(2).first().locator(".md-block").textContent();
     check("点 write 行看代码块", (block ?? "").includes("console.log"));
     await shot("3-opened");
+
+    // 嵌套参数：行上只有一行摘要，展开后是整段 JSON（含全部三条待办）
+    await groups.nth(4).locator(".u-lrow-main").first().click();
+    const todoRow = rowsOf(4).first();
+    await todoRow.locator(".u-lrow-main").click();
+    const todoText = (await todoRow.locator(".ch-v").first().textContent()) ?? "";
+    check(
+      "嵌套参数展开后整段给出（三条待办一条不少，缩进的 JSON）",
+      (await todoRow.locator(".ch-k").first().textContent()) === "todos" &&
+        ["读文件", "改实现", "跑测试"].every((t) => todoText.includes(t)) &&
+        todoText.split("\n").length > 10,
+      todoText.slice(0, 60),
+    );
+    await shot("3-todo-opened");
 
     // 7) 输入栏
     const bar = await page.evaluate(() => {
