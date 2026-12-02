@@ -92,6 +92,30 @@
     color: var(--danger);
   }
 
+  /* 展开一行：上半是调用（逐字段的完整参数），下半是输出；两块之间一条线 */
+  .ch-detail > * + * {
+    border-top: 1px solid var(--line);
+  }
+
+  .ch-call {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 4px 12px;
+    margin: 0;
+    padding: 8px 16px;
+    background: var(--side);
+  }
+
+  .ch-k {
+    color: var(--fg-3);
+  }
+
+  .ch-v {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   /* 嵌套调用（如 call_tool 转发的）：缩进一层 */
   .ch-kids {
     padding-left: 16px;

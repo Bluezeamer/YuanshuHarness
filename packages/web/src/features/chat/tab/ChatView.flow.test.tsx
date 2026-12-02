@@ -79,7 +79,7 @@ test("历史里更早的消息排在窗口消息之前", () => {
   expect(t.indexOf("最早")).toBeLessThan(t.indexOf("最新"));
 });
 
-test("助手消息：连续工具块按类折成组，出错的组默认展开并露出红字输出", () => {
+test("助手消息：连续工具块按类折成组，出错的组也默认折叠（组头有红点），点开才见红字输出", () => {
   mount({
     messages: [
       {
@@ -124,13 +124,23 @@ test("助手消息：连续工具块按类折成组，出错的组默认展开�
     "运行了 1 条命令",
   ]);
   const groups = [...stream().querySelectorAll<HTMLElement>(".ch-group")];
-  // 出错的组默认展开：失败那一行下面是红字输出
-  expect(groups[2]?.querySelector(".ch-arg")?.textContent).toBe("pnpm test");
+  // 出错的组也默认折叠：组头跟着命令预览与红点，点开组、再点开失败那一行才看到红字输出
+  expect(groupHints()).toEqual(["src/a.ts", "src/a.ts", "pnpm test"]);
+  expect(groups[2]?.querySelector(".ch-row")).toBeNull();
+  expect(
+    groups[2]?.querySelector(':scope > .u-lrow [data-tone="danger"]'),
+  ).not.toBeNull();
+  fireEvent.click(
+    within(groups[2] as HTMLElement).getByRole("button", { name: /运行了/ }),
+  );
+  expect(groups[2]?.querySelector(".ch-out")).toBeNull();
+  fireEvent.click(
+    within(groups[2] as HTMLElement).getByRole("button", { name: /bash/ }),
+  );
   expect(
     groups[2]?.querySelector('.ch-out[data-kind="error"]')?.textContent,
   ).toBe("fail");
-  // 成功的组默认折叠：组头跟着第一行的路径预览，点开才看到各行
-  expect(groupHints()).toEqual(["src/a.ts", "src/a.ts", null]);
+  // 成功的组同样折叠：点开才看到各行
   expect(groups[1]?.querySelector(".ch-row")).toBeNull();
   fireEvent.click(
     within(groups[1] as HTMLElement).getByRole("button", { name: /编辑了/ }),

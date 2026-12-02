@@ -51,7 +51,7 @@ test("文件从折叠的分组里拆出来，前后的普通工具各自成段�
   expect(parts.map((p) => p.kind)).toEqual(["tools", "files", "tools"]);
   expect(parts[0]).toEqual({ kind: "tools", rows: [a, b] });
   expect(parts[2]).toEqual({ kind: "tools", rows: [c] });
-  // 失败的 send_file 仍留在分组里（默认展开露出红字原因）
+  // 失败的 send_file 仍留在分组里（折叠着，点开行见红字原因）
   const failed = row("send_file", { status: "error", output: "too big" });
   expect(splitDelivered([failed])).toEqual([{ kind: "tools", rows: [failed] }]);
 });

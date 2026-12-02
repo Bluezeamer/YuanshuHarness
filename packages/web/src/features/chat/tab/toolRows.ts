@@ -138,16 +138,55 @@ export function viewOf(name: string, args: unknown): ToolView {
   return { kind: "plain", primary: argSummary(args) };
 }
 
-export interface ToolResult {
-  kind: "code" | "diff" | "result" | "error";
+export interface ToolField {
+  key: string;
   text: string;
 }
 
-// 点开一行看到的东西：write/edit 是写入的代码 / diff，其它工具是输出。参数的原文去审计页看。
-export function resultOf(t: ToolRow): ToolResult | null {
+export interface ToolCall {
+  /** 参数逐字段列出，长文本整段给（行上的摘要才省略）；write 的内容 / edit 的 diff 不在这里，在 body */
+  fields: ToolField[];
+  /** write 写入的内容 / edit 的 diff */
+  body?: { kind: "code" | "diff"; text: string };
+}
+
+// 这两个字段已经在 body 里整块展示，不再当普通参数重复列一遍。
+const BODY_KEYS: Record<string, string[]> = {
+  write: ["content"],
+  edit: ["edits", "oldText", "newText"],
+};
+
+// 点开一行看到的上半部分：这次调用的完整参数。没有参数可看返回 null。
+export function callOf(t: ToolRow): ToolCall | null {
   const view = viewOf(t.name, t.args);
-  if (view.kind === "code" || view.kind === "diff")
-    return view.body ? { kind: view.kind, text: view.body } : null;
+  const body =
+    (view.kind === "code" || view.kind === "diff") && view.body
+      ? { kind: view.kind, text: view.body }
+      : undefined;
+  const a = parseArgs(t.args);
+  let fields: ToolField[] = [];
+  if (a) {
+    const hidden = BODY_KEYS[t.name] ?? [];
+    fields = Object.entries(a)
+      .filter(([k, v]) => !hidden.includes(k) && v !== "" && v != null)
+      .map(([key, v]) => ({
+        key,
+        text: typeof v === "string" ? v : JSON.stringify(v, null, 2),
+      }));
+  } else if (!body && textOf(t.args).trim() !== "") {
+    // 参数 JSON 还在流式生成：整段原文先摆着
+    fields = [{ key: "arguments", text: textOf(t.args).trim() }];
+  }
+  return fields.length > 0 || body ? { fields, body } : null;
+}
+
+export interface ToolResult {
+  kind: "result" | "error";
+  text: string;
+}
+
+// 点开一行看到的下半部分：工具的输出（失败的标红）。
+export function resultOf(t: ToolRow): ToolResult | null {
   if (!t.output) return null;
   return { kind: t.status === "error" ? "error" : "result", text: t.output };
 }

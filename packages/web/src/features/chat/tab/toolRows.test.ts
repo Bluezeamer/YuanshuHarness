@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { viewOf } from "./toolRows";
+import { callOf, resultOf, viewOf } from "./toolRows";
 
 test("文件类工具的摘要把 host 与路径合起来读，没写 host 只显示路径", () => {
   expect(viewOf("read", { path: "src/a.ts" }).primary).toBe("src/a.ts");
@@ -44,4 +44,49 @@ test("bash 指定了运行目录时，摘要先写 host 再写命令", () => {
   expect(
     viewOf("bash", { host: "dev1:train", command: "pytest -x\nmore" }).primary,
   ).toBe("dev1:train · pytest -x");
+});
+
+test("callOf：参数逐字段完整给出，空值不列；write / edit 的正文单独成 body，不重复列在字段里", () => {
+  const row = (name: string, args: unknown) => ({
+    id: "1",
+    name,
+    status: "ok" as const,
+    args,
+  });
+  expect(
+    callOf(row("grep", { pattern: "a\nb", path: "", glob: null, n: 3 })),
+  ).toEqual({
+    fields: [
+      { key: "pattern", text: "a\nb" },
+      { key: "n", text: "3" },
+    ],
+    body: undefined,
+  });
+  expect(callOf(row("write", { path: "a.ts", content: "x\ny" }))).toEqual({
+    fields: [{ key: "path", text: "a.ts" }],
+    body: { kind: "code", text: "x\ny" },
+  });
+  const edit = callOf(
+    row("edit", { path: "a.ts", edits: [{ oldText: "a", newText: "b" }] }),
+  );
+  expect(edit?.fields).toEqual([{ key: "path", text: "a.ts" }]);
+  expect(edit?.body).toEqual({ kind: "diff", text: "- a\n+ b" });
+  expect(callOf(row("ping", {}))).toBeNull();
+  // 参数 JSON 还在流式生成：原文整段摆着
+  expect(callOf(row("bash", '{"command": "ls -'))).toEqual({
+    fields: [{ key: "arguments", text: '{"command": "ls -' }],
+    body: undefined,
+  });
+});
+
+test("resultOf：只管输出，失败的标成 error；没有输出返回 null", () => {
+  const base = { id: "1", name: "bash", args: {} };
+  expect(resultOf({ ...base, status: "ok" })).toBeNull();
+  expect(resultOf({ ...base, status: "ok", output: "hi" })).toEqual({
+    kind: "result",
+    text: "hi",
+  });
+  expect(resultOf({ ...base, status: "error", output: "boom" })?.kind).toBe(
+    "error",
+  );
 });

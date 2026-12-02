@@ -5,18 +5,45 @@ import { splitDelivered } from "./delivered";
 import { Delta, FlowGroup } from "./FlowGroup";
 import { MessageAttachments } from "./MessageAttachments";
 import { groupMeta, groupTools, previewOf, type ToolGroup } from "./toolGroups";
-import { langOf, resultOf, rowMeta, type ToolRow, viewOf } from "./toolRows";
+import {
+  callOf,
+  langOf,
+  resultOf,
+  rowMeta,
+  type ToolRow,
+  viewOf,
+} from "./toolRows";
 
+// 展开后的上半部分：这次调用的完整参数（逐字段，不省略）；write 的内容 / edit 的 diff 是一块代码。
+function Call({ row }: { row: ToolRow }) {
+  const call = callOf(row);
+  if (!call) return null;
+  return (
+    <>
+      {call.fields.length > 0 && (
+        <dl className="ch-call">
+          {call.fields.map((f) => (
+            <Fragment key={f.key}>
+              <dt className="ch-k t-mono">{f.key}</dt>
+              <dd className="ch-v t-code">{f.text}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+      {call.body && (
+        <CodeBlock
+          code={call.body.text}
+          lang={langOf(row.name, viewOf(row.name, row.args).primary)}
+        />
+      )}
+    </>
+  );
+}
+
+// 下半部分：工具的输出，失败的标红。
 function Output({ row }: { row: ToolRow }) {
   const result = resultOf(row);
   if (!result) return null;
-  if (result.kind === "code" || result.kind === "diff")
-    return (
-      <CodeBlock
-        code={result.text}
-        lang={langOf(row.name, viewOf(row.name, row.args).primary)}
-      />
-    );
   return (
     <pre className="ch-out t-code" data-kind={result.kind}>
       {result.text}
@@ -24,11 +51,11 @@ function Output({ row }: { row: ToolRow }) {
   );
 }
 
-// 组里的一行：状态点、工具名、参数摘要、行数 / 耗时。有输出的行点一下看输出，失败的行默认就露出红字输出。
+// 组里的一行：状态点、工具名、参数摘要、行数 / 耗时。点一下展开成「调用 + 输出」，失败的行也默认折叠（行上有红点）。
 function ToolLine({ row }: { row: ToolRow }) {
-  const [picked, setPicked] = useState<boolean | null>(null);
-  const hasOut = resultOf(row) !== null;
-  const open = hasOut && (picked ?? row.status === "error");
+  const [picked, setPicked] = useState(false);
+  const expandable = callOf(row) !== null || resultOf(row) !== null;
+  const open = expandable && picked;
   const meta = rowMeta(row);
   return (
     <div className="ch-row">
@@ -57,10 +84,15 @@ function ToolLine({ row }: { row: ToolRow }) {
             </span>
           ) : undefined
         }
-        {...(hasOut ? { expanded: open } : {})}
-        onClick={hasOut ? () => setPicked(!open) : undefined}
+        {...(expandable ? { expanded: open } : {})}
+        onClick={expandable ? () => setPicked(!open) : undefined}
       />
-      {open && <Output row={row} />}
+      {open && (
+        <div className="ch-detail">
+          <Call row={row} />
+          <Output row={row} />
+        </div>
+      )}
       {row.children && row.children.length > 0 && (
         <div className="ch-kids">
           {row.children.map((c) => (
@@ -76,7 +108,6 @@ function GroupCard({ group }: { group: ToolGroup }) {
   const meta = groupMeta(group);
   return (
     <FlowGroup
-      auto={group.failed}
       label={group.label}
       hint={previewOf(group)}
       trail={

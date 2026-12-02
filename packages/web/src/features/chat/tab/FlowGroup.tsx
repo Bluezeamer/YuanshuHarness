@@ -12,24 +12,20 @@ export function Delta({ add, del }: { add: number; del: number }) {
   );
 }
 
-// 对话流里一组东西的外壳：一圈细线，头是一行摘要，点开是各行。
-// auto 是默认状态（出错的组默认展开）；用户点过之后就以用户的为准。
+// 对话流里一组东西的外壳：一圈细线，头是一行摘要，点开是各行。默认折叠（出错的组也一样，头上有红点）。
 export function FlowGroup({
   label,
   hint,
   trail,
-  auto = false,
   children,
 }: {
   label: ReactNode;
   /** 收起时跟在标题后面的一小段内容预览（命令、路径）；展开后各行自己就写着，不再重复 */
   hint?: ReactNode;
   trail?: ReactNode;
-  auto?: boolean;
   children: ReactNode;
 }) {
-  const [picked, setPicked] = useState<boolean | null>(null);
-  const open = picked ?? auto;
+  const [open, setOpen] = useState(false);
   return (
     <div className="ch-group">
       <ListRow
@@ -47,7 +43,7 @@ export function FlowGroup({
         lead={open ? <ChevronDownIcon /> : <ChevronRightIcon />}
         expanded={open}
         trail={trail ? <span className="ch-trail">{trail}</span> : undefined}
-        onClick={() => setPicked(!open)}
+        onClick={() => setOpen(!open)}
       />
       {open && children}
     </div>
